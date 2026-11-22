@@ -34,7 +34,14 @@ func (capture *sqlCapture) Trace(_ context.Context, _ time.Time, fc func() (stri
 }
 
 func TestConstitutionCheck(t *testing.T) {
-	command := exec.Command("python", "../scripts/check_constitution.py", ".")
+	// Linux CI 通常只有 python3，Windows 开发机是 python；两者都支持。
+	python := "python"
+	if _, err := exec.LookPath(python); err != nil {
+		if _, err3 := exec.LookPath("python3"); err3 == nil {
+			python = "python3"
+		}
+	}
+	command := exec.Command(python, "../scripts/check_constitution.py", ".")
 	output, err := command.CombinedOutput()
 	if err != nil {
 		t.Fatalf("constitution scan failed:\n%s", output)
@@ -96,7 +103,7 @@ func TestServiceQueriesDoNotUseSelectStar(t *testing.T) {
 	if _, err := service.NewAccountService(db, redisClient).GetAccount(ctx, &commonv1.GetRequest{Id: user.Id}); err != nil {
 		t.Fatal(err)
 	}
-	if _, authErr := service.NewAuthenticationService(db, redisClient).PasswordAuth(ctx, &iamv1.PasswordAuthRequest{Identifier: user.Username, Password: "invalid"}); authErr != nil {
+	if _, authErr := service.NewAuthenticationService(db, redisClient, nil).PasswordAuth(ctx, &iamv1.PasswordAuthRequest{Identifier: user.Username, Password: "invalid"}); authErr != nil {
 		if !errors.Is(authErr, service.ErrInvalidAccountPassword) {
 			t.Fatal(authErr)
 		}

@@ -333,7 +333,7 @@ func TestUpdateAccountRolesByIdResolution(t *testing.T) {
 func TestLoginIsAdminBySuperFlag(t *testing.T) {
 	f := setupBindScopeFixture(t)
 	rdb, _ := setupTestRedis(t)
-	svc := NewAuthenticationService(f.db, rdb)
+	svc := NewAuthenticationService(f.db, rdb, nil)
 	// 码非 'admin' 但标志为真的角色：判定只认标志
 	flagRole := createTestRole(t, f.db, 17, "superuser", 1)
 	flagRole.ApplicationId = testAppId

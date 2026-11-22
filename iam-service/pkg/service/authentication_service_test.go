@@ -45,7 +45,7 @@ func createTestUserWithPassword(t *testing.T, db *gorm.DB, id int64, username, p
 func TestGetMyProfile(t *testing.T) {
 	db := setupProfileTestDB(t)
 	createTestUser(t, db, 1, "one", 1)
-	service := NewAuthenticationService(db, nil)
+	service := NewAuthenticationService(db, nil, nil)
 
 	resp, err := service.GetMyProfile(auth.WithAccountId(context.Background(), 1), &emptypb.Empty{})
 	if err != nil {
@@ -60,7 +60,7 @@ func TestGetMyProfile(t *testing.T) {
 func TestGetMyProfileWithoutSensitiveFields(t *testing.T) {
 	db := setupProfileTestDB(t)
 	createTestUser(t, db, 1, "one", 1)
-	service := NewAuthenticationService(db, nil)
+	service := NewAuthenticationService(db, nil, nil)
 
 	resp, err := service.GetMyProfile(auth.WithAccountId(context.Background(), 1), &emptypb.Empty{})
 	if err != nil {
@@ -81,7 +81,7 @@ func TestGetMyProfileWithoutSensitiveFields(t *testing.T) {
 func TestGetMyProfileUnauthenticated(t *testing.T) {
 	db := setupProfileTestDB(t)
 	createTestUser(t, db, 1, "one", 1)
-	service := NewAuthenticationService(db, nil)
+	service := NewAuthenticationService(db, nil, nil)
 
 	_, err := service.GetMyProfile(context.Background(), &emptypb.Empty{})
 	if status.Code(err) != codes.Unauthenticated {
@@ -96,7 +96,7 @@ func TestPasswordAuthDisabledAccountRejected(t *testing.T) {
 	rdb, _ := setupTestRedis(t)
 	createTestUserWithPassword(t, db, 1, "disabled", "password123", constant.AccountStatusDisabled)
 
-	service := NewAuthenticationService(db, rdb)
+	service := NewAuthenticationService(db, rdb, nil)
 	ctx := grpc.NewContextWithServerTransportStream(auth.WithAdmin(context.Background()), stubServerTransportStream{})
 	_, err := service.PasswordAuth(ctx, &iam_v1.PasswordAuthRequest{
 		Identifier: "disabled",
@@ -132,7 +132,7 @@ func TestPasswordAuthEnabledAccountAllowed(t *testing.T) {
 		t.Fatalf("bind admitted app: %v", err)
 	}
 
-	service := NewAuthenticationService(db, rdb)
+	service := NewAuthenticationService(db, rdb, nil)
 	ctx := grpc.NewContextWithServerTransportStream(context.Background(), stubServerTransportStream{})
 	resp, err := service.PasswordAuth(ctx, &iam_v1.PasswordAuthRequest{
 		Identifier: "enabled",
@@ -160,7 +160,7 @@ func TestPasswordAuthInvalidCredentials(t *testing.T) {
 	rdb, _ := setupTestRedis(t)
 	createTestUserWithPassword(t, db, 1, "enabled", "password123", constant.AccountStatusEnabled)
 
-	service := NewAuthenticationService(db, rdb)
+	service := NewAuthenticationService(db, rdb, nil)
 	ctx := grpc.NewContextWithServerTransportStream(auth.WithAdmin(context.Background()), stubServerTransportStream{})
 
 	// 密码错误
@@ -198,7 +198,7 @@ func TestPasswordAuthIgnoresCallerApplicationCode(t *testing.T) {
 		t.Fatalf("bind user order: %v", err)
 	}
 
-	service := NewAuthenticationService(db, rdb)
+	service := NewAuthenticationService(db, rdb, nil)
 	baseCtx := grpc.NewContextWithServerTransportStream(context.Background(), stubServerTransportStream{})
 	spoofCtx := metadata.NewIncomingContext(baseCtx, metadata.Pairs("application_code", "order"))
 
@@ -251,7 +251,7 @@ func TestPasswordAuthUnifiedLoginHomeScope(t *testing.T) {
 		t.Fatalf("bind user iam: %v", err)
 	}
 
-	service := NewAuthenticationService(db, rdb)
+	service := NewAuthenticationService(db, rdb, nil)
 	baseCtx := grpc.NewContextWithServerTransportStream(context.Background(), stubServerTransportStream{})
 	// 调用方自报 code 与伪造 AK 头都不参与目标应用决策。
 	spoofCtx := metadata.NewIncomingContext(baseCtx, metadata.Pairs(
