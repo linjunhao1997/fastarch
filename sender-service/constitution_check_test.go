@@ -29,7 +29,14 @@ func (c *sqlCapture) Trace(_ context.Context, _ time.Time, fc func() (string, in
 }
 
 func TestConstitutionCheck(t *testing.T) {
-	cmd := exec.Command("python", "../scripts/check_constitution.py", ".")
+	// Linux CI 通常只有 python3，Windows 开发机是 python；两者都支持。
+	python := "python"
+	if _, err := exec.LookPath(python); err != nil {
+		if _, err3 := exec.LookPath("python3"); err3 == nil {
+			python = "python3"
+		}
+	}
+	cmd := exec.Command(python, "../scripts/check_constitution.py", ".")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("constitution scan failed:\n%s", out)
