@@ -23,6 +23,8 @@ const (
 	HomepageService_SaveDraft_FullMethodName            = "/home.v1.HomepageService/SaveDraft"
 	HomepageService_PublishHomepage_FullMethodName      = "/home.v1.HomepageService/PublishHomepage"
 	HomepageService_GetPublishedHomepage_FullMethodName = "/home.v1.HomepageService/GetPublishedHomepage"
+	HomepageService_ListHomepageReleases_FullMethodName = "/home.v1.HomepageService/ListHomepageReleases"
+	HomepageService_RollbackHomepage_FullMethodName     = "/home.v1.HomepageService/RollbackHomepage"
 )
 
 // HomepageServiceClient is the client API for HomepageService service.
@@ -37,6 +39,10 @@ type HomepageServiceClient interface {
 	PublishHomepage(ctx context.Context, in *PublishHomepageRequest, opts ...grpc.CallOption) (*Homepage, error)
 	// 读取已发布版本（供官网渲染/预览）；未发布返回空内容。
 	GetPublishedHomepage(ctx context.Context, in *GetPublishedHomepageRequest, opts ...grpc.CallOption) (*PublishedHomepage, error)
+	// 列出发布历史（最近 20 条，按发布时间倒序）。
+	ListHomepageReleases(ctx context.Context, in *ListHomepageReleasesRequest, opts ...grpc.CallOption) (*ListHomepageReleasesResponse, error)
+	// 回滚到指定发布版本：把该快照写为新的线上版本，版本号单调递增。
+	RollbackHomepage(ctx context.Context, in *RollbackHomepageRequest, opts ...grpc.CallOption) (*Homepage, error)
 }
 
 type homepageServiceClient struct {
@@ -83,6 +89,24 @@ func (c *homepageServiceClient) GetPublishedHomepage(ctx context.Context, in *Ge
 	return out, nil
 }
 
+func (c *homepageServiceClient) ListHomepageReleases(ctx context.Context, in *ListHomepageReleasesRequest, opts ...grpc.CallOption) (*ListHomepageReleasesResponse, error) {
+	out := new(ListHomepageReleasesResponse)
+	err := c.cc.Invoke(ctx, HomepageService_ListHomepageReleases_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *homepageServiceClient) RollbackHomepage(ctx context.Context, in *RollbackHomepageRequest, opts ...grpc.CallOption) (*Homepage, error) {
+	out := new(Homepage)
+	err := c.cc.Invoke(ctx, HomepageService_RollbackHomepage_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // HomepageServiceServer is the server API for HomepageService service.
 // All implementations should embed UnimplementedHomepageServiceServer
 // for forward compatibility
@@ -95,6 +119,10 @@ type HomepageServiceServer interface {
 	PublishHomepage(context.Context, *PublishHomepageRequest) (*Homepage, error)
 	// 读取已发布版本（供官网渲染/预览）；未发布返回空内容。
 	GetPublishedHomepage(context.Context, *GetPublishedHomepageRequest) (*PublishedHomepage, error)
+	// 列出发布历史（最近 20 条，按发布时间倒序）。
+	ListHomepageReleases(context.Context, *ListHomepageReleasesRequest) (*ListHomepageReleasesResponse, error)
+	// 回滚到指定发布版本：把该快照写为新的线上版本，版本号单调递增。
+	RollbackHomepage(context.Context, *RollbackHomepageRequest) (*Homepage, error)
 }
 
 // UnimplementedHomepageServiceServer should be embedded to have forward compatible implementations.
@@ -112,6 +140,12 @@ func (UnimplementedHomepageServiceServer) PublishHomepage(context.Context, *Publ
 }
 func (UnimplementedHomepageServiceServer) GetPublishedHomepage(context.Context, *GetPublishedHomepageRequest) (*PublishedHomepage, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetPublishedHomepage not implemented")
+}
+func (UnimplementedHomepageServiceServer) ListHomepageReleases(context.Context, *ListHomepageReleasesRequest) (*ListHomepageReleasesResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListHomepageReleases not implemented")
+}
+func (UnimplementedHomepageServiceServer) RollbackHomepage(context.Context, *RollbackHomepageRequest) (*Homepage, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RollbackHomepage not implemented")
 }
 
 // UnsafeHomepageServiceServer may be embedded to opt out of forward compatibility for this service.
@@ -197,6 +231,42 @@ func _HomepageService_GetPublishedHomepage_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HomepageService_ListHomepageReleases_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListHomepageReleasesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HomepageServiceServer).ListHomepageReleases(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HomepageService_ListHomepageReleases_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HomepageServiceServer).ListHomepageReleases(ctx, req.(*ListHomepageReleasesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HomepageService_RollbackHomepage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RollbackHomepageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HomepageServiceServer).RollbackHomepage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HomepageService_RollbackHomepage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HomepageServiceServer).RollbackHomepage(ctx, req.(*RollbackHomepageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // HomepageService_ServiceDesc is the grpc.ServiceDesc for HomepageService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -219,6 +289,14 @@ var HomepageService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetPublishedHomepage",
 			Handler:    _HomepageService_GetPublishedHomepage_Handler,
+		},
+		{
+			MethodName: "ListHomepageReleases",
+			Handler:    _HomepageService_ListHomepageReleases_Handler,
+		},
+		{
+			MethodName: "RollbackHomepage",
+			Handler:    _HomepageService_RollbackHomepage_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   App,
@@ -30,6 +30,7 @@ import {
   CloudUploadOutlined,
   DeleteOutlined,
   EyeOutlined,
+  HistoryOutlined,
   PlusOutlined,
   ReloadOutlined,
   SaveOutlined,
@@ -41,7 +42,10 @@ import { usePermissions } from '@/shared/hooks/permission-context';
 import { useSubmitLock } from '@/shared/hooks/useSubmitLock';
 import { homeApi } from '@/home/api/home';
 import HomepagePreview from '@/home/pages/HomepagePreview';
+import HomepageReleaseDrawer from '@/home/components/HomepageReleaseDrawer';
 import {
+  isValidNavHref,
+  isValidSectionId,
   parseHomepageJson,
   toVersionNumber,
   type HomepageBackground,
@@ -74,16 +78,52 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
+function validateContent(content: HomepageContent): string | null {
+  if (!content.brandName.trim()) return '品牌名称不能为空。';
+  if (content.brandName.length > 40) return '品牌名称不能超过 40 个字符。';
+  if (content.seo.title.length > 60) return 'SEO 标题不能超过 60 个字符。';
+  if (content.seo.description.length > 160) return 'SEO 摘要不能超过 160 个字符。';
+  if (content.seo.keywords.length > 120) return 'SEO 关键词不能超过 120 个字符。';
+  if (content.seo.ogImageUrl && !/^https?:\/\//i.test(content.seo.ogImageUrl)) {
+    return '分享图地址必须是 http(s) 绝对地址。';
+  }
+  if (content.seo.canonicalUrl && !/^https?:\/\//i.test(content.seo.canonicalUrl)) {
+    return 'canonical 地址必须是 http(s) 绝对地址。';
+  }
+  if (content.compliance.icpUrl && !/^https?:\/\//i.test(content.compliance.icpUrl)) {
+    return 'ICP 备案链接必须是 http(s) 绝对地址。';
+  }
+  for (const [index, item] of content.nav.entries()) {
+    if (!item.label.trim()) return `第 ${index + 1} 个导航项缺少标签。`;
+    if (!isValidNavHref(item.href)) {
+      return `第 ${index + 1} 个导航项的链接仅支持 #锚点、/站内路径、http(s) 外链。`;
+    }
+  }
+  const ids = new Set<string>();
+  for (const [index, section] of content.sections.entries()) {
+    if (!isValidSectionId(section.id)) {
+      return `第 ${index + 1} 个区块的锚点 id 只允许小写字母、数字、连字符（1-32 位）。`;
+    }
+    if (ids.has(section.id)) {
+      return `区块锚点 id “${section.id}” 重复。`;
+    }
+    ids.add(section.id);
+  }
+  return null;
+}
+
 export default function HomepageEditorPage() {
   const { message, modal } = App.useApp();
   const { hasPermission, loading: permissionLoading } = usePermissions();
   const { isSubmitting, run } = useSubmitLock();
+  const queryClient = useQueryClient();
   const [content, setContent] = useState<HomepageContent | null>(null);
   const [record, setRecord] = useState<HomepageRecord | null>(null);
   const [baseline, setBaseline] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishConfirmed, setPublishConfirmed] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   const query = useQuery({
     queryKey: ['home', 'homepage'],
@@ -94,6 +134,12 @@ export default function HomepageEditorPage() {
     queryFn: homeApi.getPublished,
     retry: false,
   });
+  const releasesQuery = useQuery({
+    queryKey: ['home', 'releases'],
+    queryFn: () => homeApi.listReleases(20),
+    retry: false,
+  });
+  const latestRelease = releasesQuery.data?.releases?.[0];
 
   const applyRecord = useCallback((next: HomepageRecord) => {
     const parsed = parseHomepageJson(next.draftJson);
@@ -154,6 +200,30 @@ export default function HomepageEditorPage() {
 
   const updateHero = useCallback((patch: Partial<HomepageContent['hero']>) => {
     setContent((prev) => (prev ? { ...prev, hero: { ...prev.hero, ...patch } } : prev));
+  }, []);
+
+  const updateSeo = useCallback((patch: Partial<HomepageContent['seo']>) => {
+    setContent((prev) => (prev ? { ...prev, seo: { ...prev.seo, ...patch } } : prev));
+  }, []);
+
+  const updateCompliance = useCallback((patch: Partial<HomepageContent['compliance']>) => {
+    setContent((prev) => (prev ? { ...prev, compliance: { ...prev.compliance, ...patch } } : prev));
+  }, []);
+
+  const updateNav = useCallback((index: number, patch: { label?: string; href?: string }) => {
+    setContent((prev) => {
+      if (!prev) return prev;
+      const nav = prev.nav.map((item, i) => (i === index ? { ...item, ...patch } : item));
+      return { ...prev, nav };
+    });
+  }, []);
+
+  const addNav = useCallback(() => {
+    setContent((prev) => (prev ? { ...prev, nav: [...prev.nav, { label: '新导航', href: '' }] } : prev));
+  }, []);
+
+  const removeNav = useCallback((index: number) => {
+    setContent((prev) => (prev ? { ...prev, nav: prev.nav.filter((_, i) => i !== index) } : prev));
   }, []);
 
   const updateSection = useCallback((index: number, patch: Partial<HomepageSection>) => {
@@ -255,6 +325,11 @@ export default function HomepageEditorPage() {
   const handleSave = () =>
     run(async () => {
       if (!content) return;
+      const invalid = validateContent(content);
+      if (invalid) {
+        message.error(invalid);
+        return;
+      }
       try {
         const saved = await homeApi.saveDraft(JSON.stringify(content), version);
         applyRecord(saved);
@@ -267,6 +342,11 @@ export default function HomepageEditorPage() {
   const handlePublish = () =>
     run(async () => {
       if (!content) return;
+      const invalid = validateContent(content);
+      if (invalid) {
+        message.error(invalid);
+        return;
+      }
       try {
         let base = record;
         if (!base || base.id === '0' || dirty) {
@@ -275,11 +355,19 @@ export default function HomepageEditorPage() {
         }
         const published = await homeApi.publish(toVersionNumber(base.version));
         applyRecord(published);
+        queryClient.invalidateQueries({ queryKey: ['home', 'published'] });
+        queryClient.invalidateQueries({ queryKey: ['home', 'releases'] });
         message.success(`已发布 v${toVersionNumber(published.version)}，官网读取最新已发布内容`);
       } catch (error) {
         message.error(errorText(error, '发布失败'));
       }
     });
+
+  const handleRolledBack = (next: HomepageRecord) => {
+    applyRecord(next);
+    queryClient.invalidateQueries({ queryKey: ['home', 'published'] });
+    queryClient.invalidateQueries({ queryKey: ['home', 'releases'] });
+  };
 
   const handleReload = () => {
     query.refetch();
@@ -362,11 +450,15 @@ export default function HomepageEditorPage() {
                 <Tag>尚未发布</Tag>
               )}
               {publishedVersion > 0 ? <Tag color="geekblue">线上 v{publishedVersion}</Tag> : null}
+              {latestRelease?.operator ? <Tag>上次发布：{latestRelease.operator}</Tag> : null}
             </Space>
           </div>
           <Space wrap>
             <Button icon={<ReloadOutlined />} onClick={handleReload}>
               刷新
+            </Button>
+            <Button icon={<HistoryOutlined />} onClick={() => setHistoryOpen(true)}>
+              发布历史
             </Button>
             {canUpdate && publishedContent ? (
               <Button onClick={restorePublished}>以线上版本为草稿</Button>
@@ -424,14 +516,40 @@ export default function HomepageEditorPage() {
                   </Field>
                 </Col>
               </Row>
-              <Field label="导航菜单" hint="输入后回车添加">
-                <Select
-                  mode="tags"
-                  value={content.nav}
-                  tokenSeparators={[',', '，']}
-                  placeholder="首页、产品、解决方案"
-                  onChange={(value: string[]) => update({ nav: value })}
-                />
+              <Field label="导航菜单" hint="标签 + 链接；支持 #锚点、/站内路径、http(s) 外链">
+                {content.nav.map((item, index) => (
+                  <div
+                    key={`nav-${index}`}
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: '1fr 1.5fr 28px',
+                      gap: 6,
+                      marginBottom: 8,
+                    }}
+                  >
+                    <Input
+                      value={item.label}
+                      placeholder="标签"
+                      maxLength={12}
+                      onChange={(e) => updateNav(index, { label: e.target.value })}
+                    />
+                    <Input
+                      value={item.href}
+                      placeholder="#sec-1 或 /site 或 https://"
+                      status={isValidNavHref(item.href) ? undefined : 'error'}
+                      onChange={(e) => updateNav(index, { href: e.target.value })}
+                    />
+                    <Button
+                      type="text"
+                      danger
+                      icon={<DeleteOutlined />}
+                      onClick={() => removeNav(index)}
+                    />
+                  </div>
+                ))}
+                <Button type="link" icon={<PlusOutlined />} onClick={addNav}>
+                  新增导航项
+                </Button>
               </Field>
               <Field label="页脚版权" hint="展示在页面底部">
                 <Input
@@ -440,6 +558,92 @@ export default function HomepageEditorPage() {
                   onChange={(e) => update({ footer: e.target.value })}
                 />
               </Field>
+            </Card>
+
+            <Card title="SEO 与分享" styles={{ body: { padding: 20 } }}>
+              <Field label="SEO 标题" hint="0-60 字，留空回落到品牌名">
+                <Input
+                  value={content.seo.title}
+                  maxLength={60}
+                  showCount
+                  onChange={(e) => updateSeo({ title: e.target.value })}
+                />
+              </Field>
+              <Field label="SEO 摘要" hint="0-160 字，留空回落到首屏副标题">
+                <Input.TextArea
+                  value={content.seo.description}
+                  autoSize={{ minRows: 2, maxRows: 3 }}
+                  maxLength={160}
+                  showCount
+                  onChange={(e) => updateSeo({ description: e.target.value })}
+                />
+              </Field>
+              <Field label="关键词" hint="英文逗号分隔">
+                <Input
+                  value={content.seo.keywords}
+                  maxLength={120}
+                  onChange={(e) => updateSeo({ keywords: e.target.value })}
+                />
+              </Field>
+              <Row gutter={16}>
+                <Col xs={24} md={12}>
+                  <Field label="分享图 URL" hint="og:image">
+                    <Input
+                      value={content.seo.ogImageUrl}
+                      placeholder="https://example.com/og.png"
+                      status={
+                        content.seo.ogImageUrl && !/^https?:\/\//i.test(content.seo.ogImageUrl)
+                          ? 'error'
+                          : undefined
+                      }
+                      onChange={(e) => updateSeo({ ogImageUrl: e.target.value })}
+                    />
+                  </Field>
+                </Col>
+                <Col xs={24} md={12}>
+                  <Field label="Canonical URL" hint="规范链接，可留空">
+                    <Input
+                      value={content.seo.canonicalUrl}
+                      placeholder="https://example.com/"
+                      status={
+                        content.seo.canonicalUrl && !/^https?:\/\//i.test(content.seo.canonicalUrl)
+                          ? 'error'
+                          : undefined
+                      }
+                      onChange={(e) => updateSeo({ canonicalUrl: e.target.value })}
+                    />
+                  </Field>
+                </Col>
+              </Row>
+            </Card>
+
+            <Card title="合规设置" styles={{ body: { padding: 20 } }}>
+              <Row gutter={16}>
+                <Col xs={24} md={13}>
+                  <Field label="ICP 备案号" hint="展示在页脚，可留空">
+                    <Input
+                      value={content.compliance.icpNumber}
+                      placeholder="粤ICP备2026000001号"
+                      maxLength={40}
+                      onChange={(e) => updateCompliance({ icpNumber: e.target.value })}
+                    />
+                  </Field>
+                </Col>
+                <Col xs={24} md={11}>
+                  <Field label="备案链接" hint="默认工信部备案系统">
+                    <Input
+                      value={content.compliance.icpUrl}
+                      placeholder="https://beian.miit.gov.cn/"
+                      status={
+                        content.compliance.icpUrl && !/^https?:\/\//i.test(content.compliance.icpUrl)
+                          ? 'error'
+                          : undefined
+                      }
+                      onChange={(e) => updateCompliance({ icpUrl: e.target.value })}
+                    />
+                  </Field>
+                </Col>
+              </Row>
             </Card>
 
             <Card title="首屏文案" styles={{ body: { padding: 20 } }}>
@@ -621,13 +825,27 @@ export default function HomepageEditorPage() {
                     }
                     styles={{ body: { padding: 14 } }}
                   >
-                    <Field label="区块标题">
-                      <Input
-                        value={section.title}
-                        maxLength={60}
-                        onChange={(e) => updateSection(index, { title: e.target.value })}
-                      />
-                    </Field>
+                    <Row gutter={12}>
+                      <Col span={16}>
+                        <Field label="区块标题">
+                          <Input
+                            value={section.title}
+                            maxLength={60}
+                            onChange={(e) => updateSection(index, { title: e.target.value })}
+                          />
+                        </Field>
+                      </Col>
+                      <Col span={8}>
+                        <Field label="锚点 id" hint="导航 #锚点">
+                          <Input
+                            value={section.id}
+                            maxLength={32}
+                            status={isValidSectionId(section.id) ? undefined : 'error'}
+                            onChange={(e) => updateSection(index, { id: e.target.value })}
+                          />
+                        </Field>
+                      </Col>
+                    </Row>
                     <Field label="区块正文">
                       <Input.TextArea
                         value={section.body}
@@ -828,6 +1046,14 @@ export default function HomepageEditorPage() {
           <HomepagePreview content={content} />
         </div>
       </Modal>
+
+      <HomepageReleaseDrawer
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        currentVersion={publishedVersion}
+        canRollback={canPublish}
+        onRolledBack={handleRolledBack}
+      />
     </div>
   );
 }

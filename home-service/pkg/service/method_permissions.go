@@ -3,9 +3,11 @@ package service
 // methodPermissions 是 gRPC full method → 所需权限码的映射（fail-closed：未登记方法拒绝）。
 // 权限码是唯一授权词汇（GLOSSARY），home 服务段隔离；种子见 IAM 迁移 000021。
 var methodPermissions = map[string][]string{
-	"/home.v1.HomepageService/GetHomepage":     {"home.page.get"},
-	"/home.v1.HomepageService/SaveDraft":       {"home.page.update"},
-	"/home.v1.HomepageService/PublishHomepage": {"home.page.publish"},
+	"/home.v1.HomepageService/GetHomepage":          {"home.page.get"},
+	"/home.v1.HomepageService/SaveDraft":            {"home.page.update"},
+	"/home.v1.HomepageService/PublishHomepage":      {"home.page.publish"},
+	"/home.v1.HomepageService/ListHomepageReleases": {"home.page.get"},
+	"/home.v1.HomepageService/RollbackHomepage":     {"home.page.publish"},
 }
 
 // authOnlyMethods 是公开读或仅需登录态、不判权的方法：

@@ -35,14 +35,34 @@ export interface HomepageSection {
   items: HomepageSectionItem[];
 }
 
+export interface HomepageNavItem {
+  label: string;
+  href: string;
+}
+
+export interface HomepageSeo {
+  title: string;
+  description: string;
+  keywords: string;
+  ogImageUrl: string;
+  canonicalUrl: string;
+}
+
+export interface HomepageCompliance {
+  icpNumber: string;
+  icpUrl: string;
+}
+
 export interface HomepageContent {
   brandName: string;
   logoText: string;
-  nav: string[];
+  nav: HomepageNavItem[];
   theme: HomepageTheme;
   hero: HomepageHero;
   stats: HomepageStat[];
   sections: HomepageSection[];
+  seo: HomepageSeo;
+  compliance: HomepageCompliance;
   footer: string;
 }
 
@@ -69,10 +89,30 @@ export interface PublishedHomepageRecord {
   version: number | string;
 }
 
+export interface HomepageRelease {
+  version: number | string;
+  contentJson: string;
+  publishedAt?: string;
+  operator?: string;
+  note?: string;
+}
+
+export interface ListHomepageReleasesResponse {
+  releases: HomepageRelease[];
+  currentVersion: number | string;
+}
+
+const DEFAULT_NAV: HomepageNavItem[] = [
+  { label: '首页', href: '#sec-hero' },
+  { label: '产品', href: '#sec-1' },
+  { label: '解决方案', href: '#sec-2' },
+  { label: '关于我们', href: '' },
+];
+
 const DEFAULT_HOMEPAGE: HomepageContent = {
   brandName: '星河科技',
   logoText: 'XH',
-  nav: ['首页', '产品', '解决方案', '关于我们'],
+  nav: DEFAULT_NAV,
   theme: { primaryColor: '#2563eb', background: 'light', layout: 'classic' },
   hero: {
     eyebrow: '为企业增长而生',
@@ -116,6 +156,17 @@ const DEFAULT_HOMEPAGE: HomepageContent = {
       items: [],
     },
   ],
+  seo: {
+    title: '星河科技 · 让复杂业务简单可增长',
+    description: '星河科技为企业提供一体化增长平台，连接团队、客户与未来。',
+    keywords: '企业服务,增长平台,数字化',
+    ogImageUrl: '',
+    canonicalUrl: '',
+  },
+  compliance: {
+    icpNumber: '',
+    icpUrl: 'https://beian.miit.gov.cn/',
+  },
   footer: '© 2026 星河科技. 保留所有权利。',
 };
 
@@ -143,12 +194,38 @@ export function createDefaultHomepage(): HomepageContent {
   return JSON.parse(JSON.stringify(DEFAULT_HOMEPAGE)) as HomepageContent;
 }
 
+function normalizeNavItem(value: unknown): HomepageNavItem | null {
+  if (typeof value === 'string') {
+    return { label: value, href: '' };
+  }
+  if (!isRecord(value)) return null;
+  return {
+    label: asString(value.label, '').trim(),
+    href: asString(value.href, '').trim(),
+  };
+}
+
+export function isValidNavHref(href: string): boolean {
+  if (!href) return true;
+  return href.startsWith('#') || href.startsWith('/') || /^http(s):\/\//i.test(href);
+}
+
+export function isValidSectionId(id: string): boolean {
+  return /^[a-z0-9-]{1,32}$/.test(id);
+}
+
 /** 最小校验 + 缺省补齐：旧数据/手工改坏 JSON 时页面仍可编辑。 */
 export function normalizeHomepageContent(raw: unknown): HomepageContent {
   if (!isRecord(raw)) return createDefaultHomepage();
   const theme = isRecord(raw.theme) ? raw.theme : {};
   const hero = isRecord(raw.hero) ? raw.hero : {};
-  const nav = Array.isArray(raw.nav) ? raw.nav.filter((x): x is string => typeof x === 'string') : DEFAULT_HOMEPAGE.nav;
+  const seo = isRecord(raw.seo) ? raw.seo : {};
+  const compliance = isRecord(raw.compliance) ? raw.compliance : {};
+  const nav = Array.isArray(raw.nav)
+    ? raw.nav
+        .map(normalizeNavItem)
+        .filter((item): item is HomepageNavItem => item !== null && item.label !== '')
+    : DEFAULT_NAV;
   const stats = Array.isArray(raw.stats)
     ? raw.stats.filter(isRecord).map((x) => ({
         value: asString(x.value, ''),
@@ -174,7 +251,7 @@ export function normalizeHomepageContent(raw: unknown): HomepageContent {
   return {
     brandName: asString(raw.brandName, DEFAULT_HOMEPAGE.brandName),
     logoText: asString(raw.logoText, DEFAULT_HOMEPAGE.logoText),
-    nav: nav.length > 0 ? nav : DEFAULT_HOMEPAGE.nav,
+    nav: nav.length > 0 ? nav : DEFAULT_NAV,
     theme: {
       primaryColor: asString(theme.primaryColor, DEFAULT_HOMEPAGE.theme.primaryColor),
       background: asBackground(theme.background),
@@ -189,6 +266,17 @@ export function normalizeHomepageContent(raw: unknown): HomepageContent {
     },
     stats,
     sections,
+    seo: {
+      title: asString(seo.title, DEFAULT_HOMEPAGE.seo.title),
+      description: asString(seo.description, DEFAULT_HOMEPAGE.seo.description),
+      keywords: asString(seo.keywords, DEFAULT_HOMEPAGE.seo.keywords),
+      ogImageUrl: asString(seo.ogImageUrl, DEFAULT_HOMEPAGE.seo.ogImageUrl),
+      canonicalUrl: asString(seo.canonicalUrl, DEFAULT_HOMEPAGE.seo.canonicalUrl),
+    },
+    compliance: {
+      icpNumber: asString(compliance.icpNumber, DEFAULT_HOMEPAGE.compliance.icpNumber),
+      icpUrl: asString(compliance.icpUrl, DEFAULT_HOMEPAGE.compliance.icpUrl),
+    },
     footer: asString(raw.footer, DEFAULT_HOMEPAGE.footer),
   };
 }

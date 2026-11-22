@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -19,7 +20,10 @@ import (
 
 var _ home_v1.HomepageServiceServer = (*HomepageService)(nil)
 
-const maxHomepageContentBytes = 200 * 1024
+const (
+	maxHomepageContentBytes = 200 * 1024
+	maxHomepageReleases     = 20
+)
 
 // HomepageService 企业官网首页配置服务（单应用单行，草稿/发布分离）。
 type HomepageService struct {
@@ -138,26 +142,46 @@ func (s *HomepageService) PublishHomepage(ctx context.Context, req *home_v1.Publ
 		return nil, ErrHomepageVersionConflict
 	}
 
-	res := s.db.WithContext(ctx).Model(&model.Homepage{}).
-		Where(model.HomepageColumnId, h.Id).
-		Where(model.HomepageColumnVersion, h.Version).
-		Updates(map[string]any{
-			model.HomepageColumnPublishedJson: h.DraftJson,
-			model.HomepageColumnPublishedAt:   now,
-			model.HomepageColumnVersion:       h.Version + 1,
-			model.HomepageColumnUpdatedBy:     operator,
-			model.HomepageColumnUpdateTime:    now,
-		})
-	if res.Error != nil {
-		return nil, res.Error
-	}
-	if res.RowsAffected == 0 {
-		return nil, ErrHomepageVersionConflict
+	newVersion := h.Version + 1
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&model.Homepage{}).
+			Where(model.HomepageColumnId, h.Id).
+			Where(model.HomepageColumnVersion, h.Version).
+			Updates(map[string]any{
+				model.HomepageColumnPublishedJson: h.DraftJson,
+				model.HomepageColumnPublishedAt:   now,
+				model.HomepageColumnVersion:       newVersion,
+				model.HomepageColumnUpdatedBy:     operator,
+				model.HomepageColumnUpdateTime:    now,
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrHomepageVersionConflict
+		}
+		release := model.HomepageRelease{
+			ApplicationId: s.applicationId,
+			Version:       newVersion,
+			ContentJson:   h.DraftJson,
+			PublishedAt:   &now,
+			Operator:      operator,
+			CreatedBy:     operator,
+			CreateTime:    now,
+			UpdateTime:    now,
+		}
+		if err := tx.Create(&release).Error; err != nil {
+			return err
+		}
+		return pruneHomepageReleases(tx, s.applicationId, maxHomepageReleases)
+	})
+	if err != nil {
+		return nil, err
 	}
 
 	h.PublishedJson = h.DraftJson
 	h.PublishedAt = &now
-	h.Version++
+	h.Version = newVersion
 	h.UpdatedBy = operator
 	h.UpdateTime = now
 	slog.Info("homepage published", "applicationId", s.applicationId, "version", h.Version, "operator", operator)
@@ -185,6 +209,163 @@ func (s *HomepageService) GetPublishedHomepage(ctx context.Context, _ *home_v1.G
 		out.PublishedAt = timestamppb.New(*h.PublishedAt)
 	}
 	return out, nil
+}
+
+// ListHomepageReleases 返回最近 20 条发布快照（按发布时间倒序）。
+func (s *HomepageService) ListHomepageReleases(ctx context.Context, req *home_v1.ListHomepageReleasesRequest) (*home_v1.ListHomepageReleasesResponse, error) {
+	pageSize := int(req.GetPageSize())
+	if pageSize <= 0 {
+		pageSize = maxHomepageReleases
+	}
+	if pageSize > maxHomepageReleases {
+		pageSize = maxHomepageReleases
+	}
+
+	var releases []model.HomepageRelease
+	if err := s.db.WithContext(ctx).
+		Select(model.HomepageReleaseFields).
+		Where(model.HomepageReleaseColumnApplicationId, s.applicationId).
+		Order("published_at DESC, id DESC").
+		Limit(pageSize).
+		Find(&releases).Error; err != nil {
+		return nil, err
+	}
+
+	var h model.Homepage
+	currentVersion := int64(0)
+	err := s.db.WithContext(ctx).
+		Select(model.HomepageColumnVersion).
+		Where(model.HomepageColumnApplicationId, s.applicationId).
+		First(&h).Error
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+	if err == nil {
+		currentVersion = h.Version
+	}
+
+	out := &home_v1.ListHomepageReleasesResponse{
+		Releases:       make([]*home_v1.HomepageRelease, 0, len(releases)),
+		CurrentVersion: currentVersion,
+	}
+	for _, release := range releases {
+		item := &home_v1.HomepageRelease{
+			Version:     release.Version,
+			ContentJson: release.ContentJson,
+			Operator:    release.Operator,
+			Note:        release.Note,
+		}
+		if release.PublishedAt != nil {
+			item.PublishedAt = timestamppb.New(*release.PublishedAt)
+		}
+		out.Releases = append(out.Releases, item)
+	}
+	return out, nil
+}
+
+// RollbackHomepage 把指定历史快照写为新的线上版本；草稿保持不变。
+func (s *HomepageService) RollbackHomepage(ctx context.Context, req *home_v1.RollbackHomepageRequest) (*home_v1.Homepage, error) {
+	if req.GetVersion() <= 0 {
+		return nil, ErrInvalidHomepageReleaseVersion
+	}
+
+	var h model.Homepage
+	err := s.db.WithContext(ctx).
+		Select(model.HomepageFields).
+		Where(model.HomepageColumnApplicationId, s.applicationId).
+		First(&h).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrHomepageNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	var release model.HomepageRelease
+	err = s.db.WithContext(ctx).
+		Select(model.HomepageReleaseFields).
+		Where(model.HomepageReleaseColumnApplicationId, s.applicationId).
+		Where(model.HomepageReleaseColumnVersion, req.GetVersion()).
+		First(&release).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, ErrHomepageReleaseNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	now := time.Now()
+	operator := operatorFromContext(ctx)
+	newVersion := h.Version + 1
+	note := strings.TrimSpace(req.GetNote())
+	if note == "" {
+		note = fmt.Sprintf("回滚自 v%d", release.Version)
+	}
+
+	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&model.Homepage{}).
+			Where(model.HomepageColumnId, h.Id).
+			Where(model.HomepageColumnVersion, h.Version).
+			Updates(map[string]any{
+				model.HomepageColumnPublishedJson: release.ContentJson,
+				model.HomepageColumnPublishedAt:   now,
+				model.HomepageColumnVersion:       newVersion,
+				model.HomepageColumnUpdatedBy:     operator,
+				model.HomepageColumnUpdateTime:    now,
+			})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrHomepageVersionConflict
+		}
+
+		snapshot := model.HomepageRelease{
+			ApplicationId: s.applicationId,
+			Version:       newVersion,
+			ContentJson:   release.ContentJson,
+			PublishedAt:   &now,
+			Operator:      operator,
+			Note:          note,
+			CreatedBy:     operator,
+			CreateTime:    now,
+			UpdateTime:    now,
+		}
+		if err := tx.Create(&snapshot).Error; err != nil {
+			return err
+		}
+		return pruneHomepageReleases(tx, s.applicationId, maxHomepageReleases)
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	h.PublishedJson = release.ContentJson
+	h.PublishedAt = &now
+	h.Version = newVersion
+	h.UpdatedBy = operator
+	h.UpdateTime = now
+	slog.Info("homepage rolled back", "applicationId", s.applicationId, "from", release.Version, "version", newVersion, "operator", operator)
+	return s.homepageToPb(h), nil
+}
+
+// pruneHomepageReleases 只保留最新 keep 条快照，避免发布历史无限膨胀。
+func pruneHomepageReleases(tx *gorm.DB, applicationId int64, keep int) error {
+	var staleIds []int64
+	if err := tx.Model(&model.HomepageRelease{}).
+		Where(model.HomepageReleaseColumnApplicationId, applicationId).
+		Order("published_at DESC, id DESC").
+		Offset(keep).
+		Limit(1000).
+		Pluck(model.HomepageReleaseColumnId, &staleIds).Error; err != nil {
+		return err
+	}
+	if len(staleIds) == 0 {
+		return nil
+	}
+	return tx.Where(model.HomepageReleaseColumnApplicationId, applicationId).
+		Where(model.HomepageReleaseColumnId+" IN ?", staleIds).
+		Delete(&model.HomepageRelease{}).Error
 }
 
 func (s *HomepageService) defaultHomepage() *home_v1.Homepage {

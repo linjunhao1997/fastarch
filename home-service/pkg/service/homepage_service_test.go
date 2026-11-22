@@ -127,3 +127,129 @@ func TestValidateHomepageJSON(t *testing.T) {
 		t.Fatalf("too large err = %v", err)
 	}
 }
+
+func TestPublishCreatesRelease(t *testing.T) {
+	db := setupHomepageTestDB(t)
+	svc := NewHomepageService(db, testApplicationId)
+	content := `{"brandName":"快照企业","hero":{"title":"发布快照"}}`
+
+	if _, err := svc.SaveDraft(operatorCtx(7), &home_v1.SaveDraftRequest{ContentJson: content}); err != nil {
+		t.Fatalf("save draft: %v", err)
+	}
+	published, err := svc.PublishHomepage(operatorCtx(8), &home_v1.PublishHomepageRequest{ExpectedVersion: 1})
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+
+	var releases []model.HomepageRelease
+	if err := db.Order("version DESC").Find(&releases).Error; err != nil {
+		t.Fatalf("list releases: %v", err)
+	}
+	if len(releases) != 1 {
+		t.Fatalf("releases = %d, want 1", len(releases))
+	}
+	if releases[0].Version != published.Version || releases[0].ContentJson != content {
+		t.Fatalf("release = %+v, published version=%d", releases[0], published.Version)
+	}
+	if releases[0].Operator != "8" || releases[0].PublishedAt == nil {
+		t.Fatalf("release audit = %+v", releases[0])
+	}
+}
+
+func TestRollbackRestoresContentAndBumpsVersion(t *testing.T) {
+	db := setupHomepageTestDB(t)
+	svc := NewHomepageService(db, testApplicationId)
+	first := `{"brandName":"第一版"}`
+	second := `{"brandName":"第二版"}`
+
+	if _, err := svc.SaveDraft(operatorCtx(7), &home_v1.SaveDraftRequest{ContentJson: first}); err != nil {
+		t.Fatalf("save first: %v", err)
+	}
+	if _, err := svc.PublishHomepage(operatorCtx(8), &home_v1.PublishHomepageRequest{ExpectedVersion: 1}); err != nil {
+		t.Fatalf("publish first: %v", err)
+	}
+	if _, err := svc.SaveDraft(operatorCtx(7), &home_v1.SaveDraftRequest{ContentJson: second, ExpectedVersion: 2}); err != nil {
+		t.Fatalf("save second: %v", err)
+	}
+	if _, err := svc.PublishHomepage(operatorCtx(8), &home_v1.PublishHomepageRequest{ExpectedVersion: 3}); err != nil {
+		t.Fatalf("publish second: %v", err)
+	}
+
+	rolled, err := svc.RollbackHomepage(operatorCtx(9), &home_v1.RollbackHomepageRequest{Version: 2})
+	if err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	if rolled.PublishedJson != first || rolled.DraftJson != second || rolled.Version != 5 {
+		t.Fatalf("rolled = %+v", rolled)
+	}
+
+	var snapshots []model.HomepageRelease
+	if err := db.Order("version ASC").Find(&snapshots).Error; err != nil {
+		t.Fatalf("snapshots: %v", err)
+	}
+	if len(snapshots) != 3 {
+		t.Fatalf("snapshots = %d, want 3", len(snapshots))
+	}
+	last := snapshots[len(snapshots)-1]
+	if last.Version != 5 || last.ContentJson != first || last.Note != "回滚自 v2" {
+		t.Fatalf("rollback snapshot = %+v", last)
+	}
+}
+
+func TestRollbackMissingRelease(t *testing.T) {
+	svc := NewHomepageService(setupHomepageTestDB(t), testApplicationId)
+	if _, err := svc.SaveDraft(operatorCtx(1), &home_v1.SaveDraftRequest{ContentJson: `{"brandName":"A"}`}); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	if _, err := svc.PublishHomepage(operatorCtx(1), &home_v1.PublishHomepageRequest{}); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	if _, err := svc.RollbackHomepage(operatorCtx(1), &home_v1.RollbackHomepageRequest{Version: 999}); !errors.Is(err, ErrHomepageReleaseNotFound) {
+		t.Fatalf("rollback missing err = %v, want release not found", err)
+	}
+}
+
+func TestReleaseRetention(t *testing.T) {
+	db := setupHomepageTestDB(t)
+	svc := NewHomepageService(db, testApplicationId)
+	if _, err := svc.SaveDraft(operatorCtx(1), &home_v1.SaveDraftRequest{ContentJson: `{"brandName":"保留测试"}`}); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	for i := 0; i < maxHomepageReleases+1; i++ {
+		if _, err := svc.PublishHomepage(operatorCtx(1), &home_v1.PublishHomepageRequest{}); err != nil {
+			t.Fatalf("publish %d: %v", i, err)
+		}
+	}
+	var count int64
+	if err := db.Model(&model.HomepageRelease{}).Count(&count).Error; err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if count != maxHomepageReleases {
+		t.Fatalf("releases = %d, want %d", count, maxHomepageReleases)
+	}
+}
+
+func TestListReleasesOrderAndCurrentVersion(t *testing.T) {
+	svc := NewHomepageService(setupHomepageTestDB(t), testApplicationId)
+	if _, err := svc.SaveDraft(operatorCtx(1), &home_v1.SaveDraftRequest{ContentJson: `{"brandName":"列表"}`}); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	for i := 0; i < 3; i++ {
+		if _, err := svc.PublishHomepage(operatorCtx(1), &home_v1.PublishHomepageRequest{}); err != nil {
+			t.Fatalf("publish %d: %v", i, err)
+		}
+	}
+	got, err := svc.ListHomepageReleases(context.Background(), &home_v1.ListHomepageReleasesRequest{})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(got.Releases) != 3 {
+		t.Fatalf("releases = %d, want 3", len(got.Releases))
+	}
+	if got.Releases[0].Version <= got.Releases[2].Version {
+		t.Fatalf("order wrong: first=%d last=%d", got.Releases[0].Version, got.Releases[2].Version)
+	}
+	if got.CurrentVersion != 4 {
+		t.Fatalf("current version = %d, want 4", got.CurrentVersion)
+	}
+}

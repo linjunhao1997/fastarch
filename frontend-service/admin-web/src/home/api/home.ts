@@ -1,5 +1,9 @@
 import { request } from '@/shared/api/request';
-import type { HomepageRecord, PublishedHomepageRecord } from '@/home/types/homepage';
+import type {
+  HomepageRecord,
+  ListHomepageReleasesResponse,
+  PublishedHomepageRecord,
+} from '@/home/types/homepage';
 
 /**
  * 企业官网控制台的配置接口固定按 home 应用判权。
@@ -38,6 +42,22 @@ export const homeApi = {
     return request<PublishedHomepageRecord>('/home/homepage/published', {
       skipDataScope: true,
       headers: HOME_APP_HEADERS,
+    });
+  },
+
+  listReleases(pageSize = 20): Promise<ListHomepageReleasesResponse> {
+    return request<ListHomepageReleasesResponse>(`/home/homepage/releases?pageSize=${pageSize}`, {
+      skipDataScope: true,
+      headers: HOME_APP_HEADERS,
+    });
+  },
+
+  rollback(version: number, note?: string): Promise<HomepageRecord> {
+    return request<HomepageRecord>(`/home/homepage/releases/${version}/rollback`, {
+      method: 'POST',
+      skipDataScope: true,
+      headers: HOME_APP_HEADERS,
+      body: { version, note },
     });
   },
 };

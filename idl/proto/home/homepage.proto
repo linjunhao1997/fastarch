@@ -44,6 +44,21 @@ service HomepageService {
       get: "/home/homepage/published"
     };
   }
+
+  // 列出发布历史（最近 20 条，按发布时间倒序）。
+  rpc ListHomepageReleases(ListHomepageReleasesRequest) returns (ListHomepageReleasesResponse) {
+    option (google.api.http) = {
+      get: "/home/homepage/releases"
+    };
+  }
+
+  // 回滚到指定发布版本：把该快照写为新的线上版本，版本号单调递增。
+  rpc RollbackHomepage(RollbackHomepageRequest) returns (Homepage) {
+    option (google.api.http) = {
+      post: "/home/homepage/releases/{version}/rollback"
+      body: "*"
+    };
+  }
 }
 
 message GetHomepageRequest {}
@@ -78,4 +93,31 @@ message PublishedHomepage {
   string content_json = 1;
   google.protobuf.Timestamp published_at = 2;
   int64 version = 3;
+}
+
+// 发布快照：每次发布/回滚写入一条，最多保留 20 条。
+message HomepageRelease {
+  int64 version = 1;
+  string content_json = 2;
+  google.protobuf.Timestamp published_at = 3;
+  string operator = 4;
+  string note = 5;
+}
+
+message ListHomepageReleasesRequest {
+  // 默认 20，最大 20。
+  int32 page_size = 1;
+}
+
+message ListHomepageReleasesResponse {
+  repeated HomepageRelease releases = 1;
+  // 当前首页配置版本号。
+  int64 current_version = 2;
+}
+
+message RollbackHomepageRequest {
+  // 目标快照版本，必填 > 0；路径参数会覆盖 body 同名字段。
+  int64 version = 1;
+  // 可选备注，默认由服务端生成“回滚自 vX”。
+  string note = 2;
 }

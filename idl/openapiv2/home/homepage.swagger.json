@@ -127,6 +127,86 @@
           "HomepageService"
         ]
       }
+    },
+    "/home/homepage/releases": {
+      "get": {
+        "summary": "列出发布历史（最近 20 条，按发布时间倒序）。",
+        "operationId": "HomepageService_ListHomepageReleases",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListHomepageReleasesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "pageSize",
+            "description": "默认 20，最大 20。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          }
+        ],
+        "tags": [
+          "HomepageService"
+        ]
+      }
+    },
+    "/home/homepage/releases/{version}/rollback": {
+      "post": {
+        "summary": "回滚到指定发布版本：把该快照写为新的线上版本，版本号单调递增。",
+        "operationId": "HomepageService_RollbackHomepage",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Homepage"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "version",
+            "description": "目标快照版本，必填 \u003e 0；路径参数会覆盖 body 同名字段。",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "note": {
+                  "type": "string",
+                  "title": "可选备注，默认由服务端生成“回滚自 vX”。"
+                }
+              }
+            }
+          }
+        ],
+        "tags": [
+          "HomepageService"
+        ]
+      }
     }
   },
   "definitions": {
@@ -213,6 +293,46 @@
         }
       },
       "title": "首页配置实体（单行，application_id 隔离）。"
+    },
+    "v1HomepageRelease": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "format": "int64"
+        },
+        "contentJson": {
+          "type": "string"
+        },
+        "publishedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "operator": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        }
+      },
+      "title": "发布快照：每次发布/回滚写入一条，最多保留 20 条。"
+    },
+    "v1ListHomepageReleasesResponse": {
+      "type": "object",
+      "properties": {
+        "releases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1HomepageRelease"
+          }
+        },
+        "currentVersion": {
+          "type": "string",
+          "format": "int64",
+          "title": "当前首页配置版本号。"
+        }
+      }
     },
     "v1PublishHomepageRequest": {
       "type": "object",

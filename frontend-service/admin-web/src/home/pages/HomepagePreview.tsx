@@ -100,11 +100,28 @@ export default function HomepagePreview({ content, compact = false }: HomepagePr
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: compact ? 12 : 22, flexWrap: 'wrap' }}>
-          {content.nav.map((item) => (
-            <span key={item} style={{ color: muted, fontSize: compact ? 12 : 14, whiteSpace: 'nowrap' }}>
-              {item}
-            </span>
-          ))}
+          {content.nav.map((item, index) => {
+            const navStyle = { color: muted, fontSize: compact ? 12 : 14, whiteSpace: 'nowrap' as const };
+            if (!item.href) {
+              return (
+                <span key={`${item.label}-${index}`} style={navStyle}>
+                  {item.label}
+                </span>
+              );
+            }
+            const external = /^https?:\/\//i.test(item.href);
+            return (
+              <a
+                key={`${item.label}-${index}`}
+                href={item.href}
+                style={{ ...navStyle, textDecoration: 'none' }}
+                target={external ? '_blank' : undefined}
+                rel={external ? 'noopener noreferrer' : undefined}
+              >
+                {item.label}
+              </a>
+            );
+          })}
           <div
             style={{
               padding: `${compact ? 6 : 8}px ${compact ? 12 : 18}px`,
@@ -123,7 +140,7 @@ export default function HomepagePreview({ content, compact = false }: HomepagePr
       </header>
 
       {/* 首屏 */}
-      <section style={{ padding: `${compact ? 34 : 64}px ${pagePadding}px ${compact ? 28 : 54}px` }}>
+      <section id="sec-hero" style={{ padding: `${compact ? 34 : 64}px ${pagePadding}px ${compact ? 28 : 54}px` }}>
         <div
           style={{
             maxWidth,
@@ -391,11 +408,30 @@ export default function HomepagePreview({ content, compact = false }: HomepagePr
             </span>
           </div>
           <div style={{ display: 'flex', gap: compact ? 10 : 18, color: muted, fontSize: compact ? 10 : 12 }}>
-            {content.nav.map((item) => (
-              <span key={item}>{item}</span>
+            {content.nav.map((item, index) => (
+              <span key={`${item.label}-${index}`}>{item.label}</span>
             ))}
           </div>
         </div>
+        {content.compliance?.icpNumber ? (
+          <div
+            style={{
+              maxWidth,
+              margin: `${compact ? 8 : 12}px auto 0`,
+              color: muted,
+              fontSize: compact ? 10 : 12,
+            }}
+          >
+            <a
+              href={content.compliance.icpUrl || 'https://beian.miit.gov.cn/'}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: muted, textDecoration: 'none' }}
+            >
+              {content.compliance.icpNumber}
+            </a>
+          </div>
+        ) : null}
       </footer>
     </div>
   );
@@ -439,7 +475,7 @@ function SectionBlock({
   };
 
   return (
-    <section style={sectionStyle}>
+    <section id={section.id} style={sectionStyle}>
       <div style={contentStyle}>
         <div
           style={{

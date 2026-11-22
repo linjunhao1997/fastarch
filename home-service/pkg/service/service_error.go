@@ -37,12 +37,14 @@ func NewErrorWithCode(code string, grpcCode codes.Code, err error) *Error {
 
 var (
 	// 首页配置域：2002xxx。
-	ErrHomepageNotFound         = NewErrorWithCode("2002001", codes.NotFound, errors.New("首页配置不存在"))
-	ErrInvalidHomepageJson      = NewErrorWithCode("2002002", codes.InvalidArgument, errors.New("首页内容不是合法的 JSON 对象"))
-	ErrHomepageTooLarge         = NewErrorWithCode("2002003", codes.InvalidArgument, errors.New("首页内容超过 200KB 上限"))
-	ErrHomepageVersionConflict  = NewErrorWithCode("2002004", codes.Aborted, errors.New("首页配置已被他人更新，请刷新后重试"))
-	ErrHomepageNothingToPublish = NewErrorWithCode("2002005", codes.FailedPrecondition, errors.New("当前草稿为空，无法发布"))
-	ErrInvalidPermissionCode    = NewErrorWithCode("2002006", codes.InvalidArgument, errors.New("权限码格式不合法或不属于 home 服务段"))
+	ErrHomepageNotFound              = NewErrorWithCode("2002001", codes.NotFound, errors.New("首页配置不存在"))
+	ErrInvalidHomepageJson           = NewErrorWithCode("2002002", codes.InvalidArgument, errors.New("首页内容不是合法的 JSON 对象"))
+	ErrHomepageTooLarge              = NewErrorWithCode("2002003", codes.InvalidArgument, errors.New("首页内容超过 200KB 上限"))
+	ErrHomepageVersionConflict       = NewErrorWithCode("2002004", codes.Aborted, errors.New("首页配置已被他人更新，请刷新后重试"))
+	ErrHomepageNothingToPublish      = NewErrorWithCode("2002005", codes.FailedPrecondition, errors.New("当前草稿为空，无法发布"))
+	ErrInvalidPermissionCode         = NewErrorWithCode("2002006", codes.InvalidArgument, errors.New("权限码格式不合法或不属于 home 服务段"))
+	ErrHomepageReleaseNotFound       = NewErrorWithCode("2002007", codes.NotFound, errors.New("发布记录不存在"))
+	ErrInvalidHomepageReleaseVersion = NewErrorWithCode("2002008", codes.InvalidArgument, errors.New("目标发布版本不合法"))
 
 	// 菜单错误别名（业务码沿用 contrib，保持既有客户端约定）
 	ErrMenuNotFound    = menu.ErrMenuNotFound
