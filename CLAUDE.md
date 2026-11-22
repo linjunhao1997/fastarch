@@ -22,3 +22,7 @@ Issues 在 GitHub（linjunhao1997/fastarch）上跟踪，通过 `gh` CLI 操作�
 - 规范：`docs/ci/local-ci-wsl2.md`
 - 入口（在项目根目录执行）：`wsl.exe -d Ubuntu-24.04 -- bash -lc './scripts/ci-wsl2.sh'`
 - 合并：QA 出具 passed 的 test_report 后，由 arch 合并到 `main`；dev/qa/ops 不得直接 merge。
+
+## Flow MCP multi-agent
+
+多 agent 通过 flow MCP 串任务链、提问、合并门禁的规则见 `docs/agents/flow-mcp.md`。
