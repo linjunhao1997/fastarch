@@ -45,7 +45,15 @@
 - 触发键是 **commit SHA**：先 commit，再跑 `scripts/ci-wsl2.sh`；脚本把 SHA 写进 `summary.json`。
 - 部署只能使用 `.ci/<run-id>/` 里通过 CI 的产物，不得在部署现场重新 build。
 
-## 6. 给任务下发者的最小模板
+## 6. 合并门禁：验证通过后由 arch 合并到 main
+
+- QA 的 `test_report` 必须是 passed，且包含 commit SHA、CI run id、WSL2 端口证据。
+- **只有 arch 角色**可以把 feature 分支合并到 `main`；dev、qa、ops 不得直接 merge 或 push `main`。
+- 合并前检查：feature 分支工作区干净、CI `summary.json` 的 commit 与当前 HEAD 一致、`main` 已同步。
+- 合并使用 `git merge --no-ff`，保留分支与验证记录；合并后记下 merge commit SHA。
+- 合并完成后，由 arch 在 flow 里更新任务/工件，不能只留本地记录。
+
+## 7. 给任务下发者的最小模板
 
 Leader 下发任务时，把下面这段放进 task brief：
 
@@ -55,5 +63,6 @@ EXECUTION CONTRACT (mandatory):
 - CI: 在项目根目录执行 wsl.exe -d Ubuntu-24.04 -- bash -lc './scripts/ci-wsl2.sh'
 - QA: 在 WSL2 内打 127.0.0.1:<port>，Windows 侧测试不算证据。
 - Evidence: commit SHA + CI run id + WSL2 端口 + 命令输出。
+- Merge: QA passed 后由 arch 合并到 main；dev/qa/ops 不得直接 merge。
 - Artifact: 只走 flow MCP content_md；本地文件只是草稿。
 ```

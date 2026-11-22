@@ -34,6 +34,7 @@ description: 当前仓库的构建、测试、发布与验收规则。任何涉�
 4. 读取 `.ci/<run-id>/summary.json`，确认 `status=passed`、`commit` 与当前 HEAD 一致。
 5. 在 WSL2 内启动服务，QA 用 `curl` / 测试客户端打 `127.0.0.1:<port>`；不要用 Windows 侧 `localhost` 的结果当证据。
 6. 工件正文写：commit SHA、CI run id、WSL2 端口、命令、输出摘要。本地路径只能作为辅助，不能作为唯一证据。
+7. QA 出具 `passed` 的 test_report 后，由 **arch** 合并到 `main`；dev、qa、ops 不得直接 merge 或 push `main`。
 
 ## 禁止
 

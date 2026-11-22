@@ -84,3 +84,11 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'sudo apt-get update && sudo apt-get install
 - `scripts/ci-wsl2.sh` 以当前 `HEAD` 的 commit SHA 生成 run id：`<timestamp>-<sha12>`。
 - 需要重跑时，换一个 commit 或显式传 `CI_RUN_ID` 环境变量。
 - 部署记录里必须写 `commit` 与 `ci_run_id`，否则视为无效发布。
+
+## 8. 合并门禁
+
+- QA 出具 `passed` 的 `test_report` 后，才进入合并阶段。
+- 合并到 `main` 只能由 **arch** 角色执行；dev、qa、ops 不得直接 merge 或 push `main`。
+- 合并前确认：feature 分支干净、`.ci/<run-id>/summary.json` 的 `commit` 与当前 HEAD 一致、`main` 已同步。
+- 使用 `git merge --no-ff` 合并，保留分支；合并后记录 merge commit SHA，并回写 flow 工件。
+- 合并后由 ops 部署 `.ci/<run-id>/` 里通过 CI 的产物，不得现场重新 build。
