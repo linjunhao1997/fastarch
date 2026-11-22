@@ -1,4 +1,4 @@
-// Package mcpserver 提供 flow 工作台的 MCP stdio / HTTP 服务（单个服务、16 个工具）。
+// Package mcpserver 提供 flow 工作台的 MCP stdio / HTTP 服务（单个服务、21 个工具）。
 // 它本身不直连数据库、不复制判权逻辑，只把 agent 的调用转成 flow HTTP 接口，
 // 因此"谁能看到什么"始终由 IAM + flow 服务端裁决。
 package mcpserver
@@ -180,7 +180,7 @@ func errResp(id json.RawMessage, code int, msg string) *rpcResponse {
 	return &rpcResponse{Jsonrpc: "2.0", Id: id, Error: &rpcError{Code: code, Message: msg}}
 }
 
-// ---- 工具定义（7 个） ----
+// ---- 工具定义（21 个） ----
 
 func tools() []map[string]any {
 	return []map[string]any{
@@ -328,11 +328,14 @@ func tools() []map[string]any {
 		},
 		{
 			"name":        "close_task",
-			"description": "老板关闭目标/兜底完成；规划类必须先 submit_task，实施类必须先 start_task 再 finish_task。",
+			"description": "BOSS 最终验收根任务：先确认所有直接子任务已结束（discarded 不阻塞），再把子任务结果、证据、结论和下一步归纳成 Markdown 汇总。关闭时汇总落为 acceptance_summary 工件，不新增任务字段。",
 			"inputSchema": map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"task_id": map[string]any{"type": "string"}},
-				"required":   []string{"task_id"},
+				"type": "object",
+				"properties": map[string]any{
+					"task_id":    map[string]any{"type": "string", "description": "根任务 id"},
+					"summary_md": map[string]any{"type": "string", "description": "BOSS 验收汇总：目标、各角色子任务结果、证据链接、discarded 项、结论和下一步"},
+				},
+				"required": []string{"task_id", "summary_md"},
 			},
 		},
 		{
@@ -355,7 +358,7 @@ func tools() []map[string]any {
 		},
 		{
 			"name":        "submit_task",
-			"description": "规划类提交 Markdown 物料（需求规格/功能设计/技术方案等），任务进入已提交，等待下游或老板确认。",
+			"description": "规划类提交 Markdown 物料（需求规格/功能设计/技术方案等），任务进入已提交，等待下游角色确认；BOSS 不确认中间规划任务。",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -383,7 +386,7 @@ func tools() []map[string]any {
 		},
 		{
 			"name":        "accept_task",
-			"description": "确认规划类物料：下游角色或老板调用，任务完成、物料归档；不能自己确认自己的提交。",
+			"description": "下游角色确认上游规划物料：任务完成、物料归档。BOSS 不确认中间规划任务；BOSS 只做根任务最终验收（close_task）。",
 			"inputSchema": map[string]any{
 				"type":       "object",
 				"properties": map[string]any{"task_id": map[string]any{"type": "string"}},
@@ -684,11 +687,15 @@ func (s *server) callTool(ctx context.Context, name string, args map[string]any)
 		if id <= 0 {
 			return "", errors.New("task_id 必填")
 		}
-		body, err := s.post(ctx, fmt.Sprintf("/flow/tasks/%d/close", id), map[string]any{})
+		summary := argStr(args, "summary_md")
+		if summary == "" {
+			return "", errors.New("summary_md 必填：先归纳子任务结果、证据、结论和下一步")
+		}
+		body, err := s.post(ctx, fmt.Sprintf("/flow/tasks/%d/close", id), summary)
 		if err != nil {
 			return "", err
 		}
-		return closedText("已完成", body), nil
+		return closedText("已完成验收", body), nil
 
 	case "discard_task":
 		id := argInt64(args, "task_id")

@@ -82,9 +82,12 @@ service TaskService {
   }
 
   // 完成任务（仅老板目标/实施类兜底；规划类请先 submit）
-  rpc CloseTask(common.v1.GetRequest) returns (google.protobuf.Empty) {
+  // BOSS 关闭根任务时必须带一份验收汇总，Flow 以 acceptance_summary 工件留档。
+  // HTTP body 直接是该字段的 JSON 字符串（因为 body 只映射 summary_md，不是对象）。
+  rpc CloseTask(CloseTaskRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {
       post: "/flow/tasks/{id}/close"
+      body: "summary_md"
     };
   }
 
@@ -210,4 +213,11 @@ message FinishTaskRequest {
   string artifact_type = 2;
   string title = 3;
   string content_md = 4 [(buf.validate.field).string.min_len = 1];
+}
+
+message CloseTaskRequest {
+  string id = 1 [(buf.validate.field).string.min_len = 1];
+  // BOSS 最终验收：由 AI 归纳的子任务结果、证据、结论和下一步。
+  // 落为 t_artifact.type=acceptance_summary，不新增任务字段。
+  string summary_md = 2 [(buf.validate.field).string.min_len = 1];
 }

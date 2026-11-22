@@ -1,0 +1,629 @@
+package release
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"gorm.io/gorm"
+
+	"cd-service/conf"
+	"cd-service/pkg/model"
+	"cd-service/pkg/runner"
+)
+
+var (
+	ErrNotFound        = errors.New("资源不存在")
+	ErrEnvBusy         = errors.New("环境有发布会话进行中")
+	ErrInvalidVersion  = errors.New("版本号不合法：仅允许字母、数字、点、下划线和短横线，1~32 位")
+	ErrNoPrevious      = errors.New("环境没有可回滚的上一版本")
+	ErrStateConflict   = errors.New("当前状态不允许该操作")
+	ErrPipelineOffline = errors.New("流水线不存在或已停用")
+)
+
+var (
+	versionRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,32}$`)
+	codeRe    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+)
+
+// Manager 是发布控制面的深模块：对外只暴露动作，状态机、互斥、失败恢复都在内部。
+type Manager struct {
+	db     *gorm.DB
+	runner runner.Runner
+	cfg    *conf.Config
+
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
+}
+
+type RunDetail struct {
+	Run         model.Run         `json:"run"`
+	Pipeline    model.Pipeline    `json:"pipeline"`
+	Environment model.Environment `json:"environment"`
+	Approval    *model.Approval   `json:"approval,omitempty"`
+}
+
+func NewManager(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
+	m := &Manager{db: db, runner: r, cfg: cfg, locks: map[string]*sync.Mutex{}}
+	m.recoverInterrupted()
+	return m
+}
+
+func (m *Manager) envLock(code string) *sync.Mutex {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	l, ok := m.locks[code]
+	if !ok {
+		l = &sync.Mutex{}
+		m.locks[code] = l
+	}
+	return l
+}
+
+func (m *Manager) recoverInterrupted() {
+	now := time.Now()
+	res := m.db.Model(&model.Run{}).
+		Where("status IN ?", []string{model.RunStatusPending, model.RunStatusRunning, model.RunStatusAwaitingApproval}).
+		Updates(map[string]any{
+			"status":      model.RunStatusFailed,
+			"stage":       model.StageDone,
+			"error":       "interrupted by platform restart",
+			"finished_at": now,
+			"update_time": now,
+		})
+	if res.Error != nil {
+		log.Printf("WARN recover interrupted runs: %v", res.Error)
+	} else if res.RowsAffected > 0 {
+		log.Printf("INFO recovered interrupted runs count=%d", res.RowsAffected)
+	}
+	m.db.Model(&model.Approval{}).Where("status = ?", "pending").
+		Updates(map[string]any{"status": "rejected", "comment": "platform restart", "decided_at": now})
+	m.db.Model(&model.Environment{}).Where("status = ?", model.EnvStatusDeploying).
+		Updates(map[string]any{"status": model.EnvStatusReady, "update_time": now})
+}
+
+func (m *Manager) Pipelines() ([]model.Pipeline, error) {
+	var out []model.Pipeline
+	if err := m.db.Order("id ASC").Find(&out).Error; err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].WebhookConfigured = out[i].WebhookSecret != ""
+	}
+	return out, nil
+}
+
+// PipelineByCode 按 code 查流水线，Webhook 验签需要读取密钥；不要求 enabled。
+func (m *Manager) PipelineByCode(code string) (*model.Pipeline, error) {
+	var p model.Pipeline
+	if err := m.db.Where("code = ?", code).First(&p).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	p.WebhookConfigured = p.WebhookSecret != ""
+	return &p, nil
+}
+
+func (m *Manager) WebhookEvents(limit int) ([]model.WebhookEvent, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	var out []model.WebhookEvent
+	err := m.db.Order("id DESC").Limit(limit).Find(&out).Error
+	return out, err
+}
+
+func (m *Manager) RecordWebhookEvent(e *model.WebhookEvent) error {
+	if e.CreateTime.IsZero() {
+		e.CreateTime = time.Now()
+	}
+	return m.db.Create(e).Error
+}
+
+func (m *Manager) Environments() ([]model.Environment, error) {
+	var out []model.Environment
+	err := m.db.Order("id ASC").Find(&out).Error
+	return out, err
+}
+
+func (m *Manager) Runs(limit int) ([]model.Run, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 20
+	}
+	var out []model.Run
+	err := m.db.Order("id DESC").Limit(limit).Find(&out).Error
+	return out, err
+}
+
+func (m *Manager) Overview() (map[string]any, error) {
+	pipelines, err := m.Pipelines()
+	if err != nil {
+		return nil, err
+	}
+	envs, err := m.Environments()
+	if err != nil {
+		return nil, err
+	}
+	runs, err := m.Runs(10)
+	if err != nil {
+		return nil, err
+	}
+	var pending int64
+	m.db.Model(&model.Approval{}).Where("status = ?", "pending").Count(&pending)
+	return map[string]any{
+		"pipelines":         pipelines,
+		"environments":      envs,
+		"runs":              runs,
+		"pending_approvals": pending,
+		"generated_at":      time.Now(),
+	}, nil
+}
+
+func (m *Manager) RunDetail(id int64) (*RunDetail, error) {
+	var r model.Run
+	if err := m.db.First(&r, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	var p model.Pipeline
+	_ = m.db.First(&p, r.PipelineID).Error
+	var e model.Environment
+	_ = m.db.First(&e, r.EnvironmentID).Error
+	var a model.Approval
+	detail := &RunDetail{Run: r, Pipeline: p, Environment: e}
+	if err := m.db.Where("run_id = ?", r.ID).Order("id DESC").First(&a).Error; err == nil {
+		detail.Approval = &a
+	}
+	return detail, nil
+}
+
+func (m *Manager) CreateRun(pipelineCode, envCode, version, operator string, taskID ...string) (*model.Run, error) {
+	version = strings.TrimSpace(version)
+	if !versionRe.MatchString(version) {
+		return nil, ErrInvalidVersion
+	}
+	task := ""
+	if len(taskID) > 0 {
+		task = strings.TrimSpace(taskID[0])
+	}
+	var p model.Pipeline
+	if err := m.db.Where("code = ? AND enabled = ?", pipelineCode, true).First(&p).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrPipelineOffline
+		}
+		return nil, err
+	}
+	var e model.Environment
+	if err := m.db.Where("code = ?", envCode).First(&e).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrNotFound
+		}
+		return nil, err
+	}
+	if !codeRe.MatchString(p.Code) || !codeRe.MatchString(e.Code) {
+		return nil, fmt.Errorf("流水线或环境 code 含非法字符")
+	}
+	if m.hasActiveRun(e.ID) {
+		return nil, ErrEnvBusy
+	}
+	l := m.envLock(e.Code)
+	if !l.TryLock() {
+		return nil, ErrEnvBusy
+	}
+	if m.hasActiveRun(e.ID) {
+		l.Unlock()
+		return nil, ErrEnvBusy
+	}
+
+	now := time.Now()
+	r := model.Run{
+		PipelineID: p.ID, EnvironmentID: e.ID, TaskID: task, Kind: model.KindRelease,
+		Version: version, Image: p.Image + ":" + version,
+		Status: model.RunStatusPending, Stage: model.StageQueued,
+		Operator: operator, CreateTime: now, UpdateTime: now,
+	}
+	if err := m.db.Create(&r).Error; err != nil {
+		l.Unlock()
+		return nil, err
+	}
+	go m.executeRelease(r.ID, p, e, version, r.Image, l)
+	return &r, nil
+}
+
+func (m *Manager) hasActiveRun(envID int64) bool {
+	var count int64
+	m.db.Model(&model.Run{}).
+		Where("environment_id = ?", envID).
+		Where("status IN ?", []string{model.RunStatusPending, model.RunStatusRunning, model.RunStatusAwaitingApproval}).
+		Count(&count)
+	return count > 0
+}
+
+func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environment, version, image string, l *sync.Mutex) {
+	defer l.Unlock()
+	now := time.Now()
+	m.patchRun(runID, map[string]any{
+		"status": model.RunStatusRunning, "stage": model.StageBuild,
+		"started_at": now, "update_time": now,
+	})
+	m.setEnvStatus(e.ID, model.EnvStatusDeploying)
+
+	logs := &strings.Builder{}
+	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	buildLog, err := m.runner.Build(ctx, runner.BuildSpec{
+		Image: image, ContextDir: p.BuildContext, Version: version,
+	})
+	appendLog(logs, buildLog)
+	if err != nil {
+		m.failRun(runID, model.StageBuild, logs.String(), err, e, false)
+		return
+	}
+	m.saveLog(runID, logs.String())
+
+	if e.RequiresApproval {
+		m.db.Create(&model.Approval{RunID: runID, Status: "pending", CreateTime: time.Now()})
+		m.patchRun(runID, map[string]any{
+			"status": model.RunStatusAwaitingApproval, "stage": model.StageApproval,
+			"update_time": time.Now(),
+		})
+		m.setEnvStatus(e.ID, model.EnvStatusReady)
+		return
+	}
+
+	m.deployAndVerify(runID, p, e, version, image, logs)
+}
+
+func (m *Manager) deployAndVerify(runID int64, p model.Pipeline, e model.Environment, version, image string, logs *strings.Builder) {
+	m.patchRun(runID, map[string]any{"status": model.RunStatusRunning, "stage": model.StageDeploy, "update_time": time.Now()})
+	m.setEnvStatus(e.ID, model.EnvStatusDeploying)
+
+	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	deployLog, err := m.runner.Deploy(ctx, runner.DeploySpec{
+		ContainerName: containerName(p.Code, e.Code),
+		Image:         image,
+		HostPort:      e.Port,
+		ContainerPort: p.ContainerPort,
+		Version:       version,
+	})
+	cancel()
+	appendLog(logs, deployLog)
+	if err != nil {
+		m.failRun(runID, model.StageDeploy, logs.String(), err, e, true)
+		return
+	}
+
+	m.patchRun(runID, map[string]any{"stage": model.StageVerify, "update_time": time.Now()})
+	verifyURL := strings.TrimRight(e.URL, "/") + p.HealthPath
+	err = m.runner.Verify(context.Background(), runner.VerifySpec{URL: verifyURL, Timeout: 20 * time.Second})
+	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verifyURL))
+	if err != nil {
+		m.failRun(runID, model.StageVerify, logs.String(), err, e, true)
+		return
+	}
+	appendLog(logs, fmt.Sprintf("[verify] 健康检查通过：%s\n", verifyURL))
+	m.completeRun(runID, p, e, version, image, logs.String())
+}
+
+func (m *Manager) Approve(runID int64, approver, comment string) error {
+	var r model.Run
+	if err := m.db.First(&r, runID).Error; err != nil {
+		return ErrNotFound
+	}
+	if r.Status != model.RunStatusAwaitingApproval {
+		return ErrStateConflict
+	}
+	var p model.Pipeline
+	var e model.Environment
+	if err := m.db.First(&p, r.PipelineID).Error; err != nil {
+		return err
+	}
+	if err := m.db.First(&e, r.EnvironmentID).Error; err != nil {
+		return err
+	}
+	now := time.Now()
+	err := m.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&model.Approval{}).Where("run_id = ? AND status = ?", runID, "pending").
+			Updates(map[string]any{"status": "approved", "approver": approver, "comment": comment, "decided_at": now})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrStateConflict
+		}
+		return tx.Model(&model.Run{}).Where("id = ? AND status = ?", runID, model.RunStatusAwaitingApproval).
+			Updates(map[string]any{"status": model.RunStatusRunning, "stage": model.StageDeploy, "update_time": now}).Error
+	})
+	if err != nil {
+		return err
+	}
+	l := m.envLock(e.Code)
+	if !l.TryLock() {
+		return ErrEnvBusy
+	}
+	go func() {
+		defer l.Unlock()
+		logs := &strings.Builder{}
+		appendLog(logs, m.logOf(runID))
+		m.deployAndVerify(runID, p, e, r.Version, r.Image, logs)
+	}()
+	return nil
+}
+
+func (m *Manager) Reject(runID int64, approver, comment string) error {
+	var r model.Run
+	if err := m.db.First(&r, runID).Error; err != nil {
+		return ErrNotFound
+	}
+	if r.Status != model.RunStatusAwaitingApproval {
+		return ErrStateConflict
+	}
+	now := time.Now()
+	return m.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&model.Approval{}).Where("run_id = ? AND status = ?", runID, "pending").
+			Updates(map[string]any{"status": "rejected", "approver": approver, "comment": comment, "decided_at": now})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrStateConflict
+		}
+		msg := "审批拒绝"
+		if strings.TrimSpace(comment) != "" {
+			msg += "：" + strings.TrimSpace(comment)
+		}
+		return tx.Model(&model.Run{}).Where("id = ?", runID).Updates(map[string]any{
+			"status": model.RunStatusRejected, "stage": model.StageDone, "error": msg,
+			"finished_at": now, "update_time": now,
+		}).Error
+	})
+}
+
+func (m *Manager) Rollback(envCode, operator string) (*model.Run, error) {
+	var e model.Environment
+	if err := m.db.Where("code = ?", envCode).First(&e).Error; err != nil {
+		return nil, ErrNotFound
+	}
+	if e.PreviousReleaseID <= 0 {
+		return nil, ErrNoPrevious
+	}
+	if m.hasActiveRun(e.ID) {
+		return nil, ErrEnvBusy
+	}
+	l := m.envLock(e.Code)
+	if !l.TryLock() {
+		return nil, ErrEnvBusy
+	}
+	var prev model.Release
+	if err := m.db.First(&prev, e.PreviousReleaseID).Error; err != nil {
+		l.Unlock()
+		return nil, ErrNoPrevious
+	}
+	var p model.Pipeline
+	if err := m.db.First(&p, prev.PipelineID).Error; err != nil {
+		l.Unlock()
+		return nil, err
+	}
+	now := time.Now()
+	r := model.Run{
+		PipelineID: p.ID, EnvironmentID: e.ID, Kind: model.KindRollback,
+		Version: prev.Version, Image: prev.Image,
+		Status: model.RunStatusRunning, Stage: model.StageDeploy,
+		Operator: operator, StartedAt: &now, CreateTime: now, UpdateTime: now,
+	}
+	if err := m.db.Create(&r).Error; err != nil {
+		l.Unlock()
+		return nil, err
+	}
+	go m.executeRollback(r.ID, p, e, prev, l)
+	return &r, nil
+}
+
+func (m *Manager) executeRollback(runID int64, p model.Pipeline, e model.Environment, prev model.Release, l *sync.Mutex) {
+	defer l.Unlock()
+	logs := &strings.Builder{}
+	m.setEnvStatus(e.ID, model.EnvStatusDeploying)
+
+	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	deployLog, err := m.runner.Deploy(ctx, runner.DeploySpec{
+		ContainerName: containerName(p.Code, e.Code),
+		Image:         prev.Image, HostPort: e.Port, ContainerPort: p.ContainerPort, Version: prev.Version,
+	})
+	cancel()
+	appendLog(logs, deployLog)
+	if err != nil {
+		m.failRun(runID, model.StageDeploy, logs.String(), err, e, false)
+		return
+	}
+	verifyURL := strings.TrimRight(e.URL, "/") + p.HealthPath
+	err = m.runner.Verify(context.Background(), runner.VerifySpec{URL: verifyURL, Timeout: 20 * time.Second})
+	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verifyURL))
+	if err != nil {
+		m.failRun(runID, model.StageVerify, logs.String(), err, e, false)
+		return
+	}
+	appendLog(logs, fmt.Sprintf("[verify] 健康检查通过：%s\n", verifyURL))
+
+	now := time.Now()
+	err = m.db.Transaction(func(tx *gorm.DB) error {
+		rel := model.Release{
+			PipelineID: p.ID, EnvironmentID: e.ID, RunID: runID,
+			Version: prev.Version, Image: prev.Image, Status: "deployed", CreateTime: now,
+		}
+		if err := tx.Create(&rel).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&model.Environment{}).Where("id = ?", e.ID).Updates(map[string]any{
+			"previous_release_id": e.CurrentReleaseID,
+			"current_release_id":  rel.ID,
+			"previous_version":    e.CurrentVersion,
+			"current_version":     prev.Version,
+			"status":              model.EnvStatusReady,
+			"update_time":         now,
+		}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&model.Run{}).Where("id = ?", runID).Updates(map[string]any{
+			"status": model.RunStatusSucceeded, "stage": model.StageDone, "log": capLog(logs.String()),
+			"finished_at": now, "update_time": now,
+		}).Error
+	})
+	if err != nil {
+		m.failRun(runID, model.StageVerify, logs.String(), err, e, false)
+	}
+}
+
+func (m *Manager) completeRun(runID int64, p model.Pipeline, e model.Environment, version, image, logs string) {
+	now := time.Now()
+	err := m.db.Transaction(func(tx *gorm.DB) error {
+		rel := model.Release{
+			PipelineID: p.ID, EnvironmentID: e.ID, RunID: runID,
+			Version: version, Image: image,
+			Status: "deployed", CreateTime: now,
+		}
+		if err := tx.Create(&rel).Error; err != nil {
+			return err
+		}
+		if e.CurrentReleaseID > 0 {
+			tx.Model(&model.Release{}).Where("id = ?", e.CurrentReleaseID).Update("status", "superseded")
+		}
+		if err := tx.Model(&model.Environment{}).Where("id = ?", e.ID).Updates(map[string]any{
+			"previous_release_id": e.CurrentReleaseID,
+			"current_release_id":  rel.ID,
+			"previous_version":    e.CurrentVersion,
+			"current_version":     version,
+			"status":              model.EnvStatusReady,
+			"update_time":         now,
+		}).Error; err != nil {
+			return err
+		}
+		return tx.Model(&model.Run{}).Where("id = ?", runID).Updates(map[string]any{
+			"status": model.RunStatusSucceeded, "stage": model.StageDone, "log": capLog(logs),
+			"finished_at": now, "update_time": now,
+		}).Error
+	})
+	if err != nil {
+		m.failRun(runID, model.StageVerify, logs, err, e, false)
+	}
+}
+
+func (m *Manager) failRun(runID int64, stage, logs string, cause error, e model.Environment, allowRestore bool) {
+	stageName := map[string]string{
+		model.StageBuild:  "构建",
+		model.StageDeploy: "部署",
+		model.StageVerify: "验证",
+	}[stage]
+	if stageName == "" {
+		stageName = stage
+	}
+	msg := strings.TrimSpace(stageName + " 失败：" + cause.Error())
+	if len(msg) > 1000 {
+		msg = clip(msg, 1000)
+	}
+	now := time.Now()
+	m.patchRun(runID, map[string]any{
+		"status": model.RunStatusFailed, "stage": model.StageDone, "log": capLog(logs),
+		"error": msg, "finished_at": now, "update_time": now,
+	})
+	m.setEnvStatus(e.ID, model.EnvStatusFailed)
+
+	if allowRestore && e.PreviousReleaseID > 0 {
+		var prev model.Release
+		if err := m.db.First(&prev, e.PreviousReleaseID).Error; err == nil {
+			var p model.Pipeline
+			if err := m.db.First(&p, prev.PipelineID).Error; err == nil {
+				timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
+				ctx, cancel := context.WithTimeout(context.Background(), timeout)
+				_, derr := m.runner.Deploy(ctx, runner.DeploySpec{
+					ContainerName: containerName(p.Code, e.Code),
+					Image:         prev.Image, HostPort: e.Port, ContainerPort: p.ContainerPort, Version: prev.Version,
+				})
+				cancel()
+				if derr == nil {
+					verifyURL := strings.TrimRight(e.URL, "/") + p.HealthPath
+					if verr := m.runner.Verify(context.Background(), runner.VerifySpec{URL: verifyURL, Timeout: 15 * time.Second}); verr == nil {
+						m.setEnvStatus(e.ID, model.EnvStatusDegraded)
+						m.appendError(runID, "已自动恢复上一版本 "+prev.Version)
+						return
+					}
+				}
+			}
+		}
+		m.appendError(runID, "自动恢复上一版本失败，需人工介入")
+		m.setEnvStatus(e.ID, model.EnvStatusFailed)
+	}
+}
+
+func (m *Manager) patchRun(runID int64, cols map[string]any) {
+	cols["update_time"] = time.Now()
+	m.db.Model(&model.Run{}).Where("id = ?", runID).Updates(cols)
+}
+
+func (m *Manager) saveLog(runID int64, logs string) {
+	m.db.Model(&model.Run{}).Where("id = ?", runID).Updates(map[string]any{"log": capLog(logs), "update_time": time.Now()})
+}
+
+func (m *Manager) logOf(runID int64) string {
+	var r model.Run
+	m.db.Select("log").First(&r, runID)
+	return r.Log
+}
+
+func (m *Manager) appendError(runID int64, extra string) {
+	var r model.Run
+	m.db.Select("error").First(&r, runID)
+	msg := strings.TrimSpace(r.Error + "；" + extra)
+	m.db.Model(&model.Run{}).Where("id = ?", runID).Updates(map[string]any{"error": msg, "update_time": time.Now()})
+}
+
+func (m *Manager) setEnvStatus(envID int64, status string) {
+	m.db.Model(&model.Environment{}).Where("id = ?", envID).
+		Updates(map[string]any{"status": status, "update_time": time.Now()})
+}
+
+func appendLog(b *strings.Builder, s string) {
+	if strings.TrimSpace(s) == "" {
+		return
+	}
+	b.WriteString(s)
+	if !strings.HasSuffix(s, "\n") {
+		b.WriteString("\n")
+	}
+}
+
+func capLog(s string) string {
+	const max = 400 << 10
+	if len(s) <= max {
+		return s
+	}
+	return clip(s[len(s)-max:], max)
+}
+
+func clip(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	s = s[:max]
+	for len(s) > 0 && !utf8.ValidString(s) {
+		s = s[:len(s)-1]
+	}
+	return s + "\n...[已截断]"
+}
+
+func containerName(pipelineCode, envCode string) string {
+	return fmt.Sprintf("cicd-%s-%s", pipelineCode, envCode)
+}

@@ -1,0 +1,291 @@
+package release
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/glebarez/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"cd-service/conf"
+	"cd-service/pkg/model"
+	"cd-service/pkg/runner"
+)
+
+type FakeRunner struct {
+	mu        sync.Mutex
+	builds    int
+	deploys   int
+	verifies  int
+	buildErr  error
+	deployErr error
+	verifyErr error
+	buildGate chan struct{}
+	release   chan struct{}
+	buildOnce sync.Once
+}
+
+func (f *FakeRunner) Build(ctx context.Context, spec runner.BuildSpec) (string, error) {
+	f.mu.Lock()
+	f.builds++
+	f.mu.Unlock()
+	if f.buildGate != nil {
+		f.buildOnce.Do(func() { close(f.buildGate) })
+		select {
+		case <-ctx.Done():
+		case <-f.release:
+		}
+	}
+	if f.buildErr != nil {
+		return "[build] fake failed\n", f.buildErr
+	}
+	return fmt.Sprintf("[build] %s OK\n", spec.Image), nil
+}
+
+func (f *FakeRunner) Deploy(ctx context.Context, spec runner.DeploySpec) (string, error) {
+	f.mu.Lock()
+	f.deploys++
+	f.mu.Unlock()
+	if f.deployErr != nil {
+		return "[deploy] fake failed\n", f.deployErr
+	}
+	return fmt.Sprintf("[deploy] %s -> port %d OK\n", spec.Image, spec.HostPort), nil
+}
+
+func (f *FakeRunner) Verify(ctx context.Context, spec runner.VerifySpec) error {
+	f.mu.Lock()
+	f.verifies++
+	f.mu.Unlock()
+	if f.verifyErr != nil {
+		return f.verifyErr
+	}
+	return nil
+}
+
+func (f *FakeRunner) StopContainer(ctx context.Context, name string) error { return nil }
+
+func (f *FakeRunner) counts() (int, int, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.builds, f.deploys, f.verifies
+}
+
+func setup(t *testing.T) (*Manager, *FakeRunner, *gorm.DB) {
+	t.Helper()
+	dsn := fmt.Sprintf("file:cdtest_%d?mode=memory&cache=shared", time.Now().UnixNano())
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	sqlDB, _ := db.DB()
+	sqlDB.SetMaxOpenConns(1)
+	if err := db.AutoMigrate(&model.Pipeline{}, &model.Environment{}, &model.Run{}, &model.Release{}, &model.Approval{}); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	now := time.Now()
+	db.Create(&model.Pipeline{ID: 1, Code: "demo-web", Name: "Demo", Image: "cicd/demo-web",
+		BuildContext: "cd-service/examples/demo-web", ContainerPort: 80, HealthPath: "/healthz", Enabled: true,
+		CreateTime: now, UpdateTime: now})
+	db.Create(&model.Environment{ID: 1, Code: "dev", Name: "开发环境", Runtime: "wslc",
+		URL: "http://127.0.0.1:8088", Port: 8088, RequiresApproval: false, Status: "ready", CreateTime: now, UpdateTime: now})
+	db.Create(&model.Environment{ID: 2, Code: "prod", Name: "生产环境", Runtime: "wslc",
+		URL: "http://127.0.0.1:8089", Port: 8089, RequiresApproval: true, Status: "ready", CreateTime: now, UpdateTime: now})
+
+	cfg := &conf.Config{}
+	cfg.Runtime.CommandTimeoutSeconds = 5
+	fr := &FakeRunner{}
+	return NewManager(db, fr, cfg), fr, db
+}
+
+func waitStatus(t *testing.T, db *gorm.DB, id int64, want string) model.Run {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		var r model.Run
+		if err := db.First(&r, id).Error; err == nil && r.Status == want {
+			return r
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	var r model.Run
+	db.First(&r, id)
+	t.Fatalf("run %d status=%s want=%s error=%s", id, r.Status, want, r.Error)
+	return r
+}
+
+func TestCreateRunRecordsFlowTask(t *testing.T) {
+	m, _, _ := setup(t)
+	run, err := m.CreateRun("demo-web", "dev", "0.1.0", "tester", "128")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	if run.TaskID != "128" {
+		t.Fatalf("task_id=%q want 128", run.TaskID)
+	}
+}
+
+func TestDevReleaseSucceeds(t *testing.T) {
+	m, fr, db := setup(t)
+	run, err := m.CreateRun("demo-web", "dev", "0.1.0", "tester")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	final := waitStatus(t, db, run.ID, model.RunStatusSucceeded)
+	if !strings.Contains(final.Log, "[build]") || !strings.Contains(final.Log, "[deploy]") {
+		t.Fatalf("log missing stages: %s", final.Log)
+	}
+	b, d, v := fr.counts()
+	if b != 1 || d != 1 || v != 1 {
+		t.Fatalf("runner counts build=%d deploy=%d verify=%d", b, d, v)
+	}
+	var env model.Environment
+	db.First(&env, 1)
+	if env.CurrentVersion != "0.1.0" || env.PreviousVersion != "" {
+		t.Fatalf("env versions current=%q previous=%q", env.CurrentVersion, env.PreviousVersion)
+	}
+	var releases int64
+	db.Model(&model.Release{}).Where("environment_id = ?", 1).Count(&releases)
+	if releases != 1 {
+		t.Fatalf("releases=%d", releases)
+	}
+}
+
+func TestProdWaitsForApproval(t *testing.T) {
+	m, fr, db := setup(t)
+	run, err := m.CreateRun("demo-web", "prod", "0.2.0", "tester")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	waitStatus(t, db, run.ID, model.RunStatusAwaitingApproval)
+	if _, d, _ := fr.counts(); d != 0 {
+		t.Fatalf("deploy must not run before approval, deploys=%d", d)
+	}
+	if err := m.Approve(run.ID, "boss", "looks good"); err != nil {
+		t.Fatalf("approve: %v", err)
+	}
+	final := waitStatus(t, db, run.ID, model.RunStatusSucceeded)
+	if _, d, _ := fr.counts(); d != 1 {
+		t.Fatalf("deploys=%d", d)
+	}
+	var a model.Approval
+	db.Where("run_id = ?", run.ID).First(&a)
+	if a.Status != "approved" || a.Approver != "boss" || a.Comment != "looks good" {
+		t.Fatalf("approval=%+v", a)
+	}
+	if final.Error != "" {
+		t.Fatalf("unexpected error: %s", final.Error)
+	}
+}
+
+func TestProdRejectKeepsEnvironment(t *testing.T) {
+	m, fr, db := setup(t)
+	run, err := m.CreateRun("demo-web", "prod", "0.2.0", "tester")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	waitStatus(t, db, run.ID, model.RunStatusAwaitingApproval)
+	if err := m.Reject(run.ID, "boss", "not yet"); err != nil {
+		t.Fatalf("reject: %v", err)
+	}
+	final := waitStatus(t, db, run.ID, model.RunStatusRejected)
+	if !strings.Contains(final.Error, "not yet") {
+		t.Fatalf("error=%q", final.Error)
+	}
+	var env model.Environment
+	db.First(&env, 2)
+	if env.CurrentVersion != "" || env.CurrentReleaseID != 0 {
+		t.Fatalf("env changed on reject: %+v", env)
+	}
+	if _, d, _ := fr.counts(); d != 0 {
+		t.Fatalf("deploys=%d", d)
+	}
+}
+
+func TestBuildFailureStopsRelease(t *testing.T) {
+	m, fr, db := setup(t)
+	fr.buildErr = errors.New("docker build failed")
+	run, err := m.CreateRun("demo-web", "dev", "0.3.0", "tester")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	final := waitStatus(t, db, run.ID, model.RunStatusFailed)
+	if !strings.Contains(final.Error, "构建") {
+		t.Fatalf("error=%q", final.Error)
+	}
+	if _, d, _ := fr.counts(); d != 0 {
+		t.Fatalf("deploys=%d", d)
+	}
+	var env model.Environment
+	db.First(&env, 1)
+	if env.CurrentVersion != "" {
+		t.Fatalf("env changed: %+v", env)
+	}
+}
+
+func TestRollbackUsesPreviousReleaseWithoutBuild(t *testing.T) {
+	m, fr, db := setup(t)
+	now := time.Now()
+	prev := model.Release{PipelineID: 1, EnvironmentID: 1, RunID: 1, Version: "0.1.0", Image: "cicd/demo-web:0.1.0", Status: "superseded", CreateTime: now}
+	cur := model.Release{PipelineID: 1, EnvironmentID: 1, RunID: 2, Version: "0.2.0", Image: "cicd/demo-web:0.2.0", Status: "deployed", CreateTime: now}
+	db.Create(&prev)
+	db.Create(&cur)
+	db.Model(&model.Environment{}).Where("id = ?", 1).Updates(map[string]any{
+		"current_release_id": cur.ID, "previous_release_id": prev.ID,
+		"current_version": "0.2.0", "previous_version": "0.1.0",
+	})
+
+	run, err := m.Rollback("dev", "ops")
+	if err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	final := waitStatus(t, db, run.ID, model.RunStatusSucceeded)
+	if !strings.Contains(final.Log, "[deploy]") || strings.Contains(final.Log, "[build]") {
+		t.Fatalf("rollback log should deploy without build: %s", final.Log)
+	}
+	b, d, _ := fr.counts()
+	if b != 0 || d != 1 {
+		t.Fatalf("builds=%d deploys=%d", b, d)
+	}
+	var env model.Environment
+	db.First(&env, 1)
+	if env.CurrentVersion != "0.1.0" || env.PreviousVersion != "0.2.0" {
+		t.Fatalf("env after rollback current=%q previous=%q", env.CurrentVersion, env.PreviousVersion)
+	}
+}
+
+func TestConcurrentRunRejected(t *testing.T) {
+	m, fr, db := setup(t)
+	fr.buildGate = make(chan struct{})
+	fr.release = make(chan struct{})
+	r1, err := m.CreateRun("demo-web", "dev", "1.0.0", "tester")
+	if err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	<-fr.buildGate
+	if _, err := m.CreateRun("demo-web", "dev", "1.0.1", "tester"); err == nil || !errors.Is(err, ErrEnvBusy) {
+		t.Fatalf("second run error=%v, want ErrEnvBusy", err)
+	}
+	var count int64
+	db.Model(&model.Run{}).Count(&count)
+	if count != 1 {
+		t.Fatalf("runs=%d", count)
+	}
+	fr.buildErr = errors.New("released for test")
+	close(fr.release)
+	waitStatus(t, db, r1.ID, model.RunStatusFailed)
+}
+
+func TestInvalidVersion(t *testing.T) {
+	m, _, _ := setup(t)
+	for _, v := range []string{"", "with space", strings.Repeat("a", 33), "中文版本"} {
+		if _, err := m.CreateRun("demo-web", "dev", v, "tester"); !errors.Is(err, ErrInvalidVersion) {
+			t.Fatalf("version %q error=%v", v, err)
+		}
+	}
+}

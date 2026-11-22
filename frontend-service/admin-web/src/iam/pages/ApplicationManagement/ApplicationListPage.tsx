@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import { Button, Flex, Tag, message } from 'antd';
-import { CheckCircleOutlined, StopOutlined } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router';
 import { applicationApi } from '@/iam/api/iam';
 import { ListPageShell } from '@/shared/components/ListPageShell';
+import { StatusTag } from '@/shared/components/StatusTag';
 import { useConfirmDelete } from '@/shared/components/ConfirmDelete';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
 import { usePermissions } from '@/shared/hooks/permission-context';
@@ -38,9 +38,7 @@ export default function ApplicationListPage() {
     { title: '应用名称', dataIndex: 'name', key: 'name' },
     {
       title: '状态', dataIndex: 'status', key: 'status',
-      render: (status: string) => status === 'enabled'
-        ? <Tag icon={<CheckCircleOutlined />}>启用</Tag>
-        : <Tag icon={<StopOutlined />}>禁用</Tag>,
+      render: (status: string) => <StatusTag status={status} />,
     },
     { title: '创建时间', dataIndex: 'createTime', key: 'createTime', render: formatDateTime },
     { title: '修改时间', dataIndex: 'updateTime', key: 'updateTime', render: formatDateTime },
@@ -74,7 +72,7 @@ export default function ApplicationListPage() {
         </Flex>
       ),
     },
-  ], [navigate, showNotification, tableQuery, canDelete, canUpdate]);
+  ], [navigate, showNotification, tableQuery, confirmDelete, canDelete, canUpdate]);
 
   return (
     <ListPageShell<Application>

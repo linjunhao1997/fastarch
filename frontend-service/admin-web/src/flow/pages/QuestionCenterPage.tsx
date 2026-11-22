@@ -173,7 +173,7 @@ function OpenQuestionCard({
         onCancel={() => setEscalateOpen(false)}
         onOk={escalate}
         okText="升级"
-        destroyOnClose
+        destroyOnHidden
       >
         <Space direction="vertical" size={12} style={{ display: 'flex' }}>
           <Alert
@@ -298,7 +298,7 @@ function AnsweredCard({
         okText="确认重开"
         okButtonProps={{ danger: true }}
         confirmLoading={submitting}
-        destroyOnClose
+        destroyOnHidden
       >
         <Space direction="vertical" size={12} style={{ display: 'flex' }}>
           <Alert
@@ -535,4 +535,5 @@ export default function QuestionCenterPage() {
     </Space>
   );
 }
+
 

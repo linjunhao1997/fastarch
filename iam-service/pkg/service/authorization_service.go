@@ -185,6 +185,14 @@ func (a *AuthorizationService) CreatePermission(ctx context.Context, request *ia
 	if scoped && appId <= 0 {
 		return nil, ErrDataScopeRequired
 	}
+	// admin 可跨应用建码：归属应用按码的服务段解析（flow.* → flow 应用），
+	// 不再固定落到宿主应用；非 admin/系统调用沿用数据范围/宿主应用。
+	if auth.IsAdminFromContext(ctx) {
+		appId, err = resolveDataAppIdByCode(a.db)(ctx, permissionCodeSegment(request.Code))
+		if err != nil {
+			return nil, err
+		}
+	}
 	if err := requireCodeSegmentMatchesApp(ctx, a.db, appId, request.Code); err != nil {
 		return nil, err
 	}
@@ -268,10 +276,17 @@ func (a *AuthorizationService) ListPermissions(ctx context.Context, request *iam
 		model.PermissionColumnName + " LIKE ?",
 		model.PermissionColumnCode + " LIKE ?",
 	}
+	// admin 是跨应用治理者：权限清单返回全部应用的码（不过滤 application_id）；
+	// 非 admin 按数据范围应用隔离，系统调用仍按宿主应用隔离。
+	isAdmin := auth.IsAdminFromContext(ctx)
 	buildQuery := func() *gorm.DB {
-		return applyKeywordFilter(
-			a.db.WithContext(ctx).Model(model.Permission{}).Where(model.PermissionColumnApplicationId, appId),
+		query := applyKeywordFilter(
+			a.db.WithContext(ctx).Model(model.Permission{}),
 			keywordConditions, request.Keyword)
+		if !isAdmin {
+			query = query.Where(model.PermissionColumnApplicationId, appId)
+		}
+		return query
 	}
 	var count int64
 	err = buildQuery().Count(&count).Error

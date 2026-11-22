@@ -35,6 +35,13 @@ export default defineConfig({
         target: 'http://127.0.0.1:8080',
         changeOrigin: true,
       },
+      // CICD 是独立部署，工作台通过同源反向代理读取待审批/失败运行摘要；
+      // Cookie 仍由浏览器直接发给 CICD，不经前端脚本读取。
+      '/cicd/': {
+        target: 'http://127.0.0.1:8084',
+        changeOrigin: true,
+        rewrite: (path) => path.replace(/^\/cicd/, ''),
+      },
       // sender 服务网关；路由 path /sender/records 与 API 前缀重合，
       // HTML 导航请求（浏览器直访/刷新）必须放行给前端 SPA，只代理 API。
       '/sender/': {

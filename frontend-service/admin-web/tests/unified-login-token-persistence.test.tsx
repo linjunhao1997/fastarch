@@ -68,15 +68,16 @@ describe('统一登录态持久化与范围清理', () => {
     );
     fireEvent.change(screen.getByPlaceholderText('用户名或邮箱'), { target: { value: 'admin' } });
     fireEvent.change(screen.getByPlaceholderText('请输入密码'), { target: { value: 'password123' } });
-    fireEvent.click(screen.getByRole('button', { name: /确\s*定/ }));
+    fireEvent.click(screen.getByRole('button', { name: /进入工作台/ }));
     await waitFor(() => {
       expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/authentication/my-profile'))).toBe(true);
     });
   }
 
-  it('登录后 token 落 localStorage，并清掉上一会话的 console 与 data scope', async () => {
+  it('登录后 token 落 localStorage，不写 JS 可读 Cookie，并清掉上一会话的 console 与 data scope', async () => {
     await loginThroughPage();
     expect(localStorage.getItem('access_token')).toBe(TOKEN);
+    expect(document.cookie).not.toContain('access_token=');
     expect(localStorage.getItem('data_scope_app_code')).toBeNull();
     expect(localStorage.getItem('app_console')).toBeNull();
   });

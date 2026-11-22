@@ -30,6 +30,8 @@ const (
 
 var notAuthMethod = map[string]struct{}{
 	iam_v1.AuthenticationService_PasswordAuth_FullMethodName: {},
+	// 凭证认证是"用 AK/SK 换 token"的入口，本身没有 token 可校验
+	iam_v1.AuthenticationService_CredentialAuth_FullMethodName: {},
 }
 
 // authOnlyMethods 仅需认证（self-scoped）、不需要权限判定的方法：

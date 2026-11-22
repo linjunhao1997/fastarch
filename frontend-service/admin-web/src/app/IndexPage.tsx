@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Avatar, Button, Dropdown, Empty, Flex, Layout, Menu, Select, Spin, Tooltip, message } from 'antd';
+import { Avatar, Button, Dropdown, Empty, Flex, Layout, Menu, Result, Select, Spin, Tooltip } from 'antd';
 import { AppstoreOutlined, MenuFoldOutlined, MenuUnfoldOutlined, UserOutlined } from '@ant-design/icons';
-import { Navigate, Outlet, useLocation, useMatches, useNavigate } from 'react-router';
+import { Outlet, useLocation, useMatches, useNavigate } from 'react-router';
 import AutoBreadcrumb from '@/shared/components/AutoBreadcrumb';
+import ServiceNav from '@/app/ServiceNav';
 import {
   buildMenuItemsFromTree,
   collectMenuLeafPaths,
@@ -15,8 +16,8 @@ import { profileApi } from '@/iam/api/iam';
 import { menuApi } from '@/shared/api/menu-dict-api';
 import { clearRequestDataScope } from '@/shared/api/request';
 import { clearConsole, getConsole } from '@/shared/api/app-context';
-import { useConsole } from '@/shared/context/ConsoleContext';
-import { useDataScope } from '@/shared/context/DataScopeContext';
+import { useConsole } from '@/shared/context/console-context';
+import { useDataScope } from '@/shared/context/data-scope-context';
 import { layoutTokens, themeTokens } from '@/shared/theme';
 
 const { Header, Sider, Content } = Layout;
@@ -51,16 +52,28 @@ function PermissionGate() {
     );
   }
   if (permission && !hasPermission(permission)) {
-    return <UnauthorizedRedirect />;
+    return <ForbiddenPage permission={permission} />;
   }
   return <Outlet key={location.pathname} />;
 }
 
-function UnauthorizedRedirect() {
-  useEffect(() => {
-    message.error('无权限访问该页面');
-  }, []);
-  return <Navigate to="/" replace />;
+function ForbiddenPage({ permission }: { permission: string }) {
+  const navigate = useNavigate();
+  return (
+    <Flex justify="center" align="center" style={{ minHeight: '60vh' }}>
+      <Result
+        status="403"
+        title="没有访问权限"
+        subTitle={`当前账号未持有 ${permission} 权限。请联系管理员分配角色，或回到工作台继续处理其他待办。`}
+        extra={
+          <Flex gap={8}>
+            <Button onClick={() => navigate(-1)}>返回上一页</Button>
+            <Button type="primary" onClick={() => navigate('/console-select')}>回到工作台</Button>
+          </Flex>
+        }
+      />
+    </Flex>
+  );
 }
 
 export default function IndexPage() {
@@ -93,8 +106,8 @@ export default function IndexPage() {
   // 展示门槛（ADR 0002）：再按菜单 permission_code 与用户持有码二次过滤显隐。
   const routeMeta = useMemo(() => collectRouteMeta(routes), []);
   const menuItems = useMemo(
-    () => buildMenuItemsFromTree(menuTreeQuery.data?.roots ?? [], routeMeta, permissionCodes),
-    [menuTreeQuery.data, routeMeta, permissionCodes],
+    () => buildMenuItemsFromTree(menuTreeQuery.data?.roots ?? [], routeMeta, permissionCodes, isAdmin),
+    [menuTreeQuery.data, routeMeta, permissionCodes, isAdmin],
   );
 
   // 选中态：取当前 pathname 的最长已注册菜单 path 前缀（create/edit 等子页高亮列表项）
@@ -245,10 +258,13 @@ export default function IndexPage() {
             padding: `0 ${layoutTokens.contentPadding}px`,
             background: themeTokens.colorBgContainer,
             display: 'flex',
-            justifyContent: 'flex-end',
             alignItems: 'center',
+            gap: 12,
+            overflow: 'hidden',
           }}
         >
+          <ServiceNav />
+          <div style={{ flex: 1 }} />
           <Dropdown
             menu={{ items: [{ key: 'logout', label: '退出登录', onClick: () => handleLogout(navigate) }] }}
           >

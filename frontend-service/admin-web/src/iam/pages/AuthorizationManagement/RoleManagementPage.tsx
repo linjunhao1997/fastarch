@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import { Button, Flex, Tag, message } from 'antd';
-import { CheckCircleOutlined, StopOutlined } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router';
 import { roleApi } from '@/iam/api/iam';
 import { ListPageShell } from '@/shared/components/ListPageShell';
+import { StatusTag } from '@/shared/components/StatusTag';
 import { useConfirmDelete } from '@/shared/components/ConfirmDelete';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
 import { usePermissions } from '@/shared/hooks/permission-context';
@@ -43,9 +43,7 @@ export default function RoleManagementPage() {
       title: '状态',
       dataIndex: 'enabledStatus',
       key: 'enabledStatus',
-      render: (status: string) => status === 'enabled'
-        ? <Tag icon={<CheckCircleOutlined />}>启用</Tag>
-        : <Tag icon={<StopOutlined />}>禁用</Tag>,
+      render: (status: string) => <StatusTag status={status} />,
     },
     {
       title: '权限编码',
@@ -91,7 +89,7 @@ export default function RoleManagementPage() {
         </Flex>
       ),
     },
-  ], [navigate, showNotification, tableQuery, canDelete, canUpdate]);
+  ], [navigate, showNotification, tableQuery, confirmDelete, canDelete, canUpdate]);
 
   return (
     <ListPageShell<Role>

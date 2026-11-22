@@ -1,0 +1,136 @@
+package model
+
+import "time"
+
+const (
+	RunStatusPending          = "pending"
+	RunStatusRunning          = "running"
+	RunStatusAwaitingApproval = "awaiting_approval"
+	RunStatusSucceeded        = "succeeded"
+	RunStatusFailed           = "failed"
+	RunStatusRejected         = "rejected"
+
+	StageQueued   = "queued"
+	StageBuild    = "build"
+	StageApproval = "approval"
+	StageDeploy   = "deploy"
+	StageVerify   = "verify"
+	StageDone     = "done"
+
+	KindRelease  = "release"
+	KindRollback = "rollback"
+
+	EnvStatusReady     = "ready"
+	EnvStatusDeploying = "deploying"
+	EnvStatusDegraded  = "degraded"
+	EnvStatusFailed    = "failed"
+)
+
+// Pipeline 是平台预置的交付流水线，不接受用户自定义脚本。
+type Pipeline struct {
+	ID                 int64     `gorm:"column:id;primaryKey" json:"id"`
+	Code               string    `gorm:"column:code;size:64;uniqueIndex" json:"code"`
+	Name               string    `gorm:"column:name;size:128" json:"name"`
+	Image              string    `gorm:"column:image;size:255" json:"image"`
+	BuildContext       string    `gorm:"column:build_context;size:255" json:"build_context"`
+	ContainerPort      int       `gorm:"column:container_port" json:"container_port"`
+	HealthPath         string    `gorm:"column:health_path;size:128" json:"health_path"`
+	Description        string    `gorm:"column:description;type:text" json:"description"`
+	Enabled            bool      `gorm:"column:enabled;default:true" json:"enabled"`
+	RepoURL            string    `gorm:"column:repo_url;size:255" json:"repo_url"`
+	BranchFilter       string    `gorm:"column:branch_filter;size:255" json:"branch_filter"`
+	WebhookSecret      string    `gorm:"column:webhook_secret;size:255" json:"-"`
+	VersionStrategy    string    `gorm:"column:version_strategy;size:32" json:"version_strategy"`
+	WebhookEnvironment string    `gorm:"column:webhook_environment;size:64" json:"webhook_environment"`
+	WebhookConfigured  bool      `gorm:"-" json:"webhook_configured"`
+	CreateTime         time.Time `gorm:"column:create_time" json:"create_time"`
+	UpdateTime         time.Time `gorm:"column:update_time" json:"update_time"`
+}
+
+func (Pipeline) TableName() string { return "t_pipeline" }
+
+type Environment struct {
+	ID                int64     `gorm:"column:id;primaryKey" json:"id"`
+	Code              string    `gorm:"column:code;size:64;uniqueIndex" json:"code"`
+	Name              string    `gorm:"column:name;size:128" json:"name"`
+	Runtime           string    `gorm:"column:runtime;size:64" json:"runtime"`
+	URL               string    `gorm:"column:url;size:255" json:"url"`
+	Port              int       `gorm:"column:port" json:"port"`
+	RequiresApproval  bool      `gorm:"column:requires_approval" json:"requires_approval"`
+	CurrentReleaseID  int64     `gorm:"column:current_release_id" json:"current_release_id"`
+	PreviousReleaseID int64     `gorm:"column:previous_release_id" json:"previous_release_id"`
+	CurrentVersion    string    `gorm:"column:current_version;size:64" json:"current_version"`
+	PreviousVersion   string    `gorm:"column:previous_version;size:64" json:"previous_version"`
+	Status            string    `gorm:"column:status;size:32" json:"status"`
+	CreateTime        time.Time `gorm:"column:create_time" json:"create_time"`
+	UpdateTime        time.Time `gorm:"column:update_time" json:"update_time"`
+}
+
+func (Environment) TableName() string { return "t_environment" }
+
+type Run struct {
+	ID            int64      `gorm:"column:id;primaryKey" json:"id"`
+	PipelineID    int64      `gorm:"column:pipeline_id;index" json:"pipeline_id"`
+	EnvironmentID int64      `gorm:"column:environment_id;index" json:"environment_id"`
+	TaskID        string     `gorm:"column:task_id;size:64" json:"task_id"`
+	Kind          string     `gorm:"column:kind;size:16" json:"kind"`
+	Version       string     `gorm:"column:version;size:64" json:"version"`
+	Image         string     `gorm:"column:image;size:255" json:"image"`
+	Status        string     `gorm:"column:status;size:32" json:"status"`
+	Stage         string     `gorm:"column:stage;size:32" json:"stage"`
+	Log           string     `gorm:"column:log;type:longtext" json:"log"`
+	Error         string     `gorm:"column:error;type:text" json:"error"`
+	Operator      string     `gorm:"column:operator;size:64" json:"operator"`
+	StartedAt     *time.Time `gorm:"column:started_at" json:"started_at"`
+	FinishedAt    *time.Time `gorm:"column:finished_at" json:"finished_at"`
+	CreateTime    time.Time  `gorm:"column:create_time" json:"create_time"`
+	UpdateTime    time.Time  `gorm:"column:update_time" json:"update_time"`
+}
+
+func (Run) TableName() string { return "t_run" }
+
+type Release struct {
+	ID            int64     `gorm:"column:id;primaryKey" json:"id"`
+	PipelineID    int64     `gorm:"column:pipeline_id;index" json:"pipeline_id"`
+	EnvironmentID int64     `gorm:"column:environment_id;index" json:"environment_id"`
+	RunID         int64     `gorm:"column:run_id;index" json:"run_id"`
+	Version       string    `gorm:"column:version;size:64" json:"version"`
+	Image         string    `gorm:"column:image;size:255" json:"image"`
+	Status        string    `gorm:"column:status;size:32" json:"status"`
+	CreateTime    time.Time `gorm:"column:create_time" json:"create_time"`
+}
+
+func (Release) TableName() string { return "t_release" }
+
+type Approval struct {
+	ID         int64      `gorm:"column:id;primaryKey" json:"id"`
+	RunID      int64      `gorm:"column:run_id;index" json:"run_id"`
+	Status     string     `gorm:"column:status;size:32" json:"status"`
+	Comment    string     `gorm:"column:comment;type:text" json:"comment"`
+	Approver   string     `gorm:"column:approver;size:64" json:"approver"`
+	DecidedAt  *time.Time `gorm:"column:decided_at" json:"decided_at"`
+	CreateTime time.Time  `gorm:"column:create_time" json:"create_time"`
+}
+
+func (Approval) TableName() string { return "t_approval" }
+
+// WebhookEvent 是 Git 触发审计记录，不保存请求原文与密钥。
+type WebhookEvent struct {
+	ID          int64     `gorm:"column:id;primaryKey" json:"id"`
+	PipelineID  int64     `gorm:"column:pipeline_id;index" json:"pipeline_id"`
+	Provider    string    `gorm:"column:provider;size:32" json:"provider"`
+	Event       string    `gorm:"column:event;size:32" json:"event"`
+	Repo        string    `gorm:"column:repo;size:255" json:"repo"`
+	Ref         string    `gorm:"column:ref;size:255" json:"ref"`
+	Branch      string    `gorm:"column:branch;size:128" json:"branch"`
+	Tag         string    `gorm:"column:tag;size:128" json:"tag"`
+	CommitSHA   string    `gorm:"column:commit_sha;size:64" json:"commit_sha"`
+	Version     string    `gorm:"column:version;size:64" json:"version"`
+	RunID       int64     `gorm:"column:run_id" json:"run_id"`
+	Status      string    `gorm:"column:status;size:32" json:"status"`
+	Message     string    `gorm:"column:message;type:text" json:"message"`
+	PayloadHash string    `gorm:"column:payload_hash;size:64" json:"payload_hash"`
+	CreateTime  time.Time `gorm:"column:create_time;index" json:"create_time"`
+}
+
+func (WebhookEvent) TableName() string { return "t_webhook_event" }

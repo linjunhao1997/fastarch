@@ -1,0 +1,36 @@
+database:
+  dsn: "root:mysql12345678@tcp(127.0.0.1:3306)/cd_dev?charset=utf8mb4&parseTime=True&loc=Local"
+
+server:
+  addr: "127.0.0.1"
+  port: 8084
+  username: "admin"
+  # 仅本机回环访问；生产接入 IAM SSO 前使用，可用环境变量 CD_PASSWORD 覆盖
+  password: "cicd-admin"
+  # 构建上下文根目录（相对仓库根）
+  work_dir: "D:\\fastarch"
+
+# 公司 IAM 统一登录：CICD 不保存用户密码，只校验 IAM 签发的 JWT
+iam:
+  enabled: true
+  base_url: "http://127.0.0.1:8080"
+  app_code: "cicd"
+  app_id: 1795311703273831832
+  jwt_secret: "12345678"
+  approver_usernames:
+    - "cicd_admin"
+    - "admin"
+  # 本机 break-glass：保留 admin/cicd-admin，生产应关闭
+  basic_fallback: true
+  cookie_secure: false
+  session_cookie: "cicd_session"
+  csrf_cookie: "cicd_csrf"
+  # 同主机 IAM 登录 Cookie（HttpOnly）；仅在 /?sso=1 进入时交换为 CICD 会话
+  sso_cookie: "authorization"
+
+runtime:
+  cli: "wslc"
+  registry_mirror: "docker.1ms.run"
+  image_prefix: "cicd"
+  base_image: "docker.1ms.run/library/nginx:alpine"
+  command_timeout_seconds: 300

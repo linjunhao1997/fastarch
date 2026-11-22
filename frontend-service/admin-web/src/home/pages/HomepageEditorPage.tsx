@@ -5,6 +5,7 @@ import {
   App,
   Button,
   Card,
+  Checkbox,
   ColorPicker,
   Col,
   Divider,
@@ -34,6 +35,7 @@ import {
   SaveOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
+import { useBlocker } from 'react-router-dom';
 import { ApiError } from '@/shared/api/request';
 import { usePermissions } from '@/shared/hooks/permission-context';
 import { useSubmitLock } from '@/shared/hooks/useSubmitLock';
@@ -73,17 +75,24 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
 }
 
 export default function HomepageEditorPage() {
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const { hasPermission, loading: permissionLoading } = usePermissions();
   const { isSubmitting, run } = useSubmitLock();
   const [content, setContent] = useState<HomepageContent | null>(null);
   const [record, setRecord] = useState<HomepageRecord | null>(null);
   const [baseline, setBaseline] = useState('');
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [publishConfirmed, setPublishConfirmed] = useState(false);
 
   const query = useQuery({
     queryKey: ['home', 'homepage'],
     queryFn: homeApi.get,
+  });
+  const publishedQuery = useQuery({
+    queryKey: ['home', 'published'],
+    queryFn: homeApi.getPublished,
+    retry: false,
   });
 
   const applyRecord = useCallback((next: HomepageRecord) => {
@@ -102,6 +111,36 @@ export default function HomepageEditorPage() {
     [content, baseline],
   );
   const version = toVersionNumber(record?.version);
+  const publishedVersion = toVersionNumber(publishedQuery.data?.version);
+  const publishedContent = useMemo(
+    () => (publishedQuery.data?.contentJson ? parseHomepageJson(publishedQuery.data.contentJson) : null),
+    [publishedQuery.data?.contentJson],
+  );
+
+  // 离开编辑器时保护未保存修改：浏览器关闭走 beforeunload，站内跳转走 React Router blocker。
+  const blocker = useBlocker(dirty);
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return;
+    modal.confirm({
+      title: '有未保存的修改',
+      content: '离开后这些修改会丢失。可以先返回保存草稿，或确认放弃修改。',
+      okText: '放弃修改并离开',
+      okButtonProps: { danger: true },
+      cancelText: '继续编辑',
+      onOk: () => blocker.proceed(),
+      onCancel: () => blocker.reset(),
+    });
+  }, [blocker, modal]);
+
+  useEffect(() => {
+    if (!dirty) return;
+    const handler = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handler);
+    return () => window.removeEventListener('beforeunload', handler);
+  }, [dirty]);
   const canUpdate = hasPermission('home.page.update');
   const canPublish = hasPermission('home.page.publish');
 
@@ -246,6 +285,30 @@ export default function HomepageEditorPage() {
     query.refetch();
   };
 
+  const openPublish = () => {
+    if (!content) return;
+    setPublishConfirmed(false);
+    setPublishOpen(true);
+  };
+
+  const restorePublished = () => {
+    if (!publishedContent) {
+      message.info('线上还没有已发布版本');
+      return;
+    }
+    modal.confirm({
+      title: '把线上版本加载为草稿？',
+      content: '这会把线上已发布内容填回编辑器，但不会立即覆盖草稿；你仍需要点「保存草稿」。',
+      okText: '加载到草稿',
+      onOk: () => {
+        const previous = JSON.stringify(content);
+        setContent(publishedContent);
+        setBaseline(previous ?? '');
+        message.info('已加载线上版本，确认后再保存草稿');
+      },
+    });
+  };
+
   if (permissionLoading || query.isPending) {
     return (
       <Flex justify="center" align="center" style={{ minHeight: 420 }}>
@@ -298,12 +361,16 @@ export default function HomepageEditorPage() {
               ) : (
                 <Tag>尚未发布</Tag>
               )}
+              {publishedVersion > 0 ? <Tag color="geekblue">线上 v{publishedVersion}</Tag> : null}
             </Space>
           </div>
           <Space wrap>
             <Button icon={<ReloadOutlined />} onClick={handleReload}>
               刷新
             </Button>
+            {canUpdate && publishedContent ? (
+              <Button onClick={restorePublished}>以线上版本为草稿</Button>
+            ) : null}
             <Button icon={<EyeOutlined />} onClick={() => setPreviewOpen(true)}>
               全屏预览
             </Button>
@@ -317,7 +384,7 @@ export default function HomepageEditorPage() {
                 type="primary"
                 icon={<CloudUploadOutlined />}
                 loading={isSubmitting}
-                onClick={handlePublish}
+                onClick={openPublish}
               >
                 发布
               </Button>
@@ -682,6 +749,70 @@ export default function HomepageEditorPage() {
       </Row>
 
       <Divider />
+
+      <Modal
+        title="发布前确认"
+        open={publishOpen}
+        onCancel={() => setPublishOpen(false)}
+        onOk={() => {
+          setPublishOpen(false);
+          void handlePublish();
+        }}
+        okText="确认发布"
+        confirmLoading={isSubmitting}
+        okButtonProps={{ disabled: !publishConfirmed }}
+        width={620}
+      >
+        <Space direction="vertical" size={14} style={{ width: '100%' }}>
+          <Alert
+            type="warning"
+            showIcon
+            message="发布后企业官网会立即读取新版本"
+            description="草稿版本会先保存并递增；线上访问者刷新后看到新内容。"
+          />
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              gap: 10,
+            }}
+          >
+            <Card size="small" title="当前线上">
+              <Text strong>{publishedVersion > 0 ? `v${publishedVersion}` : '尚未发布'}</Text>
+              <div style={{ color: '#64748b', fontSize: 12, marginTop: 4 }}>
+                {publishedQuery.data?.publishedAt
+                  ? dayjs(publishedQuery.data.publishedAt).format('YYYY-MM-DD HH:mm')
+                  : '—'}
+              </div>
+            </Card>
+            <Card size="small" title="本次草稿">
+              <Text strong>v{version}{dirty ? '（有未保存修改）' : ''}</Text>
+              <div style={{ color: '#64748b', fontSize: 12, marginTop: 4 }}>
+                发布时会自动保存当前编辑内容
+              </div>
+            </Card>
+          </div>
+          <Card size="small" title="发布内容">
+            <Space direction="vertical" size={6}>
+              <Text>品牌：{content.brandName}</Text>
+              <Text>首屏标题：{content.hero.title}</Text>
+              <Text>
+                可见区块：{content.sections.filter((section) => section.visible).length} 个 ·
+                数据指标：{content.stats.length} 个
+              </Text>
+              <Text type="secondary" style={{ fontSize: 12 }}>
+                发布前建议先点「全屏预览」，确认首屏文案和移动端折行。
+              </Text>
+            </Space>
+          </Card>
+          <Checkbox
+            checked={publishConfirmed}
+            onChange={(event) => setPublishConfirmed(event.target.checked)}
+          >
+            我已预览并确认发布内容
+          </Checkbox>
+        </Space>
+      </Modal>
 
       <Modal
         open={previewOpen}

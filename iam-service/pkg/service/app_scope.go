@@ -115,6 +115,10 @@ func requirePermissionScope(ctx context.Context, db *gorm.DB, permissionAppId in
 	if err != nil {
 		return err
 	}
+	// admin 跨应用治理：可读改任意应用的权限码（列表已全量，详情/编辑不得再拦截）。
+	if auth.IsAdminFromContext(ctx) {
+		return nil
+	}
 	if scoped && scopeAppId <= 0 {
 		return ErrDataScopeRequired
 	}

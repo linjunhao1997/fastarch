@@ -16,6 +16,39 @@
     "application/json"
   ],
   "paths": {
+    "/authentication/credential-auth": {
+      "post": {
+        "summary": "凭证认证：用个人 AK/SK 换取短期 access token（AK/SK 机机入口，specs/009-ak-sk-auth）。\r\n与 PasswordAuth 的区别：不校验密码、不写登录 Cookie，供 agent / CI 等长期持证调用。\r\n凭证本身不授予任何权限：签发出的 token 仍以绑定用户的 RBAC 快照判权。",
+        "operationId": "AuthenticationService_CredentialAuth",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1CredentialAuthResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1CredentialAuthRequest"
+            }
+          }
+        ],
+        "tags": [
+          "AuthenticationService"
+        ]
+      }
+    },
     "/authentication/my-profile": {
       "get": {
         "summary": "获取当前登录用户的个人信息（基本信息）\r\n仅凭登录态（JWT accountId）返回，不接收用户标识参数",
@@ -123,6 +156,36 @@
         }
       },
       "title": "应用展示摘要（跨服务通用，只读回传；仅含展示字段，不含 app_id/密钥等机器字段）。\n用于让列表/详情直接渲染\"归属应用\"，避免前端二次查询应用目录。"
+    },
+    "v1CredentialAuthRequest": {
+      "type": "object",
+      "properties": {
+        "accessKey": {
+          "type": "string",
+          "title": "个人凭证的公开标识（FAK 前缀）"
+        },
+        "secretKey": {
+          "type": "string",
+          "title": "个人凭证的密钥；只出现在请求体，服务端 AES-GCM 解密后常数时间比对"
+        }
+      }
+    },
+    "v1CredentialAuthResponse": {
+      "type": "object",
+      "properties": {
+        "accessToken": {
+          "type": "string"
+        },
+        "expiresIn": {
+          "type": "string",
+          "format": "int64",
+          "title": "token 有效秒数，调用方据此自行刷新"
+        },
+        "userId": {
+          "type": "string",
+          "title": "凭证绑定的用户 id（string 编码，便于调用方核对身份）"
+        }
+      }
     },
     "v1GetMyProfileResponse": {
       "type": "object",

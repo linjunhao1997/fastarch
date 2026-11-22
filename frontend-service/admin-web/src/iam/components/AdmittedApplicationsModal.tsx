@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Modal, Select, Tag, Flex } from 'antd';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
 import { useSubmitLock } from '@/shared/hooks/useSubmitLock';
-import type { Account, Application } from '@/iam/types';
+import type { Account } from '@/iam/types';
 import { ACTIONS } from '@/shared/types/copywriting';
 import { accountApi, applicationApi } from '@/iam/api/iam';
 
@@ -18,32 +19,28 @@ interface AdmittedApplicationsModalProps {
  * - 接入应用决定用户可切换的数据范围；applicationIds 全量覆盖语义。
  */
 export function AdmittedApplicationsModal({ open, account, onClose, onSuccess }: AdmittedApplicationsModalProps) {
-  const [applications, setApplications] = useState<Application[]>([]);
   const [admittedIds, setAdmittedIds] = useState<string[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
   const showNotification = useApiErrorNotification();
   const { isSubmitting, run } = useSubmitLock();
 
+  const applicationsQuery = useQuery({
+    queryKey: ['iam', 'application-options'],
+    queryFn: () => applicationApi.list(1, 100),
+    enabled: open,
+    staleTime: 0,
+  });
+  const applications = applicationsQuery.data?.applications ?? [];
+
   useEffect(() => {
     if (!open || !account) return;
-    let isMounted = true;
-    setIsLoading(true);
-    Promise.all([applicationApi.list(1, 100), accountApi.get(account.id)])
-      .then(([appsResponse, detail]) => {
-        if (!isMounted) return;
-        setApplications(appsResponse.applications);
-        setAdmittedIds((detail.applications ?? []).map((app) => app.id));
-      })
-      .catch((error) => {
-        if (isMounted) showNotification(error, '获取应用/用户信息失败');
-      })
-      .finally(() => {
-        if (isMounted) setIsLoading(false);
-      });
-    return () => {
-      isMounted = false;
-    };
-  }, [account, open, showNotification]);
+    setAdmittedIds((account.applications ?? []).map((app) => app.id));
+  }, [account, open]);
+
+  useEffect(() => {
+    if (applicationsQuery.isError) {
+      showNotification(applicationsQuery.error, '获取应用列表失败');
+    }
+  }, [applicationsQuery.error, applicationsQuery.isError, showNotification]);
 
   const handleSubmit = () => {
     if (!account) return;
@@ -65,7 +62,7 @@ export function AdmittedApplicationsModal({ open, account, onClose, onSuccess }:
       onCancel={onClose}
       onOk={handleSubmit}
       confirmLoading={isSubmitting}
-      okButtonProps={{ disabled: isLoading }}
+      okButtonProps={{ disabled: applicationsQuery.isLoading }}
       okText={ACTIONS.confirm}
       cancelText={ACTIONS.cancel}
     >
@@ -75,7 +72,7 @@ export function AdmittedApplicationsModal({ open, account, onClose, onSuccess }:
           <Select
             mode="multiple"
             placeholder="选择该用户可接入的应用"
-            loading={isLoading}
+            loading={applicationsQuery.isLoading}
             value={admittedIds}
             onChange={setAdmittedIds}
             optionFilterProp="label"

@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router';
 import { applicationApi, profileApi, roleApi } from '@/iam/api/iam';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
 import { useSubmitLock } from '@/shared/hooks/useSubmitLock';
-import { useDataScope } from '@/shared/context/DataScopeContext';
+import { useDataScope } from '@/shared/context/data-scope-context';
 import { ACTIONS } from '@/shared/types/copywriting';
 
 export default function CreateRolePage() {

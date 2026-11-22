@@ -1,85 +1,343 @@
-import { useEffect, type ReactNode } from 'react';
-import { Card, Col, Row, Typography } from 'antd';
+import { useEffect, useMemo, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
-  ApiOutlined,
+  Alert,
+  Button,
+  Card,
+  Col,
+  Empty,
+  Flex,
+  Row,
+  Space,
+  Statistic,
+  Tag,
+  Typography,
+} from 'antd';
+import {
+  ArrowRightOutlined,
+  DeploymentUnitOutlined,
   GlobalOutlined,
+  HistoryOutlined,
   MessageOutlined,
   SafetyOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { LOGIN_PATH } from '@/app/routes';
-import { CONSOLE_REGISTRY, setConsole, type ConsoleKinds } from '@/shared/api/app-context';
-import { getStoredToken } from '@/shared/api/request';
+import { getStoredToken, request } from '@/shared/api/request';
+import { profileApi } from '@/iam/api/iam';
+import { setConsole, type ConsoleKinds } from '@/shared/api/app-context';
 import { layoutTokens, themeTokens } from '@/shared/theme';
+import {
+  SERVICE_REGISTRY,
+  WORKSPACE_PATH,
+  getRecentServices,
+  openCicdConsole,
+  recordServiceVisit,
+  type ServiceCode,
+} from '@/shared/navigation/serviceRegistry';
+import type { Member } from '@/flow/types/flow';
 
-const CONSOLE_ICONS: Record<ConsoleKinds, ReactNode> = {
+const { Text, Title, Paragraph } = Typography;
+
+interface CicdOverview {
+  pending_approvals?: number;
+  runs?: Array<{ status?: string }>;
+}
+
+const SERVICE_ICONS: Record<ServiceCode, ReactNode> = {
   iam: <SafetyOutlined />,
   sender: <MessageOutlined />,
   flow: <UnorderedListOutlined />,
   home: <GlobalOutlined />,
+  cicd: <DeploymentUnitOutlined />,
 };
 
+const SERVICE_ACCENTS: Record<ServiceCode, string> = {
+  iam: '#2563eb',
+  sender: '#0891b2',
+  flow: '#7c3aed',
+  home: '#059669',
+  cicd: '#d97706',
+};
+
+function greeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 6) return '凌晨好';
+  if (hour < 12) return '早上好';
+  if (hour < 18) return '下午好';
+  return '晚上好';
+}
+
 /**
- * 统一登录后的控制台选择页。
+ * 登录后的工作台。
  *
- * 这里选的是「控制台」（决定菜单/字典与 API 前缀），不是「数据范围」。
- * 数据范围由用户接入集合决定，进入控制台后在左上角下拉切换。
- * 因此即使某用户只接入了 sender 应用，仍可进入 IAM 控制台查看 sender 的数据。
+ * 与旧「控制台选择页」不同：这里先回答“我现在要处理什么”，再提供全部应用入口。
+ * 控制台选择仍然存在，但降级为应用目录；每个入口进入后仍可在顶部导航切换。
  */
 export default function ConsoleSelectPage() {
   const navigate = useNavigate();
+  const token = getStoredToken();
 
-  // 本页位于受保护区之外，需要自行校验登录态。
   useEffect(() => {
-    const token = getStoredToken();
-    if (!token || token.trim().length === 0) navigate(LOGIN_PATH, { replace: true });
-  }, [navigate]);
+    if (!token || token.trim().length === 0) {
+      navigate(LOGIN_PATH, { replace: true });
+    }
+  }, [navigate, token]);
 
-  if (!getStoredToken()) return <Navigate to={LOGIN_PATH} replace />;
+  const profileQuery = useQuery({
+    queryKey: ['workspace', 'profile'],
+    queryFn: profileApi.get,
+    enabled: Boolean(token),
+    retry: false,
+  });
+
+  // Flow 的待办统计只走一次轻量读取；没有 flow 权限时静默降级，不影响工作台。
+  const flowQuery = useQuery<Member>({
+    queryKey: ['workspace', 'flow-me'],
+    queryFn: () =>
+      request<Member>('/flow/me', {
+        headers: { 'X-Fa-App-Code': 'flow' },
+      }),
+    enabled: Boolean(token),
+    retry: false,
+  });
+
+  // CICD 通过同源 /cicd 反向代理读取 overview；未建立 CICD 会话时返回 null。
+  const cicdQuery = useQuery<CicdOverview | null>({
+    queryKey: ['workspace', 'cicd-overview'],
+    queryFn: async () => {
+      const response = await fetch('/cicd/api/overview', { credentials: 'include' });
+      if (!response.ok) return null;
+      return (await response.json()) as CicdOverview;
+    },
+    enabled: Boolean(token),
+    retry: false,
+  });
+
+  const displayName = profileQuery.data?.nickname || profileQuery.data?.username || '你';
+  const flow = flowQuery.data;
+  const cicd = cicdQuery.data;
+  const pendingApprovals = Number(cicd?.pending_approvals ?? 0);
+  const failedRuns = (cicd?.runs ?? []).filter((run) => run.status === 'failed').length;
+  const todoCount =
+    (flow?.readyTasks ?? 0)
+    + (flow?.openQuestions ?? 0)
+    + (flow?.blockedTasks ?? 0)
+    + pendingApprovals
+    + failedRuns;
+  const recent = useMemo(() => getRecentServices(), []);
+
+  if (!token) return <Navigate to={LOGIN_PATH} replace />;
+
+  const goService = (code: ConsoleKinds, path: string, focus?: string) => {
+    recordServiceVisit(code);
+    setConsole(code);
+    navigate(focus ? `${path}?${focus}` : path);
+  };
+
+  const openFlow = (focus?: string) => goService('flow', '/flow', focus);
+  const openQuestions = () => goService('flow', '/flow/questions');
 
   return (
     <div
       style={{
         minHeight: '100vh',
-        padding: `${layoutTokens.sectionGap * 6}px ${layoutTokens.contentPadding}px`,
+        padding: `${layoutTokens.sectionGap * 4}px ${layoutTokens.contentPadding}px ${layoutTokens.sectionGap * 5}px`,
         background: `
-          radial-gradient(circle at 20% 0%, rgba(37, 99, 235, 0.10) 0%, transparent 45%),
+          radial-gradient(circle at 10% 0%, rgba(37, 99, 235, 0.12) 0%, transparent 42%),
+          radial-gradient(circle at 100% 10%, rgba(124, 58, 237, 0.08) 0%, transparent 36%),
           ${layoutTokens.backgroundGradient}
         `,
       }}
     >
-      <div style={{ maxWidth: 880, margin: '0 auto' }}>
-        <Typography.Title level={2} style={{ textAlign: 'center', marginBottom: 8 }}>
-          选择要进入的控制台
-        </Typography.Title>
-        <Typography.Paragraph
-          type="secondary"
-          style={{ textAlign: 'center', marginBottom: layoutTokens.sectionGap * 5 }}
-        >
-          控制台决定可以使用的功能菜单；进入后可在左上角切换要操作的数据范围。
-        </Typography.Paragraph>
+      <div style={{ maxWidth: 1180, margin: '0 auto' }}>
+        <Flex justify="space-between" align="flex-start" gap={24} wrap="wrap">
+          <div>
+            <Text type="secondary" style={{ letterSpacing: '0.08em', fontSize: 12 }}>
+              FASTARCH · 工作台
+            </Text>
+            <Title level={2} style={{ margin: '10px 0 6px' }}>
+              {greeting()}，{displayName}
+            </Title>
+            <Paragraph type="secondary" style={{ margin: 0, fontSize: 14 }}>
+              {todoCount > 0
+                ? `今天有 ${todoCount} 项待处理，先处理最影响交付的一件事。`
+                : '今天没有紧急待办，可以从最近访问或全部应用继续。'}
+            </Paragraph>
+          </div>
+          <Space wrap>
+            <Button
+              icon={<HistoryOutlined />}
+              onClick={() => {
+                recordServiceVisit('iam');
+                setConsole('iam');
+                navigate('/');
+              }}
+            >
+              身份认证平台
+            </Button>
+            <Button type="primary" icon={<DeploymentUnitOutlined />} onClick={openCicdConsole}>
+              打开 CICD
+            </Button>
+          </Space>
+        </Flex>
 
-        <Row gutter={[layoutTokens.sectionGap * 2, layoutTokens.sectionGap * 2]}>
-          {CONSOLE_REGISTRY.map((consoleItem) => (
-            <Col key={consoleItem.code} xs={24} sm={12}>
-              <Card
-                hoverable
-                onClick={() => {
-                  // 锁定控制台：菜单/字典前缀自此固定到该服务。
-                  setConsole(consoleItem.code);
-                  navigate(consoleItem.path);
-                }}
-                style={{ height: '100%', textAlign: 'center' }}
-              >
-                <div style={{ fontSize: 40, color: themeTokens.colorPrimary, margin: '12px 0 20px' }}>
-                  {CONSOLE_ICONS[consoleItem.code] ?? <ApiOutlined />}
-                </div>
-                <Card.Meta title={consoleItem.label} description={consoleItem.description} />
-              </Card>
-            </Col>
-          ))}
+        <Row gutter={[16, 16]} style={{ marginTop: 28 }}>
+          <Col xs={24} lg={16}>
+            <Card
+              title="待我处理"
+              extra={<Text type="secondary" style={{ fontSize: 12 }}>按影响交付的顺序排列</Text>}
+              styles={{ body: { padding: 16 } }}
+            >
+              <Row gutter={[12, 12]}>
+                <Col xs={24} sm={12} xl={6}>
+                  <Card size="small" hoverable onClick={() => openFlow('focus=ready')}>
+                    <Statistic
+                      title="Flow 可开工"
+                      value={flow?.readyTasks ?? 0}
+                      valueStyle={{ color: themeTokens.colorSuccess, fontSize: 26 }}
+                    />
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {flow ? `${flow.currentRole?.name || '当前角色'} 名下` : '进入任务工作台'}
+                    </Text>
+                  </Card>
+                </Col>
+                <Col xs={24} sm={12} xl={6}>
+                  <Card size="small" hoverable onClick={openQuestions}>
+                    <Statistic
+                      title="待我回答"
+                      value={flow?.openQuestions ?? 0}
+                      valueStyle={{ color: themeTokens.colorWarning, fontSize: 26 }}
+                    />
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      共 {flow?.blockedTasks ?? 0} 个任务被卡住
+                    </Text>
+                  </Card>
+                </Col>
+                <Col xs={24} sm={12} xl={6}>
+                  <Card size="small" hoverable onClick={() => openFlow('focus=blocked')}>
+                    <Statistic
+                      title="Flow 被阻塞"
+                      value={flow?.blockedTasks ?? 0}
+                      valueStyle={{ color: '#d46b08', fontSize: 26 }}
+                    />
+                    <Text type="secondary" style={{ fontSize: 12 }}>先闭环问题，再开工</Text>
+                  </Card>
+                </Col>
+                <Col xs={24} sm={12} xl={6}>
+                  <Card size="small" hoverable onClick={openCicdConsole}>
+                    <Statistic
+                      title="CICD 待审批"
+                      value={pendingApprovals}
+                      valueStyle={{ color: '#b45309', fontSize: 26 }}
+                    />
+                    <Text type="secondary" style={{ fontSize: 12 }}>
+                      {failedRuns > 0 ? `${failedRuns} 次失败运行待查看` : '生产发布门禁'}
+                    </Text>
+                  </Card>
+                </Col>
+              </Row>
+
+              {flowQuery.isError && !cicd ? (
+                <Alert
+                  type="info"
+                  showIcon
+                  style={{ marginTop: 14 }}
+                  message="跨服务待办暂时不可用"
+                  description="仍可从下方应用入口进入各控制台；这不影响已有权限和登录态。"
+                />
+              ) : null}
+            </Card>
+          </Col>
+
+          <Col xs={24} lg={8}>
+            <Card
+              title="最近访问"
+              extra={<Text type="secondary" style={{ fontSize: 12 }}>本机记录</Text>}
+              styles={{ body: { padding: recent.length ? 8 : 16 } }}
+            >
+              {recent.length === 0 ? (
+                <Empty
+                  image={Empty.PRESENTED_IMAGE_SIMPLE}
+                  description="还没有访问记录，先进入一个应用"
+                />
+              ) : (
+                <Space direction="vertical" size={0} style={{ width: '100%' }}>
+                  {recent.map((item) => {
+                    const service = SERVICE_REGISTRY.find((entry) => entry.code === item.code);
+                    if (!service) return null;
+                    return (
+                      <Button
+                        key={item.code}
+                        type="text"
+                        block
+                        onClick={() =>
+                          service.kind === 'external'
+                            ? openCicdConsole()
+                            : goService(service.code as ConsoleKinds, service.path)
+                        }
+                        style={{ justifyContent: 'space-between', padding: '10px 8px' }}
+                      >
+                        <Space>
+                          <span style={{ color: SERVICE_ACCENTS[service.code] }}>{SERVICE_ICONS[service.code]}</span>
+                          <span>{service.label}</span>
+                        </Space>
+                        <ArrowRightOutlined style={{ color: '#94a3b8' }} />
+                      </Button>
+                    );
+                  })}
+                </Space>
+              )}
+            </Card>
+          </Col>
         </Row>
+
+        <Card
+          title="全部应用"
+          extra={<Text type="secondary" style={{ fontSize: 12 }}>内部服务在同一导航内切换，CICD 独立部署</Text>}
+          style={{ marginTop: 16 }}
+          styles={{ body: { padding: 16 } }}
+        >
+          <Row gutter={[12, 12]}>
+            {SERVICE_REGISTRY.map((service) => (
+              <Col key={service.code} xs={24} sm={12} lg={8} xl={service.code === 'cicd' ? 8 : 4}>
+                <Card
+                  size="small"
+                  hoverable
+                  onClick={() =>
+                    service.kind === 'external'
+                      ? openCicdConsole()
+                      : goService(service.code as ConsoleKinds, service.path)
+                  }
+                  style={{ height: '100%', borderColor: 'rgba(15, 23, 42, 0.08)' }}
+                >
+                  <Space direction="vertical" size={8} style={{ width: '100%' }}>
+                    <Flex align="center" justify="space-between">
+                      <span style={{ fontSize: 24, color: SERVICE_ACCENTS[service.code] }}>
+                        {SERVICE_ICONS[service.code]}
+                      </span>
+                      {service.kind === 'external' ? <Tag color="orange">独立部署</Tag> : null}
+                    </Flex>
+                    <Text strong>{service.label}</Text>
+                    <Text type="secondary" style={{ fontSize: 12, minHeight: 36 }}>
+                      {service.description}
+                    </Text>
+                  </Space>
+                </Card>
+              </Col>
+            ))}
+          </Row>
+        </Card>
+
+        <Flex justify="space-between" align="center" wrap="wrap" gap={8} style={{ marginTop: 20 }}>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            统一登录 · 同一主机 Cookie SSO · 顶部导航可直接切换服务
+          </Text>
+          <Button type="link" onClick={() => navigate(WORKSPACE_PATH)}>
+            刷新工作台
+          </Button>
+        </Flex>
       </div>
     </div>
   );

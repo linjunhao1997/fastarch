@@ -2,13 +2,16 @@ package service
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"iam-service/pkg/auth"
+	"iam-service/pkg/cipher"
 	"iam-service/pkg/constant"
 	"iam-service/pkg/model"
 
@@ -29,13 +32,17 @@ import (
 type AuthenticationService struct {
 	db  *gorm.DB
 	rdb *redis.Client
+	aes *cipher.AESGCM
 }
 
 var _ iam_v1.AuthenticationServiceServer = (*AuthenticationService)(nil)
 
-// NewAuthenticationService 构造统一登录认证服务。
-func NewAuthenticationService(db *gorm.DB, rdb *redis.Client) iam_v1.AuthenticationServiceServer {
-	return &AuthenticationService{db: db, rdb: rdb}
+// jwtDuration 是 access token 的有效期；PasswordAuth 与 CredentialAuth 共用。
+const jwtDuration = 30 * time.Minute
+
+// NewAuthenticationService 构造统一登录认证服务。aes 供 AK/SK 凭证认证解密 SK 使用。
+func NewAuthenticationService(db *gorm.DB, rdb *redis.Client, aes *cipher.AESGCM) iam_v1.AuthenticationServiceServer {
+	return &AuthenticationService{db: db, rdb: rdb, aes: aes}
 }
 
 // PasswordAuth 密码登录（011 模型：t_user + bcrypt 摘要）。
@@ -66,54 +73,12 @@ func (a AuthenticationService) PasswordAuth(ctx context.Context, request *iam_v1
 	}
 
 	// 权限并集计算与读穿回源共用同一实现（research.md D6-①）
-	if err := loadUserPermissionGraph(ctx, a.db, &user); err != nil {
-		return nil, err
-	}
-	isAdmin := false
-	for _, role := range user.RoleList {
-		// 超管判定按标志（000014 起）：角色码应用内唯一，各应用可自建 'admin'
-		// 应用级角色，按码判定会把应用级管理员误升为平台超管。
-		if role.IsSuperAdmin {
-			isAdmin = true
-			break
-		}
-	}
-	keys := collectUserPermissionCodes(user)
-	jsonData, err := json.Marshal(keys)
+	jwtStr, expiresIn, err := a.issueAccessToken(ctx, user)
 	if err != nil {
 		return nil, err
 	}
-	const jwtDuration = 30 * time.Minute
-	expirationTime := time.Now().Add(jwtDuration)
 
-	if err = a.rdb.Set(ctx, constant.GetAccountPermissionKey(user.Id), jsonData, constant.AccountPermissionSnapshotTTL).Err(); err != nil {
-		return nil, err
-	}
-	// 统一登录：令牌只承载身份与接入集合，不携带应用上下文。
-	// 菜单/字典归属宿主固定 appId（拦截器注入），数据归属由请求头 appCode 选择，
-	// 控制台由前端登录后选择；调用方自报的 application_code 一律忽略。
-	// 接入集合快照写入 JWT：运行时数据归属校验以此为准（授权来自签名，
-	// header appCode 仅是选择信号）。接入集合 = t_r_user_application 显式绑定。
-	admittedAppIds, err := loadAdmittedAppIds(ctx, a.db, user.Id)
-	if err != nil {
-		slog.Warn("load admitted apps for jwt failed", "account_id", user.Id, "error", err)
-		return nil, err
-	}
-	// ADR 0008：非 admin 只需属于某应用即可登录——隐含必须至少接入一个应用。
-	// 令牌不再携带应用上下文，此处是唯一的登录期 fail-closed 门槛（admin 旁路）。
-	if !isAdmin && len(admittedAppIds) == 0 {
-		return nil, ErrApplicationAccessDenied
-	}
-	jti := cast.ToString(krand.NewID())
-	jwtStr, err := auth.GenerateJWT(auth.ClaimsParam{
-		UserId:         cast.ToString(user.Id),
-		Username:       user.Username,
-		ExpirationTime: expirationTime,
-		IsAdmin:        isAdmin,
-		Jti:            jti,
-		AdmittedAppIds: admittedAppIds,
-	})
-
+	expirationTime := time.Now().Add(time.Duration(expiresIn) * time.Second)
 	accessTokenCookie := http.Cookie{
 		Name:     auth.Authorization,
 		Value:    jwtStr,
@@ -127,6 +92,118 @@ func (a AuthenticationService) PasswordAuth(ctx context.Context, request *iam_v1
 	}
 	return &iam_v1.PasswordAuthResponse{
 		AccessToken: jwtStr,
+	}, nil
+}
+
+// issueAccessToken 计算权限快照、校验接入集合并签发 access token（两条认证路径共用）。
+// 令牌只承载身份与接入集合，不携带应用上下文（ADR 0007/0008）。
+func (a AuthenticationService) issueAccessToken(ctx context.Context, user model.User) (string, int64, error) {
+	if err := loadUserPermissionGraph(ctx, a.db, &user); err != nil {
+		return "", 0, err
+	}
+	isAdmin := false
+	for _, role := range user.RoleList {
+		// 超管判定按标志（000014 起）：角色码应用内唯一，各应用可自建 'admin'
+		// 应用级角色，按码判定会把应用级管理员误升为平台超管。
+		if role.IsSuperAdmin {
+			isAdmin = true
+			break
+		}
+	}
+	keys := collectUserPermissionCodes(user)
+	jsonData, err := json.Marshal(keys)
+	if err != nil {
+		return "", 0, err
+	}
+	if err = a.rdb.Set(ctx, constant.GetAccountPermissionKey(user.Id), jsonData, constant.AccountPermissionSnapshotTTL).Err(); err != nil {
+		return "", 0, err
+	}
+
+	// 接入集合快照写入 JWT：运行时数据归属校验以此为准（授权来自签名，
+	// header appCode 仅是选择信号）。接入集合 = t_r_user_application 显式绑定。
+	admittedAppIds, err := loadAdmittedAppIds(ctx, a.db, user.Id)
+	if err != nil {
+		slog.Warn("load admitted apps for jwt failed", "account_id", user.Id, "error", err)
+		return "", 0, err
+	}
+	// ADR 0008：非 admin 只需属于某应用即可登录——隐含必须至少接入一个应用。
+	// 此处是唯一的登录期 fail-closed 门槛（admin 旁路）。
+	if !isAdmin && len(admittedAppIds) == 0 {
+		return "", 0, ErrApplicationAccessDenied
+	}
+	jwtStr, err := auth.GenerateJWT(auth.ClaimsParam{
+		UserId:         cast.ToString(user.Id),
+		Username:       user.Username,
+		ExpirationTime: time.Now().Add(jwtDuration),
+		IsAdmin:        isAdmin,
+		Jti:            cast.ToString(krand.NewID()),
+		AdmittedAppIds: admittedAppIds,
+	})
+	if err != nil {
+		return "", 0, err
+	}
+	return jwtStr, int64(jwtDuration.Seconds()), nil
+}
+
+// CredentialAuth 用个人 AK/SK 换取短期 access token（机机入口）。
+// 校验顺序与失败语义：AK 不存在 / 凭证停用 / 已过期 / SK 不匹配一律统一的未认证错误，
+// 不泄露"AK 是否存在"；凭证只证明身份，签发出的 token 仍按绑定用户的 RBAC 判权。
+func (a AuthenticationService) CredentialAuth(ctx context.Context, request *iam_v1.CredentialAuthRequest) (*iam_v1.CredentialAuthResponse, error) {
+	var credential model.AccessCredential
+	err := a.db.WithContext(ctx).
+		Select(model.AccessCredentialFields).
+		Where(model.AccessCredentialColumnAccessKey, strings.TrimSpace(request.AccessKey)).
+		First(&credential).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrCredentialAuthFailed
+		}
+		slog.Warn("query access credential for auth failed", "error", err)
+		return nil, err
+	}
+	if credential.Status != constant.AccessCredentialStatusEnabled {
+		return nil, ErrCredentialAuthFailed
+	}
+	if credential.ExpireTime != nil && credential.ExpireTime.Before(time.Now()) {
+		return nil, ErrCredentialAuthFailed
+	}
+	if a.aes == nil {
+		return nil, ErrAccessCredentialSkDecrypt
+	}
+	secret, err := a.aes.Decrypt(credential.SecretKeyCipher)
+	if err != nil {
+		slog.Error("decrypt credential secret failed", "access_key", credential.AccessKey, "error", err)
+		return nil, ErrAccessCredentialSkDecrypt
+	}
+	// 常数时间比较，避免按字节差异探测 SK
+	if subtle.ConstantTimeCompare(secret, []byte(request.SecretKey)) != 1 {
+		return nil, ErrCredentialAuthFailed
+	}
+
+	var user model.User
+	err = a.db.WithContext(ctx).
+		Select(model.UserFields).
+		Where(model.UserColumnId, credential.UserId).
+		First(&user).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrCredentialAuthFailed
+		}
+		slog.Warn("query credential bound user failed", "account_id", credential.UserId, "error", err)
+		return nil, err
+	}
+	if user.Status == constant.AccountStatusDisabled {
+		return nil, ErrAccountDisabled
+	}
+
+	token, expiresIn, err := a.issueAccessToken(ctx, user)
+	if err != nil {
+		return nil, err
+	}
+	return &iam_v1.CredentialAuthResponse{
+		AccessToken: token,
+		ExpiresIn:   expiresIn,
+		UserId:      cast.ToString(user.Id),
 	}, nil
 }
 
@@ -157,14 +234,14 @@ func (a AuthenticationService) GetMyProfile(ctx context.Context, empty *emptypb.
 		return nil, err
 	}
 	return &iam_v1.GetMyProfileResponse{
-		Id:                cast.ToString(user.Id),
-		Username:          user.Username,
-		Nickname:          user.Nickname,
-		Email:             user.EmailString(),
-		Status:            user.Status,
-		CreatedBy:         user.CreatedBy,
-		CreateTime:        timestamppb.New(user.CreateTime),
-		IsAdmin:           isAdmin,
-		Applications:      admittedApps,
+		Id:           cast.ToString(user.Id),
+		Username:     user.Username,
+		Nickname:     user.Nickname,
+		Email:        user.EmailString(),
+		Status:       user.Status,
+		CreatedBy:    user.CreatedBy,
+		CreateTime:   timestamppb.New(user.CreateTime),
+		IsAdmin:      isAdmin,
+		Applications: admittedApps,
 	}, nil
 }

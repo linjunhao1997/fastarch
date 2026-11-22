@@ -288,7 +288,9 @@ export const collectRouteMeta = (routeList: RouteObject[]): Map<string, RouteMet
     for (const route of routeList) {
       const path = joinPath(parentPath, route.path);
       const handle = route.handle as { permission?: string } | undefined;
-      if (!route.children?.length && handle?.permission) meta.set(path, { permission: handle.permission });
+      // 叶子路由即使未声明权限码也要登记：它们仍是合法菜单落点（如 sender 业务页），
+      // 缺少登记会让 buildMenuItemsFromTree 误判为“页面未开发”而隐藏菜单。
+      if (!route.children?.length) meta.set(path, { permission: handle?.permission });
       if (route.children) walk(route.children, path);
     }
   };
@@ -309,16 +311,18 @@ export const buildMenuItemsFromTree = (
   nodes: MenuTreeNode[],
   routeMeta: ReadonlyMap<string, RouteMeta>,
   heldCodes: ReadonlySet<string>,
+  isAdmin = false,
 ): MenuItem[] => {
   const items: MenuItem[] = [];
   for (const node of nodes) {
     const icon = MENU_ICONS[node.menu.icon];
     if (node.children.length > 0) {
-      const children = buildMenuItemsFromTree(node.children, routeMeta, heldCodes);
+      const children = buildMenuItemsFromTree(node.children, routeMeta, heldCodes, isAdmin);
       if (children.length === 0) continue;
       items.push({ key: `dir-${node.menu.id}`, icon, label: node.menu.name, children });
     } else {
-      if (node.menu.permissionCode && !heldCodes.has(node.menu.permissionCode)) continue;
+      // 平台超管旁路菜单码过滤：服务端对所有 API 已全放行，菜单不应反而少。
+      if (!isAdmin && node.menu.permissionCode && !heldCodes.has(node.menu.permissionCode)) continue;
       const meta = routeMeta.get(node.menu.path);
       if (!meta) {
         console.warn(`[menu] 菜单 "${node.menu.name}" 的路径 "${node.menu.path}" 在路由表中无对应页面，已跳过`);

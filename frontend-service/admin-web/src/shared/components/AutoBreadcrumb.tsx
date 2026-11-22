@@ -1,6 +1,6 @@
 import { Breadcrumb } from 'antd';
 import { Link, useMatches, type UIMatch } from 'react-router-dom';
-import { useConsole } from '@/shared/context/ConsoleContext';
+import { useConsole } from '@/shared/context/console-context';
 
 type RouteHandle = {
   breadcrumb?: string;

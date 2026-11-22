@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>登录 CICD · 持续交付</title>
+<style>
+  :root {
+    --bg: #f4f6fa; --ink: #0f172a; --muted: #64748b; --line: #e5e9f0;
+    --brand: #2563eb; --red: #dc2626; --red-bg: #fef2f2;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+  }
+  .shell { min-height: 100%; display: grid; grid-template-columns: minmax(380px, 1.05fr) minmax(420px, .95fr); }
+  .brand-panel {
+    position: relative; overflow: hidden; padding: 48px 56px;
+    background: radial-gradient(1200px 600px at 10% 0%, #1d4ed8 0%, #0b1220 58%, #070d18 100%);
+    color: #e2e8f0; display: flex; flex-direction: column; justify-content: space-between;
+  }
+  .brand-panel::after {
+    content: ""; position: absolute; width: 520px; height: 520px; right: -180px; bottom: -220px;
+    border-radius: 50%; background: radial-gradient(circle, rgba(59,130,246,.32), transparent 68%);
+    pointer-events: none;
+  }
+  .brand { display: flex; align-items: center; gap: 13px; }
+  .mark {
+    width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #60a5fa, #2563eb); color: #fff; font-weight: 750; font-size: 16px;
+    box-shadow: 0 10px 26px rgba(37,99,235,.35);
+  }
+  .brand h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: .01em; }
+  .brand p { margin: 3px 0 0; font-size: 12px; color: #94a3b8; }
+  .pitch { max-width: 520px; }
+  .pitch h2 { margin: 0; font-size: clamp(30px, 3.6vw, 48px); line-height: 1.12; letter-spacing: -.035em; font-weight: 680; }
+  .pitch h2 span { color: #93c5fd; }
+  .pitch p { margin: 20px 0 0; color: #a8b6c9; line-height: 1.85; font-size: 14px; max-width: 430px; }
+  .facts { display: flex; gap: 26px; margin-top: 32px; flex-wrap: wrap; }
+  .fact .k { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: #71809a; }
+  .fact .v { margin-top: 5px; font-weight: 600; color: #dbe4f1; font-size: 13px; }
+  .foot { color: #64748b; font-size: 12px; position: relative; z-index: 2; }
+  .form-panel { display: flex; align-items: center; justify-content: center; padding: 40px 24px; }
+  .card { width: 100%; max-width: 420px; }
+  .card h3 { margin: 0; font-size: 25px; letter-spacing: -.025em; }
+  .sub { margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+  .err {
+    margin-top: 18px; background: var(--red-bg); border: 1px solid #fecaca; color: var(--red);
+    border-radius: 10px; padding: 10px 12px; font-size: 13px; line-height: 1.55;
+  }
+  .err:empty { display: none; }
+  form { margin-top: 22px; }
+  label { display: block; margin: 16px 0 7px; font-size: 12px; color: var(--muted); font-weight: 650; letter-spacing: .03em; }
+  input {
+    width: 100%; border: 1px solid #d7dde7; background: #fff; border-radius: 11px;
+    padding: 12px 13px; color: var(--ink); outline: none; font: inherit;
+  }
+  input:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+  .pwd { position: relative; }
+  .pwd input { padding-right: 64px; }
+  .pwd button {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    border: 0; background: transparent; color: var(--muted); font-size: 12px; cursor: pointer; padding: 8px;
+  }
+  .submit {
+    width: 100%; margin-top: 22px; border: 1px solid var(--brand); background: var(--brand);
+    color: #fff; border-radius: 11px; padding: 12px 14px; font-weight: 650; font: inherit; cursor: pointer;
+  }
+  .submit:hover { background: #1d4ed8; }
+  .submit:active { transform: translateY(1px); }
+  .note { margin-top: 16px; color: var(--muted); font-size: 12px; line-height: 1.7; }
+  .note strong { color: var(--ink); font-weight: 600; }
+  @media (max-width: 900px) {
+    .shell { grid-template-columns: 1fr; }
+    .brand-panel { padding: 30px 26px 34px; min-height: 260px; }
+    .pitch h2 { font-size: 32px; }
+    .pitch p, .facts, .foot { display: none; }
+    .form-panel { padding: 34px 22px 54px; align-items: flex-start; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="brand-panel">
+    <div class="brand">
+      <div class="mark">FC</div>
+      <div>
+        <h1>CICD</h1>
+        <p>持续交付控制台</p>
+      </div>
+    </div>
+    <div class="pitch">
+      <h2>从 commit 到环境，<br /><span>一条可审计的交付链路。</span></h2>
+      <p>Git 触发自动发布到 dev，生产发布保留人工审批。所有操作者与审批人都使用公司 IAM 真实身份。</p>
+      <div class="facts">
+        <div class="fact"><div class="k">Runtime</div><div class="v">WSL2 · wslc</div></div>
+        <div class="fact"><div class="k">Identity</div><div class="v">IAM SSO</div></div>
+        <div class="fact"><div class="k">Audit</div><div class="v">Webhook + Approval</div></div>
+      </div>
+    </div>
+    <div class="foot">CICD · 仅限公司内网 / 本机回环访问</div>
+  </aside>
+  <main class="form-panel">
+    <div class="card">
+      <h3>登录 CICD</h3>
+      <p class="sub">使用公司 IAM 账号，不再维护第二套密码。</p>
+      <div class="err">{{ERROR}}</div>
+      <form method="post" action="/auth/login">
+        <input type="hidden" name="next" value="{{NEXT}}" />
+        <label for="identifier">账号</label>
+        <input id="identifier" name="identifier" type="text" autocomplete="username" placeholder="username 或邮箱" autofocus required />
+        <label for="password">密码</label>
+        <div class="pwd">
+          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="输入密码" required />
+          <button type="button" id="toggle" aria-label="显示密码">显示</button>
+        </div>
+        <button class="submit" type="submit">登录</button>
+      </form>
+      <p class="note">登录即表示你同意公司<strong>信息安全与审计规范</strong>。平台不保存你的密码，只保存 IAM 签发的短期会话凭证。</p>
+    </div>
+  </main>
+</div>
+<script>
+  const pwd = document.getElementById('password');
+  const toggle = document.getElementById('toggle');
+  toggle.addEventListener('click', () => {
+    const show = pwd.type === 'password';
+    pwd.type = show ? 'text' : 'password';
+    toggle.textContent = show ? '隐藏' : '显示';
+  });
+</script>
+</body>
+</html>

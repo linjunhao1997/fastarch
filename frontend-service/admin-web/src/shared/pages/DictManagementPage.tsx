@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Button, Card, Drawer, Flex, Form, Input, InputNumber, Modal, Radio, Table, Tag, message,
@@ -110,7 +110,7 @@ export default function DictManagementPage() {
     }).catch((error) => showNotification(error, '字典条目保存失败'));
   };
 
-  const openTypeModal = (state: { mode: 'create' | 'edit'; type?: DictType }) => {
+  const openTypeModal = useCallback((state: { mode: 'create' | 'edit'; type?: DictType }) => {
     setEditingType(state);
     if (state.mode === 'edit' && state.type) {
       typeForm.setFieldsValue({
@@ -123,9 +123,9 @@ export default function DictManagementPage() {
       typeForm.resetFields();
       typeForm.setFieldsValue({ status: 'enabled' });
     }
-  };
+  }, [typeForm]);
 
-  const openItemModal = (state: { mode: 'create' | 'edit'; item?: DictItem }) => {
+  const openItemModal = useCallback((state: { mode: 'create' | 'edit'; item?: DictItem }) => {
     setEditingItem(state);
     if (state.mode === 'edit' && state.item) {
       itemForm.setFieldsValue({
@@ -138,7 +138,7 @@ export default function DictManagementPage() {
       itemForm.resetFields();
       itemForm.setFieldsValue({ status: 'enabled', sort: 0 });
     }
-  };
+  }, [itemForm]);
 
   const columns: TableColumnsType<DictType> = useMemo(() => [
     { title: '类型编码', dataIndex: 'code', key: 'code' },
@@ -178,7 +178,7 @@ export default function DictManagementPage() {
         </Flex>
       ),
     },
-  ], [canDelete, canUpdate, confirmDelete, showNotification, tableQuery]);
+  ], [canDelete, canUpdate, confirmDelete, openTypeModal, showNotification, tableQuery]);
 
   const itemColumns: TableColumnsType<DictItem> = useMemo(() => [
     { title: '标签', dataIndex: 'label', key: 'label' },
@@ -216,7 +216,7 @@ export default function DictManagementPage() {
         </Flex>
       ),
     },
-  ], [canDelete, canUpdate, confirmDelete, drawerType, queryClient, showNotification]);
+  ], [canDelete, canUpdate, confirmDelete, drawerType, openItemModal, queryClient, showNotification]);
 
   return (
     <div>
@@ -237,7 +237,7 @@ export default function DictManagementPage() {
         onCancel={() => setEditingType(null)}
         onOk={() => typeForm.submit()}
         confirmLoading={isSubmitting}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={typeForm} layout="vertical" onFinish={saveType}>
           <Form.Item
@@ -289,7 +289,7 @@ export default function DictManagementPage() {
         onCancel={() => setEditingItem(null)}
         onOk={() => itemForm.submit()}
         confirmLoading={isSubmitting}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={itemForm} layout="vertical" onFinish={saveItem}>
           <Form.Item label="标签" name="label" rules={[{ required: true, message: '请输入标签' }]}>
@@ -312,3 +312,4 @@ export default function DictManagementPage() {
     </div>
   );
 }
+

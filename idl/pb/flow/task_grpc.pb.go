@@ -55,7 +55,9 @@ type TaskServiceClient interface {
 	GetWorkPackage(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*WorkPackage, error)
 	ListTaskArtifacts(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*ListArtifactsResponse, error)
 	// 完成任务（仅老板目标/实施类兜底；规划类请先 submit）
-	CloseTask(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// BOSS 关闭根任务时必须带一份验收汇总，Flow 以 acceptance_summary 工件留档。
+	// HTTP body 直接是该字段的 JSON 字符串（因为 body 只映射 summary_md，不是对象）。
+	CloseTask(ctx context.Context, in *CloseTaskRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// 作废任务：被阻塞且不再需要的任务直接丢弃，不占队列
 	DiscardTask(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
@@ -149,7 +151,7 @@ func (c *taskServiceClient) ListTaskArtifacts(ctx context.Context, in *common.Ge
 	return out, nil
 }
 
-func (c *taskServiceClient) CloseTask(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+func (c *taskServiceClient) CloseTask(ctx context.Context, in *CloseTaskRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	out := new(emptypb.Empty)
 	err := c.cc.Invoke(ctx, TaskService_CloseTask_FullMethodName, in, out, opts...)
 	if err != nil {
@@ -188,7 +190,9 @@ type TaskServiceServer interface {
 	GetWorkPackage(context.Context, *common.GetRequest) (*WorkPackage, error)
 	ListTaskArtifacts(context.Context, *common.GetRequest) (*ListArtifactsResponse, error)
 	// 完成任务（仅老板目标/实施类兜底；规划类请先 submit）
-	CloseTask(context.Context, *common.GetRequest) (*emptypb.Empty, error)
+	// BOSS 关闭根任务时必须带一份验收汇总，Flow 以 acceptance_summary 工件留档。
+	// HTTP body 直接是该字段的 JSON 字符串（因为 body 只映射 summary_md，不是对象）。
+	CloseTask(context.Context, *CloseTaskRequest) (*emptypb.Empty, error)
 	// 作废任务：被阻塞且不再需要的任务直接丢弃，不占队列
 	DiscardTask(context.Context, *common.GetRequest) (*emptypb.Empty, error)
 }
@@ -224,7 +228,7 @@ func (UnimplementedTaskServiceServer) GetWorkPackage(context.Context, *common.Ge
 func (UnimplementedTaskServiceServer) ListTaskArtifacts(context.Context, *common.GetRequest) (*ListArtifactsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListTaskArtifacts not implemented")
 }
-func (UnimplementedTaskServiceServer) CloseTask(context.Context, *common.GetRequest) (*emptypb.Empty, error) {
+func (UnimplementedTaskServiceServer) CloseTask(context.Context, *CloseTaskRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CloseTask not implemented")
 }
 func (UnimplementedTaskServiceServer) DiscardTask(context.Context, *common.GetRequest) (*emptypb.Empty, error) {
@@ -405,7 +409,7 @@ func _TaskService_ListTaskArtifacts_Handler(srv interface{}, ctx context.Context
 }
 
 func _TaskService_CloseTask_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(common.GetRequest)
+	in := new(CloseTaskRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
@@ -417,7 +421,7 @@ func _TaskService_CloseTask_Handler(srv interface{}, ctx context.Context, dec fu
 		FullMethod: TaskService_CloseTask_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(TaskServiceServer).CloseTask(ctx, req.(*common.GetRequest))
+		return srv.(TaskServiceServer).CloseTask(ctx, req.(*CloseTaskRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }

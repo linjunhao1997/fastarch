@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Button, Card, Flex, Form, Input, InputNumber, Modal, Radio, Select, Space, Table, Tag, message,
@@ -129,7 +129,7 @@ export default function MenuManagementPage() {
     onError: (error) => showNotification(error, '菜单保存失败'),
   });
 
-  const openModal = (state: EditingState) => {
+  const openModal = useCallback((state: EditingState) => {
     setEditing(state);
     if (state.mode === 'edit' && state.menu) {
       const menu = state.menu;
@@ -146,7 +146,7 @@ export default function MenuManagementPage() {
       form.resetFields();
       form.setFieldsValue({ parentId: state.parent?.id ?? '0', status: 'enabled', sort: 0 });
     }
-  };
+  }, [form]);
 
   /** 父节点下拉：排除自身及其后代（防成环） */
   const parentOptions = useMemo(() => {
@@ -221,7 +221,7 @@ export default function MenuManagementPage() {
         </Flex>
       ),
     },
-  ], [canCreate, canDelete, canUpdate, confirmDelete, menuById, queryClient, showNotification]);
+  ], [canCreate, canDelete, canUpdate, confirmDelete, openModal, queryClient, showNotification]);
 
   return (
     <div>
@@ -250,7 +250,7 @@ export default function MenuManagementPage() {
         confirmLoading={isSubmitting || saveMutation.isPending}
         okText={ACTIONS.confirm}
         cancelText={ACTIONS.cancel}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={form} layout="vertical" onFinish={(values) => run(() => saveMutation.mutateAsync(values))}>
           <Form.Item label="父菜单" name="parentId" rules={[{ required: true, message: '请选择父菜单' }]}>
@@ -286,3 +286,4 @@ export default function MenuManagementPage() {
     </div>
   );
 }
+
