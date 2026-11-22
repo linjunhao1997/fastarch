@@ -20,4 +20,4 @@ Issues 在 GitHub（linjunhao1997/fastarch）上跟踪，通过 `gh` CLI 操作�
 
 - 契约：`AGENTS.md`
 - 规范：`docs/ci/local-ci-wsl2.md`
-- 入口：`wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/d/fastarch && ./scripts/ci-wsl2.sh'`
+- 入口（在项目根目录执行）：`wsl.exe -d Ubuntu-24.04 -- bash -lc './scripts/ci-wsl2.sh'`

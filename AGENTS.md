@@ -1,4 +1,4 @@
-# fastarch — Agent Execution Contract
+# Agent Execution Contract
 
 本文件是仓库级强制契约。任何 AI agent（Codex、Claude Code、Doubao、其他）在本仓库执行**构建、测试、发布、验收**前，必须先读本文件。
 
@@ -12,10 +12,16 @@
 ## 2. CI 必须在 WSL2 里跑，不在 Windows 上跑
 
 - Windows 只负责编辑、IDE、浏览；**禁止**把 Windows PowerShell 里的 `go build`、`go test`、`npm run build` 当作验收结果。
-- 唯一验收入口：
+- 唯一验收入口（在项目根目录执行，WSL 会继承当前目录）：
 
   ```bash
-  wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/d/fastarch && ./scripts/ci-wsl2.sh'
+  wsl.exe -d Ubuntu-24.04 -- bash -lc './scripts/ci-wsl2.sh'
+  ```
+
+- 如果调用方不在项目根目录：
+
+  ```powershell
+  wsl.exe -d Ubuntu-24.04 --cd "<项目根目录>" -- bash -lc './scripts/ci-wsl2.sh'
   ```
 
 - CI 只从干净的 commit 启动；脚本会拒绝 dirty working tree。
@@ -46,7 +52,7 @@ Leader 下发任务时，把下面这段放进 task brief：
 ```text
 EXECUTION CONTRACT (mandatory):
 - Branch: feat/*；完成必须 commit，工作区必须干净。
-- CI: wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/d/fastarch && ./scripts/ci-wsl2.sh'
+- CI: 在项目根目录执行 wsl.exe -d Ubuntu-24.04 -- bash -lc './scripts/ci-wsl2.sh'
 - QA: 在 WSL2 内打 127.0.0.1:<port>，Windows 侧测试不算证据。
 - Evidence: commit SHA + CI run id + WSL2 端口 + 命令输出。
 - Artifact: 只走 flow MCP content_md；本地文件只是草稿。

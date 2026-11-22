@@ -1,6 +1,6 @@
 ---
 name: local-ci-wsl2
-description: fastarch 仓库的构建、测试、发布与验收规则。任何涉及 go build、go test、npm build、服务启动、端口测试、发布记录的任务都必须先读本 skill；CI 必须在 WSL2 内运行，QA 必须打 WSL2 端口，禁止用 Windows 本地构建/测试结果验收。
+description: 当前仓库的构建、测试、发布与验收规则。任何涉及 go build、go test、npm build、服务启动、端口测试、发布记录的任务都必须先读本 skill；CI 必须在 WSL2 内运行，QA 必须打 WSL2 端口，禁止用 Windows 本地构建/测试结果验收。
 ---
 
 # Local CI in WSL2
@@ -19,10 +19,16 @@ description: fastarch 仓库的构建、测试、发布与验收规则。任何�
 
 1. 确认在 feature 分支，且 working tree 干净（`git status --porcelain` 为空）。
 2. 记录当前 commit SHA。
-3. 在 WSL2 内跑 CI：
+3. 在项目根目录执行（WSL2 内跑 CI）：
 
    ```bash
-   wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/d/fastarch && ./scripts/ci-wsl2.sh'
+   wsl.exe -d Ubuntu-24.04 -- bash -lc './scripts/ci-wsl2.sh'
+   ```
+
+   如果调用方不在项目根目录：
+
+   ```powershell
+   wsl.exe -d Ubuntu-24.04 --cd "<项目根目录>" -- bash -lc './scripts/ci-wsl2.sh'
    ```
 
 4. 读取 `.ci/<run-id>/summary.json`，确认 `status=passed`、`commit` 与当前 HEAD 一致。

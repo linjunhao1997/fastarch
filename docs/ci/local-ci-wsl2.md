@@ -1,6 +1,6 @@
 # 本地 WSL2 CI 与端口测试规范
 
-> 适用范围：fastarch 仓库全部服务（flow-service、iam-service、cd-service、frontend-service/admin-web）。
+> 适用范围：本仓库全部服务与前端；脚本会自动发现 `go.mod` 和带 `build` 脚本的 `package.json`。
 > 强制契约见根目录 `AGENTS.md`。
 
 ## 1. 为什么是 WSL2
@@ -31,18 +31,24 @@
 
 ## 4. CI 命令
 
-在 Windows 终端执行（只是把命令送进 WSL2，不在 Windows 构建）：
+在项目根目录执行（WSL 会继承当前目录；脚本自己解析仓库根，不依赖目录名）：
 
 ```powershell
-wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/d/fastarch && ./scripts/ci-wsl2.sh'
+wsl.exe -d Ubuntu-24.04 -- bash -lc './scripts/ci-wsl2.sh'
+```
+
+如果调用方不在项目根目录：
+
+```powershell
+wsl.exe -d Ubuntu-24.04 --cd "<项目根目录>" -- bash -lc './scripts/ci-wsl2.sh'
 ```
 
 脚本会：
 
 - 检查 working tree 是否干净，不干净直接失败；
-- 对 `flow-service`、`iam-service`、`cd-service` 分别 `go test ./...` 和 `go build`；
-- 对 `frontend-service/admin-web` 执行 `npm ci` + `npm run build`；
-- 把二进制、前端 dist、日志、`summary.json`、`artifacts.sha256` 写到 `.ci/<run-id>/`。
+- 自动发现仓库里的 `go.mod`：每个模块跑 `go test ./...`，`main` 包额外 `go build`；
+- 自动发现带 `build` 脚本的 `package.json`：跑 `npm ci`（有 lockfile）或 `npm install`，再 `npm run build`；
+- 把二进制、前端产物、日志、`summary.json`、`artifacts.sha256` 写到 `.ci/<run-id>/`。
 
 ## 5. QA 测试命令
 
