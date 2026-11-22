@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, Select, message } from "antd";
 import { useNavigate, useParams } from "react-router";
 import { permissionApi, roleApi } from "@/iam/api/iam";
+import type { Permission } from '@/iam/types';
 import { useApiErrorNotification } from "@/shared/hooks/useApiError";
 import { useSubmitLock } from "@/shared/hooks/useSubmitLock";
 import { ACTIONS } from "@/shared/types/copywriting";
@@ -18,6 +19,9 @@ export default function EditRolePage() {
   const [version, setVersion] = useState<number>(0);
   const [currentPermissionCodes, setCurrentPermissionCodes] = useState<string[]>([]);
   const [permissionOptions, setPermissionOptions] = useState<{ label: string; value: string }[]>([]);
+  const [allPermissions, setAllPermissions] = useState<Permission[]>([]);
+  const [roleAppId, setRoleAppId] = useState<string>('');
+  const [roleAppLabel, setRoleAppLabel] = useState<string>('');
 
   useEffect(() => {
     const fetchRole = async () => {
@@ -28,10 +32,13 @@ export default function EditRolePage() {
           name: response.name,
           enabledStatus: response.enabledStatus,
           permissionCodeList: response.permissionCodeList,
-          applicationId: response.applicationId,
         });
         setVersion(response.version);
         setCurrentPermissionCodes(response.permissionCodeList || []);
+        setRoleAppId(response.applicationId);
+        setRoleAppLabel(response.application
+          ? `${response.application.name}（${response.application.code}）`
+          : response.applicationId);
       } catch (error) {
         showNotification(error, "获取角色信息失败");
       } finally {
@@ -45,16 +52,29 @@ export default function EditRolePage() {
     const fetchPermissions = async () => {
       try {
         const response = await permissionApi.list(1, 100);
-        setPermissionOptions((response.permissions || []).map(permission => ({
-          label: permission.name,
-          value: permission.permissionCode,
-        })));
+        setAllPermissions(response.permissions || []);
       } catch (error) {
         showNotification(error, "获取权限列表失败");
       }
     };
     fetchPermissions();
   }, [showNotification]);
+
+  // 权限候选只列角色所属应用的码：跨应用码不可挂到本角色（服务端同样强校验）
+  useEffect(() => {
+    if (!roleAppId) {
+      setPermissionOptions([]);
+      return;
+    }
+    setPermissionOptions(
+      allPermissions
+        .filter((permission) => permission.application?.id === roleAppId)
+        .map((permission) => ({
+          label: `${permission.name}（${permission.permissionCode}）`,
+          value: permission.permissionCode,
+        })),
+    );
+  }, [allPermissions, roleAppId]);
 
   const onFinish = async (values: { name: string; enabledStatus: string; permissionCodeList?: string[] }) => {
     if (!id) return;
@@ -83,10 +103,9 @@ export default function EditRolePage() {
 
         <Form.Item
           label="所属应用"
-          name="applicationId"
           extra="角色归属在数据边界上创建时锁定，不可修改（ADR 0006）"
         >
-          <Input disabled />
+          <span>{roleAppLabel || '—'}</span>
         </Form.Item>
 
         <Form.Item

@@ -27,21 +27,13 @@ export interface RequestOptions {
   skipDataScope?: boolean;
 }
 
-export function getCookie(name: string): string | null {
-  const value = `; ${document.cookie}`;
-  const parts = value.split(`; ${name}=`);
-  if (parts.length === 2) return parts.pop()?.split(';').shift() || null;
-  return null;
-}
-
 /**
- * 登录态 token 解析：localStorage 优先（登录页持久化），cookie 兜底。
- * cookie 路径不可依赖：sender 登录响应 Set-Cookie 为 HttpOnly 且同名
- * access_token，document.cookie 的同名写入被浏览器静默忽略（RFC 6265 §5.3）
- * 且不可读；网关亦不转发 Cookie 头。AuthWrapper 与请求层共用本解析。
+ * 登录态 token 解析：本地仅保留 bearer token 供 Authorization 头使用。
+ * IAM 同时下发 HttpOnly authorization Cookie，浏览器 JS 不可读；
+ * CICD 等信赖方通过同主机 Cookie 做 SSO，不走前端 token 透传。
  */
 export function getStoredToken(): string | null {
-  return localStorage.getItem('access_token') || getCookie('access_token');
+  return localStorage.getItem('access_token');
 }
 
 function extractErrorMessage(data: unknown): string {

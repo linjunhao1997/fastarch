@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button, Flex, Input, Table } from 'antd';
 import type { TableColumnsType } from 'antd';
-import { EmptyState, ErrorState } from '@/shared/components/states';
+import { EmptyState, ErrorState, ForbiddenState } from '@/shared/components/states';
 import { ACTIONS } from '@/shared/types/copywriting';
 
 type TableQuery<T extends { id: string }> = {
@@ -60,7 +60,7 @@ export function ListPageShell<T extends { id: string }>({
       ) : tableQuery.status === 'error' ? (
         <ErrorState message={errorDescription} onRetry={() => { void tableQuery.refetch(); }} />
       ) : tableQuery.status === 'forbidden' ? (
-        <ErrorState message="无权限" onRetry={() => { void tableQuery.refetch(); }} />
+        <ForbiddenState />
       ) : tableQuery.status === 'empty' ? (
         <EmptyState description={emptyDescription} action={onCreate && createLabel ? { text: createLabel, onClick: onCreate } : undefined} />
       ) : (

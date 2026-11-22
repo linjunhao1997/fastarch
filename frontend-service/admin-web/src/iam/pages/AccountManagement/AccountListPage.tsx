@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Button, Flex, Input, message, Table, Tag } from 'antd';
-import { CheckCircleOutlined, StopOutlined } from '@ant-design/icons';
+import { Button, Checkbox, Dropdown, Flex, Input, message, Table, Tag } from 'antd';
+import { SettingOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router';
 import { accountApi } from '@/iam/api/iam';
+import { StatusTag } from '@/shared/components/StatusTag';
 import { useConfirmDelete } from '@/shared/components/ConfirmDelete';
 import { BindRolesModal } from '@/iam/components/BindRolesModal';
 import { AdmittedApplicationsModal } from '@/iam/components/AdmittedApplicationsModal';
@@ -28,6 +29,9 @@ export default function AccountListPage() {
   const canDelete = hasPermission(PERMISSIONS.userDelete);
   const [bindRolesAccount, setBindRolesAccount] = useState<Account | null>(null);
   const [assignAppsAccount, setAssignAppsAccount] = useState<Account | null>(null);
+  const [showTechnical, setShowTechnical] = useState(
+    () => localStorage.getItem('iam.account.showTechnical') === '1',
+  );
   const confirmDelete = useConfirmDelete();
 
   const tableQuery = useTableQuery({
@@ -37,7 +41,7 @@ export default function AccountListPage() {
   });
 
   const columns = useMemo(() => [
-    { title: 'ID', dataIndex: 'id', key: 'id' },
+    ...(showTechnical ? [{ title: 'ID', dataIndex: 'id', key: 'id', width: 150 }] : []),
     { title: '用户名', dataIndex: 'username', key: 'username' },
     { title: '昵称', dataIndex: 'nickname', key: 'nickname', render: (value: string) => value || '—' },
     { title: '邮箱', dataIndex: 'email', key: 'email', render: (value: string) => value || '—' },
@@ -45,9 +49,7 @@ export default function AccountListPage() {
       title: '状态',
       dataIndex: 'status',
       key: 'status',
-      render: (status: string) => status === 'disabled'
-        ? <Tag icon={<StopOutlined />}>禁用</Tag>
-        : <Tag icon={<CheckCircleOutlined />}>启用</Tag>,
+      render: (status: string) => <StatusTag status={status} />,
     },
     {
       title: '绑定角色',
@@ -71,10 +73,13 @@ export default function AccountListPage() {
             ))}</Flex>
           : '—',
     },
-    { title: '创建人', dataIndex: 'createdBy', key: 'createdBy' },
-    { title: '创建时间', dataIndex: 'createTime', key: 'createTime', render: formatDateTime },
-    { title: '修改人', dataIndex: 'updatedBy', key: 'updatedBy' },
-    { title: '修改时间', dataIndex: 'updateTime', key: 'updateTime', render: formatDateTime },
+    ...(showTechnical ? [
+      { title: '版本', dataIndex: 'version', key: 'version', width: 80 },
+      { title: '创建人', dataIndex: 'createdBy', key: 'createdBy' },
+      { title: '创建时间', dataIndex: 'createTime', key: 'createTime', render: formatDateTime },
+      { title: '修改人', dataIndex: 'updatedBy', key: 'updatedBy' },
+      { title: '修改时间', dataIndex: 'updateTime', key: 'updateTime', render: formatDateTime },
+    ] : []),
     {
       title: '操作',
       key: 'action',
@@ -112,7 +117,7 @@ export default function AccountListPage() {
         </Flex>
       ),
     },
-  ], [navigate, showNotification, tableQuery, canAssignApps, canAssignRoles, canDelete, canUpdate]);
+  ], [navigate, showNotification, tableQuery, confirmDelete, canAssignApps, canAssignRoles, canDelete, canUpdate, showTechnical]);
 
   return (
     <div>
@@ -124,6 +129,36 @@ export default function AccountListPage() {
           style={{ width: 240 }}
         />
         <Button onClick={() => tableQuery.setKeyword('')}>{ACTIONS.reset}</Button>
+        <Dropdown
+          trigger={['click']}
+          popupRender={() => (
+            <div
+              style={{
+                background: '#fff',
+                borderRadius: 8,
+                boxShadow: '0 6px 24px rgba(15, 23, 42, 0.16)',
+                padding: 14,
+                width: 260,
+              }}
+            >
+              <Checkbox
+                checked={showTechnical}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setShowTechnical(checked);
+                  localStorage.setItem('iam.account.showTechnical', checked ? '1' : '0');
+                }}
+              >
+                显示技术字段
+              </Checkbox>
+              <div style={{ color: 'rgba(0,0,0,0.45)', fontSize: 12, marginTop: 8, lineHeight: 1.6 }}>
+                默认只显示业务字段；ID、版本和审计时间在这里按需打开。
+              </div>
+            </div>
+          )}
+        >
+          <Button icon={<SettingOutlined />}>列设置</Button>
+        </Dropdown>
         {canCreate ? (
           <Button type="primary" onClick={() => navigate('/account_management/create_account')}>
             {ACTIONS.create}账号

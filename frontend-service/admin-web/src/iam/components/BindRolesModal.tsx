@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Modal, Select, Flex } from 'antd';
 import { EmptyState } from '@/shared/components/states';
 import { accountApi, roleApi } from '@/iam/api/iam';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
 import { useSubmitLock } from '@/shared/hooks/useSubmitLock';
-import type { Account, Role } from '@/iam/types';
+import type { Account } from '@/iam/types';
 import { ACTIONS } from '@/shared/types/copywriting';
 
 interface BindRolesModalProps {
@@ -15,9 +16,7 @@ interface BindRolesModalProps {
 }
 
 export function BindRolesModal({ open, account, onClose, onSuccess }: BindRolesModalProps) {
-  const [roles, setRoles] = useState<Role[]>([]);
   const [selectedRoleIds, setSelectedRoleIds] = useState<string[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
   const showNotification = useApiErrorNotification();
   const { isSubmitting, run } = useSubmitLock();
 
@@ -25,25 +24,23 @@ export function BindRolesModal({ open, account, onClose, onSuccess }: BindRolesM
   // 过滤，sender 侧看不到 iam 角色；跨应用同名码不再参与绑定，杜绝裸码越权删除。
   const initialRoleIds = account?.roleIds ?? [];
 
+  const rolesQuery = useQuery({
+    queryKey: ['iam', 'role-options'],
+    queryFn: () => roleApi.list(1, 100),
+    enabled: open,
+    staleTime: 0,
+  });
+  const roles = rolesQuery.data?.roles ?? [];
+
   useEffect(() => {
-    if (!open) return;
-    let isMounted = true;
-    setIsLoading(true);
-    setSelectedRoleIds(account?.roleIds ?? []);
-    roleApi.list(1, 100)
-      .then((response) => {
-        if (isMounted) setRoles(response.roles);
-      })
-      .catch((error) => {
-        if (isMounted) showNotification(error, '获取角色列表失败');
-      })
-      .finally(() => {
-        if (isMounted) setIsLoading(false);
-      });
-    return () => {
-      isMounted = false;
-    };
-  }, [account, open, showNotification]);
+    if (open) setSelectedRoleIds(account?.roleIds ?? []);
+  }, [account, open]);
+
+  useEffect(() => {
+    if (rolesQuery.isError) {
+      showNotification(rolesQuery.error, '获取角色列表失败');
+    }
+  }, [rolesQuery.error, rolesQuery.isError, showNotification]);
 
   const handleSubmit = () => {
     if (!account) return;
@@ -67,10 +64,10 @@ export function BindRolesModal({ open, account, onClose, onSuccess }: BindRolesM
       confirmLoading={isSubmitting}
       okText={ACTIONS.save}
       cancelText={ACTIONS.cancel}
-      destroyOnClose
+      destroyOnHidden
       width={500}
     >
-      {roles.length === 0 && !isLoading ? (
+      {roles.length === 0 && !rolesQuery.isLoading ? (
         <EmptyState description="暂无可绑定角色" action={{ text: '先去创建', onClick: onClose }} />
       ) : (
         <Flex vertical gap={8}>
@@ -78,10 +75,13 @@ export function BindRolesModal({ open, account, onClose, onSuccess }: BindRolesM
           <Select
             mode="multiple"
             style={{ width: '100%' }}
-            loading={isLoading}
+            loading={rolesQuery.isLoading}
             value={selectedRoleIds}
             onChange={setSelectedRoleIds}
-            options={roles.map((role) => ({ label: role.name, value: role.id }))}
+            options={roles.map((role) => ({
+              label: role.application ? `${role.name}（${role.application.code}）` : role.name,
+              value: role.id,
+            }))}
             placeholder="请选择角色"
           />
         </Flex>
@@ -89,3 +89,4 @@ export function BindRolesModal({ open, account, onClose, onSuccess }: BindRolesM
     </Modal>
   );
 }
+

@@ -52,10 +52,24 @@ func loadUsersApplications(ctx context.Context, db *gorm.DB, users []model.User)
 	for _, app := range apps {
 		appById[app.Id] = app
 	}
+	// 按 (user_id, application_id) 去重后回填：历史脏数据可能同一用户同一应用
+	// 存在多条绑定行（表上无唯一约束前遗留），读侧不能把重复行透出到账号列表。
+	seenPair := make(map[int64]map[int64]struct{}, len(users))
 	for _, binding := range bindings {
-		if app, exists := appById[binding.ApplicationId]; exists {
-			appsByUser[binding.UserId] = append(appsByUser[binding.UserId], app)
+		app, exists := appById[binding.ApplicationId]
+		if !exists {
+			continue
 		}
+		userSeen, ok := seenPair[binding.UserId]
+		if !ok {
+			userSeen = make(map[int64]struct{}, len(apps))
+			seenPair[binding.UserId] = userSeen
+		}
+		if _, dup := userSeen[binding.ApplicationId]; dup {
+			continue
+		}
+		userSeen[binding.ApplicationId] = struct{}{}
+		appsByUser[binding.UserId] = append(appsByUser[binding.UserId], app)
 	}
 	return appsByUser, nil
 }

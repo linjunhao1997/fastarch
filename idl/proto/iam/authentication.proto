@@ -32,6 +32,31 @@ service AuthenticationService {
       get: "/authentication/my-profile"
     };
   }
+
+  // 凭证认证：用个人 AK/SK 换取短期 access token（AK/SK 机机入口，specs/009-ak-sk-auth）。
+  // 与 PasswordAuth 的区别：不校验密码、不写登录 Cookie，供 agent / CI 等长期持证调用。
+  // 凭证本身不授予任何权限：签发出的 token 仍以绑定用户的 RBAC 快照判权。
+  rpc CredentialAuth(CredentialAuthRequest) returns (CredentialAuthResponse) {
+    option (google.api.http) = {
+      post: "/authentication/credential-auth"
+      body: "*"
+    };
+  }
+}
+
+message CredentialAuthRequest {
+  // 个人凭证的公开标识（FAK 前缀）
+  string access_key = 1 [(buf.validate.field).string.min_len = 1];
+  // 个人凭证的密钥；只出现在请求体，服务端 AES-GCM 解密后常数时间比对
+  string secret_key = 2 [(buf.validate.field).string.min_len = 1];
+}
+
+message CredentialAuthResponse {
+  string access_token = 1;
+  // token 有效秒数，调用方据此自行刷新
+  int64 expires_in = 2;
+  // 凭证绑定的用户 id（string 编码，便于调用方核对身份）
+  string user_id = 3;
 }
 
 message PasswordAuthRequest {

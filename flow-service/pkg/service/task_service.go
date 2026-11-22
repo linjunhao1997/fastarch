@@ -326,7 +326,7 @@ func (s *TaskService) CreateTask(ctx context.Context, req *flow_v1.CreateTaskReq
 	return taskToPb(&t, meta, nil), nil
 }
 
-func (s *TaskService) CloseTask(ctx context.Context, req *common_v1.GetRequest) (*emptypb.Empty, error) {
+func (s *TaskService) CloseTask(ctx context.Context, req *flow_v1.CloseTaskRequest) (*emptypb.Empty, error) {
 	m, roles, err := s.host.ensureMember(ctx)
 	if err != nil {
 		return nil, err
@@ -335,8 +335,8 @@ func (s *TaskService) CloseTask(ctx context.Context, req *common_v1.GetRequest) 
 	if role == nil {
 		return nil, ErrRoleNotFound
 	}
-	if executionRoleCodes[role.Code] || planningRoleCodes[role.Code] {
-		return nil, ErrTaskStateInvalid
+	if role.Code != "boss" {
+		return nil, ErrTaskCloseForbidden
 	}
 	accountId, err := accountIdFromContext(ctx)
 	if err != nil {
@@ -355,7 +355,11 @@ func (s *TaskService) CloseTask(ctx context.Context, req *common_v1.GetRequest) 
 	if t.Status != model.TaskStatusOpen {
 		return nil, ErrTaskEnded
 	}
-	// v1.2：父任务必须等直接下级任务全部完成（作废的下级视为已取消，不阻塞）。
+	summary := strings.TrimSpace(req.GetSummaryMd())
+	if summary == "" {
+		return nil, ErrSummaryRequired
+	}
+	// BOSS 最终验收：直接下级全部结束即可；discarded 表示已取消，不阻塞。
 	var openChildren int64
 	if err := s.host.DB.WithContext(ctx).Model(&model.Task{}).
 		Where(model.TaskColumnParentTaskId, t.Id).
@@ -376,6 +380,27 @@ func (s *TaskService) CloseTask(ctx context.Context, req *common_v1.GetRequest) 
 	}
 
 	tx := s.host.DB.WithContext(ctx).Begin()
+	acceptAt := now()
+	summaryArtifact := model.Artifact{
+		ApplicationId: s.host.AppId,
+		TaskId:        t.Id,
+		Type:          "acceptance_summary",
+		Title:         "验收汇总",
+		ContentMd:     summary,
+		Version:       1,
+		Status:        model.ArtifactStatusAccepted,
+		Hash:          hashText(summary),
+		CreatedBy:     accountId,
+		CreatedRoleId: role.Id,
+		AcceptedBy:    accountId,
+		AcceptedAt:    &acceptAt,
+		CreateTime:    acceptAt,
+		UpdateTime:    acceptAt,
+	}
+	if err := tx.Create(&summaryArtifact).Error; err != nil {
+		tx.Rollback()
+		return nil, err
+	}
 	res := tx.Model(&model.Task{}).
 		Where(model.TaskColumnId, t.Id).
 		Where(model.TaskColumnStatus, model.TaskStatusOpen).
@@ -393,7 +418,8 @@ func (s *TaskService) CloseTask(ctx context.Context, req *common_v1.GetRequest) 
 		tx.Rollback()
 		return nil, ErrTaskNotOpen
 	}
-	if err := s.host.appendEvent(ctx, tx, accountId, model.EventActionTaskClose, model.EntityTask, t.Id, nil); err != nil {
+	detail := map[string]any{"summary_artifact_id": summaryArtifact.Id, "summary_hash": summaryArtifact.Hash}
+	if err := s.host.appendEvent(ctx, tx, accountId, model.EventActionTaskClose, model.EntityTask, t.Id, detail); err != nil {
 		tx.Rollback()
 		return nil, err
 	}
@@ -421,14 +447,42 @@ func (s *TaskService) DiscardTask(ctx context.Context, req *common_v1.GetRequest
 	if t.Status == model.TaskStatusDiscarded {
 		return &emptypb.Empty{}, nil
 	}
+	if t.Status == model.TaskStatusDone {
+		return nil, ErrTaskEnded
+	}
+
+	// 作废一个任务等于取消整条未完成分支；否则父任务 discarded、子任务 open，
+	// close_task 只检查直接下级时就会把孤儿任务留在树里。
+	ids := []int64{t.Id}
+	next := []int64{t.Id}
+	seen := map[int64]bool{t.Id: true}
+	for len(next) > 0 {
+		var children []int64
+		if err := s.host.DB.WithContext(ctx).Model(&model.Task{}).
+			Where(model.TaskColumnApplicationId, s.host.AppId).
+			Where(model.TaskColumnParentTaskId+" IN ?", next).
+			Where(model.TaskColumnIsDeleted, false).
+			Pluck(model.TaskColumnId, &children).Error; err != nil {
+			return nil, err
+		}
+		next = next[:0]
+		for _, id := range children {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			ids = append(ids, id)
+			next = append(next, id)
+		}
+	}
 
 	tx := s.host.DB.WithContext(ctx).Begin()
 	res := tx.Model(&model.Task{}).
-		Where(model.TaskColumnId, t.Id).
+		Where(model.TaskColumnId+" IN ?", ids).
 		Where(model.TaskColumnStatus, model.TaskStatusOpen).
 		Updates(map[string]any{
 			model.TaskColumnStatus:     model.TaskStatusDiscarded,
-			model.TaskColumnVersion:    t.Version + 1,
+			model.TaskColumnVersion:    gorm.Expr(model.TaskColumnVersion+" + 1"),
 			model.TaskColumnUpdatedBy:  cast.ToString(accountId),
 			model.TaskColumnUpdateTime: now(),
 		})
@@ -436,15 +490,14 @@ func (s *TaskService) DiscardTask(ctx context.Context, req *common_v1.GetRequest
 		tx.Rollback()
 		return nil, res.Error
 	}
-	// 只有任务确实从 open 翻成 discarded，才算作废成功；
-	// 否则说明它已被完成/被别处作废，必须报错而不是返回"假成功"。
+	// 只有至少包含根任务在内的任务确实从 open 翻成 discarded，才算作废成功。
 	if res.RowsAffected == 0 {
 		tx.Rollback()
 		return nil, ErrTaskEnded
 	}
-	// 任务作废后，挂在上面的 open 问题一并丢弃，避免永远留在"待我回答"。
+	// 作废后，整条分支上的 open 问题一并丢弃，避免永远留在"待我回答"。
 	if err := tx.Model(&model.Question{}).
-		Where(model.QuestionColumnTaskId, t.Id).
+		Where(model.QuestionColumnTaskId+" IN ?", ids).
 		Where(model.QuestionColumnStatus, model.QuestionStatusOpen).
 		Updates(map[string]any{
 			model.QuestionColumnStatus:     model.QuestionStatusDiscarded,
@@ -454,7 +507,8 @@ func (s *TaskService) DiscardTask(ctx context.Context, req *common_v1.GetRequest
 		tx.Rollback()
 		return nil, err
 	}
-	if err := s.host.appendEvent(ctx, tx, accountId, model.EventActionTaskDiscard, model.EntityTask, t.Id, nil); err != nil {
+	detail := map[string]any{"discarded_task_ids": ids, "count": len(ids)}
+	if err := s.host.appendEvent(ctx, tx, accountId, model.EventActionTaskDiscard, model.EntityTask, t.Id, detail); err != nil {
 		tx.Rollback()
 		return nil, err
 	}

@@ -42,7 +42,6 @@ type workArtifactSnapshot struct {
 	Version int    `json:"version"`
 	Status  string `json:"status"`
 	Hash    string `json:"hash"`
-	Content string `json:"content_md"`
 }
 
 type workPackageSnapshot struct {
@@ -128,7 +127,7 @@ func (s *TaskService) StartTask(ctx context.Context, req *common_v1.GetRequest) 
 		snapshot.Artifacts = append(snapshot.Artifacts, workArtifactSnapshot{
 			Id: cast.ToString(arts[i].Id), TaskId: cast.ToString(arts[i].TaskId),
 			Type: arts[i].Type, Title: arts[i].Title, Version: arts[i].Version,
-			Status: arts[i].Status, Hash: arts[i].Hash, Content: arts[i].ContentMd,
+			Status: arts[i].Status, Hash: arts[i].Hash,
 		})
 	}
 	body, err := json.Marshal(snapshot)
@@ -309,7 +308,8 @@ func (s *TaskService) AcceptTask(ctx context.Context, req *common_v1.GetRequest)
 	if t.RoleId == role.Id {
 		return nil, ErrTaskAcceptForbidden
 	}
-	if role.Code != "boss" && role.Sort <= taskRole.Sort {
+	// BOSS 不参与中间规划任务验收，只负责根任务的最终汇总验收。
+	if role.Code == "boss" || role.Sort <= taskRole.Sort {
 		return nil, ErrTaskAcceptForbidden
 	}
 	openQ, err := s.host.openQuestionCount(ctx, 0, t.Id)
@@ -458,6 +458,9 @@ func (s *TaskService) GetWorkPackage(ctx context.Context, req *common_v1.GetRequ
 	if t.OwnerId != accountId && role.Code != "boss" {
 		return nil, ErrTaskOwnerMismatch
 	}
+	if t.StartedAt != nil && strings.TrimSpace(t.ContextJson) != "" {
+		return s.workPackageFromSnapshot(t)
+	}
 	arts, missing, err := s.workArtifacts(ctx, t, role.Code)
 	if err != nil {
 		return nil, err
@@ -546,12 +549,42 @@ func (s *TaskService) workPackageFromSnapshot(t *model.Task) (*flow_v1.WorkPacka
 	if strings.TrimSpace(t.ContextJson) == "" || json.Unmarshal([]byte(t.ContextJson), &snap) != nil {
 		return nil, ErrTaskStateInvalid
 	}
+	ids := make([]int64, 0, len(snap.Artifacts))
+	for _, a := range snap.Artifacts {
+		id := cast.ToInt64(a.Id)
+		if id <= 0 {
+			return nil, ErrTaskStateInvalid
+		}
+		ids = append(ids, id)
+	}
+	byID := make(map[int64]model.Artifact, len(ids))
+	if len(ids) > 0 {
+		var stored []model.Artifact
+		if err := s.host.DB.WithContext(context.Background()).Select(model.ArtifactFields).
+			Where(model.ArtifactColumnApplicationId, s.host.AppId).
+			Where(model.ArtifactColumnId+" IN ?", ids).
+			Where(model.ArtifactColumnIsDeleted, false).
+			Find(&stored).Error; err != nil {
+			return nil, err
+		}
+		for i := range stored {
+			byID[stored[i].Id] = stored[i]
+		}
+	}
 	arts := make([]model.Artifact, 0, len(snap.Artifacts))
 	for _, a := range snap.Artifacts {
-		arts = append(arts, model.Artifact{
-			Id: cast.ToInt64(a.Id), TaskId: cast.ToInt64(a.TaskId), Type: a.Type,
-			Title: a.Title, Version: a.Version, Status: a.Status, Hash: a.Hash, ContentMd: a.Content,
-		})
+		stored, ok := byID[cast.ToInt64(a.Id)]
+		if !ok {
+			return nil, ErrTaskStateInvalid
+		}
+		// 快照只保留引用；内容以不可变工件为准，hash 用来证明仍是同一份。
+		if a.Hash != "" && stored.Hash != "" && a.Hash != stored.Hash {
+			return nil, ErrTaskStateInvalid
+		}
+		if stored.Hash != "" && stored.Hash != hashText(stored.ContentMd) {
+			return nil, ErrTaskStateInvalid
+		}
+		arts = append(arts, stored)
 	}
 	role, err := s.host.roleByID(context.Background(), t.RoleId)
 	if err != nil {

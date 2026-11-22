@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
 import { Button, Flex, Tag, Tooltip, message } from 'antd';
-import { CheckCircleOutlined, StopOutlined } from '@ant-design/icons';
 import { useNavigate, useSearchParams } from 'react-router';
 import { permissionApi } from '@/iam/api/iam';
 import { ListPageShell } from '@/shared/components/ListPageShell';
+import { StatusTag } from '@/shared/components/StatusTag';
 import { useConfirmDelete } from '@/shared/components/ConfirmDelete';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
 import { usePermissions } from '@/shared/hooks/permission-context';
@@ -39,7 +39,13 @@ export default function PermissionListPage() {
     { title: 'ID', dataIndex: 'id', key: 'id' },
     { title: '权限名称', dataIndex: 'name', key: 'name' },
     { title: '权限编码', dataIndex: 'permissionCode', key: 'permissionCode' },
-    { title: '所属应用', dataIndex: 'applicationId', key: 'applicationId' },
+    {
+      title: '所属应用',
+      dataIndex: 'application',
+      key: 'application',
+      render: (app: Permission['application']) =>
+        app ? `${app.name}（${app.code}）` : '—',
+    },
     {
       title: '类型',
       dataIndex: 'kind',
@@ -63,9 +69,7 @@ export default function PermissionListPage() {
       title: '状态',
       dataIndex: 'enabledStatus',
       key: 'enabledStatus',
-      render: (status: string) => status === 'enabled'
-        ? <Tag icon={<CheckCircleOutlined />}>启用</Tag>
-        : <Tag icon={<StopOutlined />}>禁用</Tag>,
+      render: (status: string) => <StatusTag status={status} />,
     },
     { title: '创建人', dataIndex: 'createdBy', key: 'createdBy' },
     { title: '创建时间', dataIndex: 'createTime', key: 'createTime', render: formatDateTime },
@@ -102,7 +106,7 @@ export default function PermissionListPage() {
         </Flex>
       ),
     },
-  ], [navigate, showNotification, tableQuery, canDelete, canUpdate]);
+  ], [navigate, showNotification, tableQuery, confirmDelete, canDelete, canUpdate]);
 
   return (
     <ListPageShell<Permission>

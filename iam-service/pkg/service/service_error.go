@@ -89,8 +89,8 @@ var (
 	ErrApplicationNotFoundForScope   = NewErrorWithCode("1001059", codes.NotFound, errors.New("应用不存在"))
 	ErrApplicationCodeDuplicated     = NewErrorWithCode("1001060", codes.AlreadyExists, errors.New("应用服务段编码已被占用"))
 	// 数据边界（ADR 0008）：非 admin 未注入数据范围应用 / 只能操作本范围的数据
-	ErrDataScopeRequired       = NewErrorWithCode("1001061", codes.InvalidArgument, errors.New("数据范围应用未指定"))
-	ErrAccountOutOfScope       = NewErrorWithCode("1001062", codes.PermissionDenied, errors.New("只能查看/操作本数据范围的用户"))
+	ErrDataScopeRequired = NewErrorWithCode("1001061", codes.InvalidArgument, errors.New("数据范围应用未指定"))
+	ErrAccountOutOfScope = NewErrorWithCode("1001062", codes.PermissionDenied, errors.New("只能查看/操作本数据范围的用户"))
 	// 登录锁定应用（ADR 0007）：非 admin 未获得目标应用准入时拒绝登录
 	ErrApplicationAccessDenied = NewErrorWithCode("1001063", codes.PermissionDenied, errors.New("无权进入该应用"))
 	// 角色归属应用（推翻 ADR 0006 的「角色全局」）：非 admin 仅可见/可操作所属应用的角色
@@ -105,4 +105,6 @@ var (
 	ErrRoleAdminBindForbidden = NewErrorWithCode("1001068", codes.PermissionDenied, errors.New("内置管理员角色仅限管理员绑定"))
 	// 凭证归属应用越界：归属应用不在绑定用户的接入集合内（或不存在/停用）
 	ErrCredentialAppNotAdmitted = NewErrorWithCode("1001069", codes.PermissionDenied, errors.New("凭证归属应用不在该用户的接入范围内"))
+	// AK/SK 凭证认证失败：AK 不存在 / 凭证停用或过期 / SK 不匹配，统一语义不泄露账号存在性
+	ErrCredentialAuthFailed = NewErrorWithCode("1001070", codes.Unauthenticated, errors.New("凭证无效或已过期"))
 )

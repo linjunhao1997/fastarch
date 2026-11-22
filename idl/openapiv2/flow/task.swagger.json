@@ -203,7 +203,7 @@
     },
     "/flow/tasks/{id}/close": {
       "post": {
-        "summary": "完成任务（仅老板目标/实施类兜底；规划类请先 submit）",
+        "summary": "完成任务（仅老板目标/实施类兜底；规划类请先 submit）\nBOSS 关闭根任务时必须带一份验收汇总，Flow 以 acceptance_summary 工件留档。\nHTTP body 直接是该字段的 JSON 字符串（因为 body 只映射 summary_md，不是对象）。",
         "operationId": "TaskService_CloseTask",
         "responses": {
           "200": {
@@ -225,8 +225,16 @@
             "name": "id",
             "in": "path",
             "required": true,
-            "type": "string",
-            "format": "int64"
+            "type": "string"
+          },
+          {
+            "name": "summaryMd",
+            "description": "BOSS 最终验收：由 AI 归纳的子任务结果、证据、结论和下一步。\n落为 t_artifact.type=acceptance_summary，不新增任务字段。",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "tags": [

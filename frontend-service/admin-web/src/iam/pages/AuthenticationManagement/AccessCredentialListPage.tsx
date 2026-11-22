@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { App, Alert, Button, DatePicker, Flex, Form, Input, Modal, Select, Spin, Tag, Typography } from 'antd';
+import { useQuery } from '@tanstack/react-query';
+import { App, Alert, Button, DatePicker, Flex, Form, Input, Modal, Select, Spin, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 import { accessCredentialApi, accountApi } from '@/iam/api/iam';
 import { ListPageShell } from '@/shared/components/ListPageShell';
+import { StatusTag } from '@/shared/components/StatusTag';
 import { useConfirmDelete } from '@/shared/components/ConfirmDelete';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
 import { usePermissions } from '@/shared/hooks/permission-context';
@@ -26,29 +28,16 @@ const STATUS_OPTIONS: { value: AccessCredentialStatus; label: string }[] = [
  * 单次批量拉取（pageSize=100），失败时保留空列表由调用方提示。
  */
 function useEnabledAccountOptions() {
-  const [accounts, setAccounts] = useState<Account[]>([]);
-  const [loading, setLoading] = useState(false);
+  const query = useQuery({
+    queryKey: ['iam', 'account-options', 'enabled'],
+    queryFn: async () => {
+      const response = await accountApi.list(1, 100);
+      return response.accounts.filter((account) => account.status === 'enabled');
+    },
+    staleTime: 0,
+  });
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    accountApi
-      .list(1, 100)
-      .then((response) => {
-        if (!cancelled) setAccounts(response.accounts.filter((account) => account.status === 'enabled'));
-      })
-      .catch(() => {
-        // 选项加载失败不阻断页面渲染，提交时服务端校验兜底
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  return { accounts, loading };
+  return { accounts: query.data ?? [], loading: query.isLoading };
 }
 
 /** 一次性 SK 展示状态（创建成功 / 重置成功共用） */
@@ -161,7 +150,7 @@ function CreateCredentialModal({
       confirmLoading={isSubmitting}
       okText={ACTIONS.create}
       cancelText={ACTIONS.cancel}
-      destroyOnClose
+      destroyOnHidden
       width={480}
     >
       <Form form={form} layout="vertical" onFinish={handleFinish}>
@@ -230,43 +219,38 @@ interface EditCredentialModalProps {
 /** 编辑弹窗：仅 remark、expireTime（契约可改字段全集），携带 version 乐观锁 */
 function EditCredentialModal({ record, onClose, onSuccess, onError }: EditCredentialModalProps) {
   const [form] = Form.useForm<EditCredentialFormValues>();
-  const [version, setVersion] = useState(0);
-  const [loading, setLoading] = useState(false);
   const { isSubmitting, run } = useSubmitLock();
 
   const credentialId = record?.id;
 
+  // 打开时拉最新详情，避免用列表里的旧 version 提交导致无谓的乐观锁冲突。
+  const detailQuery = useQuery({
+    queryKey: ['iam', 'access-credential', credentialId],
+    queryFn: () => accessCredentialApi.get(credentialId!),
+    enabled: !!credentialId,
+    staleTime: 0,
+  });
+  const credential = detailQuery.data;
+
   useEffect(() => {
-    if (!credentialId) return;
-    let cancelled = false;
-    setLoading(true);
-    accessCredentialApi.get(credentialId)
-      .then((credential) => {
-        if (cancelled) return;
-        form.setFieldsValue({
-          remark: credential.remark,
-          expireTime: credential.expireTime ? dayjs(credential.expireTime) : null,
-        });
-        setVersion(credential.version);
-      })
-      .catch((error) => {
-        if (!cancelled) onError(error);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [credentialId, form, onError]);
+    if (!record || !credential) return;
+    form.setFieldsValue({
+      remark: credential.remark,
+      expireTime: credential.expireTime ? dayjs(credential.expireTime) : null,
+    });
+  }, [credential, form, record]);
+
+  useEffect(() => {
+    if (detailQuery.isError) onError(detailQuery.error);
+  }, [detailQuery.error, detailQuery.isError, onError]);
 
   const handleFinish = (values: EditCredentialFormValues) => {
-    if (!credentialId) return;
+    if (!credentialId || !credential) return;
     run(async () => {
       await accessCredentialApi.update(credentialId, {
         remark: values.remark ?? '',
         expireTime: values.expireTime ? values.expireTime.toISOString() : null,
-        version,
+        version: credential.version,
       });
       onSuccess();
       onClose();
@@ -280,10 +264,10 @@ function EditCredentialModal({ record, onClose, onSuccess, onError }: EditCreden
       onCancel={onClose}
       onOk={() => form.submit()}
       confirmLoading={isSubmitting}
-      okButtonProps={{ disabled: loading }}
+      okButtonProps={{ disabled: !credential || detailQuery.isFetching }}
       okText={ACTIONS.save}
       cancelText={ACTIONS.cancel}
-      destroyOnClose
+      destroyOnHidden
       width={480}
     >
       {record ? (
@@ -456,9 +440,7 @@ export default function AccessCredentialListPage() {
       dataIndex: 'status',
       key: 'status',
       width: 90,
-      render: (status: string) => status === 'disabled'
-        ? <Tag color="error">禁用</Tag>
-        : <Tag color="success">启用</Tag>,
+      render: (status: string) => <StatusTag status={status} />,
     },
     {
       title: '过期时间',
@@ -575,3 +557,4 @@ export default function AccessCredentialListPage() {
     </>
   );
 }
+

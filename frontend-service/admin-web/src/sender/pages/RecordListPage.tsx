@@ -1,9 +1,23 @@
 import { useCallback, useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
-import { Button, Form, Input, Modal, Select, Tag, Typography } from 'antd';
+import { useMutation, useQuery } from '@tanstack/react-query';
+import {
+  Alert,
+  App,
+  Button,
+  Card,
+  Descriptions,
+  Drawer,
+  Form,
+  Input,
+  Modal,
+  Select,
+  Space,
+  Typography,
+} from 'antd';
 import type { TableColumnsType } from 'antd';
-import { messageApi } from '@/sender/api/sender';
+import { messageApi, templateApi } from '@/sender/api/sender';
 import { ListPageShell } from '@/shared/components/ListPageShell';
+import { StatusTag } from '@/shared/components/StatusTag';
 import { useConfirmDelete } from '@/shared/components/ConfirmDelete';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
 import { usePermissions } from '@/shared/hooks/permission-context';
@@ -15,11 +29,12 @@ import { PERMISSIONS } from '@/shared/types/permissions';
 
 const { Text, Paragraph } = Typography;
 
-const STATUS_COLOR: Record<string, string> = {
-  sent: 'success',
-  pending: 'processing',
-  failed: 'error',
-};
+const CHANNEL_OPTIONS = [
+  { value: 'mail', label: '邮件' },
+  { value: 'sms', label: '短信' },
+  { value: 'im', label: '站内信' },
+  { value: 'test', label: '测试' },
+];
 
 interface SendFormValues {
   recipient: string;
@@ -32,13 +47,25 @@ interface SendFormValues {
 export default function RecordListPage() {
   const showNotification = useApiErrorNotification();
   const confirmDelete = useConfirmDelete();
+  const { modal, message } = App.useApp();
   const { hasPermission } = usePermissions();
   const canSend = hasPermission(PERMISSIONS.senderRecordSend);
   const canDelete = hasPermission(PERMISSIONS.senderRecordDelete);
   const { isSubmitting, run } = useSubmitLock();
   const [form] = Form.useForm<SendFormValues>();
   const [sendOpen, setSendOpen] = useState(false);
+  const [detail, setDetail] = useState<MessageRecord | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
+  const watchedContent = Form.useWatch('content', form);
+  const watchedTemplateCode = Form.useWatch('templateCode', form);
+
+  const templatesQuery = useQuery({
+    queryKey: ['sender', 'template-options'],
+    queryFn: () => templateApi.list({ currentPage: 1, pageSize: 100 }),
+    enabled: sendOpen,
+    staleTime: 0,
+  });
+  const templates = templatesQuery.data?.templates ?? [];
 
   const tableQuery = useTableQuery({
     domain: 'sender-records',
@@ -71,9 +98,40 @@ export default function RecordListPage() {
         setSendOpen(false);
         form.resetFields();
         await tableQuery.refresh();
+        message.success('消息已提交发送');
       } catch (error) {
         showNotification(error, '发送失败');
       }
+    });
+  };
+
+  const handleTemplateChange = (code: string) => {
+    const template = templates.find((item) => item.code === code);
+    if (template) {
+      form.setFieldValue('content', template.content);
+    }
+  };
+
+  const handleRetry = (record: MessageRecord) => {
+    modal.confirm({
+      title: '重新发送这条消息？',
+      content: `接收对象：${record.recipient}。会用原内容重新发起一次投递。`,
+      okText: '重新发送',
+      onOk: async () => {
+        try {
+          await messageApi.send({
+            recipient: record.recipient,
+            templateCode: record.templateCode,
+            content: record.content,
+            channel: record.channel,
+          });
+          await tableQuery.refresh();
+          message.success('已重新发起发送');
+        } catch (error) {
+          showNotification(error, '重试失败');
+          throw error;
+        }
+      },
     });
   };
 
@@ -108,17 +166,25 @@ export default function RecordListPage() {
     { title: '渠道', dataIndex: 'channel', key: 'channel', width: 90, render: (v: string) => v || '-' },
     {
       title: '状态', dataIndex: 'sendStatus', key: 'sendStatus', width: 90,
-      render: (v: string) => <Tag color={STATUS_COLOR[v] ?? 'default'}>{v}</Tag>,
+      render: (v: string) => <StatusTag status={v} />,
     },
     {
       title: '发送时间', dataIndex: 'createTime', key: 'createTime', width: 180,
       render: (v: string) => (v ? new Date(v).toLocaleString() : '-'),
     },
     {
-      title: '操作', key: 'action', width: 80,
-      render: (_, record) => canDelete ? (
-        <Button type="link" danger size="small" onClick={() => handleDelete(record)}>删除</Button>
-      ) : '—',
+      title: '操作', key: 'action', width: 190,
+      render: (_, record) => (
+        <Space size={0}>
+          <Button type="link" size="small" onClick={() => setDetail(record)}>详情</Button>
+          {canSend && record.sendStatus === 'failed' ? (
+            <Button type="link" size="small" onClick={() => handleRetry(record)}>重试</Button>
+          ) : null}
+          {canDelete ? (
+            <Button type="link" danger size="small" onClick={() => handleDelete(record)}>删除</Button>
+          ) : null}
+        </Space>
+      ),
     },
   ];
 
@@ -132,7 +198,10 @@ export default function RecordListPage() {
         onSearch={tableQuery.setKeyword}
         emptyDescription="暂无发送记录"
         createLabel={canSend ? '发送消息' : undefined}
-        onCreate={canSend ? () => setSendOpen(true) : undefined}
+        onCreate={canSend ? () => {
+          form.resetFields();
+          setSendOpen(true);
+        } : undefined}
         extraActions={
           <Select
             allowClear
@@ -157,23 +226,95 @@ export default function RecordListPage() {
         onOk={handleSend}
         okText="发送"
         confirmLoading={isSubmitting}
-        destroyOnClose
+        destroyOnHidden
+        width={620}
       >
         <Form form={form} layout="vertical" preserve={false}>
           <Form.Item name="recipient" label="接收对象" rules={[{ required: true, message: '请输入接收对象' }]}>
             <Input placeholder="地址或标识" />
           </Form.Item>
-          <Form.Item name="templateCode" label="模板编码">
-            <Input placeholder="可选" />
+          <Form.Item name="templateCode" label="消息模板">
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="选择模板后自动带入内容，也可不用模板"
+              loading={templatesQuery.isLoading}
+              onChange={handleTemplateChange}
+              options={templates.map((template) => ({
+                value: template.code,
+                label: `${template.name}（${template.code}）`,
+              }))}
+            />
           </Form.Item>
           <Form.Item name="channel" label="渠道">
-            <Input placeholder="可选（字典 channel）" />
+            <Select allowClear placeholder="选择投递渠道" options={CHANNEL_OPTIONS} />
           </Form.Item>
-          <Form.Item name="content" label="消息内容" rules={[{ required: true, message: '请输入内容' }]}>
-            <Input.TextArea rows={4} placeholder="渲染后的消息内容" />
+          <Form.Item
+            name="content"
+            label="消息内容"
+            rules={[{ required: true, message: '请输入内容' }]}
+            extra="模板变量如 {{name}} 需要在这里替换成实际值后再发送。"
+          >
+            <Input.TextArea rows={5} placeholder="渲染后的消息内容" />
           </Form.Item>
+          {watchedContent ? (
+            <Card size="small" title="发送预览" styles={{ body: { background: '#f8fafc' } }}>
+              <Typography.Paragraph style={{ margin: 0, whiteSpace: 'pre-wrap', fontSize: 13 }}>
+                {watchedContent}
+              </Typography.Paragraph>
+              {/\{\{\s*[a-zA-Z0-9_.-]+\s*\}\}/.test(watchedContent) ? (
+                <Alert
+                  type="warning"
+                  showIcon
+                  style={{ marginTop: 8 }}
+                  message="内容里还有未替换的变量，确认接收方能接受占位文本"
+                />
+              ) : null}
+              {watchedTemplateCode ? (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  来源模板：{watchedTemplateCode}
+                </Text>
+              ) : null}
+            </Card>
+          ) : null}
         </Form>
       </Modal>
+
+      <Drawer
+        title="投递详情"
+        open={detail !== null}
+        onClose={() => setDetail(null)}
+        width={520}
+      >
+        {detail ? (
+          <Space direction="vertical" size={14} style={{ width: '100%' }}>
+            <Descriptions column={1} size="small" bordered>
+              <Descriptions.Item label="接收对象">{detail.recipient}</Descriptions.Item>
+              <Descriptions.Item label="模板">{detail.templateCode || '—'}</Descriptions.Item>
+              <Descriptions.Item label="渠道">{detail.channel || '—'}</Descriptions.Item>
+              <Descriptions.Item label="状态">
+                <StatusTag status={detail.sendStatus} />
+              </Descriptions.Item>
+              <Descriptions.Item label="发送时间">
+                {detail.createTime ? new Date(detail.createTime).toLocaleString() : '—'}
+              </Descriptions.Item>
+              <Descriptions.Item label="最后更新">
+                {detail.updateTime ? new Date(detail.updateTime).toLocaleString() : '—'}
+              </Descriptions.Item>
+            </Descriptions>
+            <Card size="small" title="消息内容">
+              <Typography.Paragraph style={{ margin: 0, whiteSpace: 'pre-wrap' }}>
+                {detail.content || '（空）'}
+              </Typography.Paragraph>
+            </Card>
+            {canSend && detail.sendStatus === 'failed' ? (
+              <Button type="primary" onClick={() => handleRetry(detail)}>重新发送</Button>
+            ) : null}
+          </Space>
+        ) : null}
+      </Drawer>
     </div>
   );
 }
+

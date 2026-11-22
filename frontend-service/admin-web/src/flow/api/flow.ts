@@ -66,7 +66,8 @@ export const taskApi = {
     ),
   get: (id: string) => request<Task>(`/flow/tasks/${id}`),
   create: (data: CreateTaskRequest) => request<Task>('/flow/tasks', { method: 'POST', body: data }),
-  close: (id: string) => request<void>(`/flow/tasks/${id}/close`, { method: 'POST' }),
+  close: (id: string, summaryMd: string) =>
+    request<void>(`/flow/tasks/${id}/close`, { method: 'POST', body: summaryMd }),
   discard: (id: string) => request<void>(`/flow/tasks/${id}/discard`, { method: 'POST' }),
   start: (id: string) => request<WorkPackage>(`/flow/tasks/${id}/start`, { method: 'POST' }),
   submit: (id: string, data: { artifactType: string; title?: string; contentMd: string }) =>

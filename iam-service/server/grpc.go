@@ -60,7 +60,7 @@ func RunGrpcServer(ctx context.Context, cfg *conf.Config) error {
 	}
 
 	s := srv.Grpc()
-	iam_v1.RegisterAuthenticationServiceServer(s, service.NewAuthenticationService(db, rdb))
+	iam_v1.RegisterAuthenticationServiceServer(s, service.NewAuthenticationService(db, rdb, credentialAES))
 	iam_v1.RegisterAccountServiceServer(s, service.NewAccountService(db, rdb))
 	iam_v1.RegisterAuthorizationServiceServer(s, service.NewAuthorizationService(db, rdb))
 	iam_v1.RegisterApplicationServiceServer(s, service.NewApplicationService(db))

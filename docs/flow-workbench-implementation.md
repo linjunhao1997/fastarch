@@ -311,7 +311,7 @@ v1.1.1 的任务仍只挂 `role_id`，`CreateTask` 允许用 `role_code` 把任�
 
 ### 12.4 完成门槛
 
-`CloseTask` 在完成前统计 `parent_task_id=当前任务 AND status=open` 的直接子任务；大于 0 返回 3001029。已完成/已作废的下级不阻塞。每一级都受同一规则约束，所以整棵树逐级向上完成。
+`CloseTask` 现在只用于 boss 的根任务最终验收：直接子任务 `status=open` 时返回 3001029；已完成/已作废的下级不阻塞。关闭时必须提交验收汇总（见 §15）。
 
 `CreateTask` 在基于父任务建子任务前，先检查父任务的 open 问题数；大于 0 返回 3001033，禁止在问题没闭环时往下派生。页面在父任务 blocked 时隐藏“基于此建我的任务”，改为“父任务有问题待闭环”。
 
@@ -337,7 +337,7 @@ v1.1.1 的任务仍只挂 `role_id`，`CreateTask` 允许用 `role_code` 把任�
 
 - **规划类** `analyst/pm/arch`：待拆解 → 进行中 → **已提交** → 已完成。提交物料后停在“已提交”，不自动验收自己的产物。
 - **实施类** `dev/qa/ops`：可开工 → **进行中**（调 `start`）→ 已完成（调 `finish`）。开工前必须拿到上游规划物料，服务端生成工作包并记录上下文 hash，防止 AI 跑偏。
-- **boss**：只负责目标与兜底确认，不参与实施。
+- **boss**：只发根任务、做根任务最终验收；不确认中间规划物料，不参与实施。最终由 AI 切到 boss 角色归纳子任务结果、证据与结论，写汇总后关闭根任务。
 - 物料先用 Markdown 文本存储，不接文件存储；同类型重复提交时，旧版本置 `superseded`。
 
 ### 14.2 数据与契约
@@ -357,9 +357,9 @@ v1.1.1 的任务仍只挂 `role_id`，`CreateTask` 允许用 `role_code` 把任�
 
 - `StartTask`：仅实施类、本人当前角色、任务 open、无 open 问题；缺料返回 `3001034`。成功后写 `started_at` 和工作包快照；祖先中已提交的规划任务只有在**没有未完成直接子任务**时才会被顺带确认，否则继续停在“已提交”。
 - `SubmitTask`：仅规划类、本人当前角色、无 open 问题；写入 Markdown 物料，任务停在“已提交”（`status` 仍 open）。
-- `AcceptTask`：任务必须已提交；当前角色不能是任务角色；老板或 sort 更大的下游可确认；直接 done，物料置 accepted。**有未完成直接子任务时返回 `3001029`**，与父任务完成门槛一致。
+- `AcceptTask`：任务必须已提交；当前角色不能是任务角色；**只有 sort 更大的下游角色可以确认，boss 不允许确认中间规划任务**；直接 done，物料置 accepted。**有未完成直接子任务时返回 `3001029`**，与父任务完成门槛一致。
 - `FinishTask`：仅实施类、必须已开工、无 open 问题、直接子任务全部完成；写入实施产物并直接 done。
-- `CloseTask`：拒绝规划类与实施类 owner 自行关闭，只允许老板等兜底角色关闭目标；父任务仍需直接子任务全部完成。
+- `CloseTask`：只允许 boss 角色、根任务 owner 自己关闭；必须传非空 `summary_md`；直接子任务不能有 open（discarded 不阻塞）；根任务无 open 问题。汇总落为 `acceptance_summary` 工件，根任务转 done，不新增任务字段。
 - `TaskWorkbenchPage`：新增“进行中 / 已提交”筛选与状态；规划类显示“提交物料”，实施类显示“开始任务 / 完成任务”；详情抽屉展示开工物料、开工/提交时间、执行快照和 Markdown 物料列表。
 
 ### 14.4 错误码
@@ -370,13 +370,110 @@ v1.1.1 的任务仍只挂 `role_id`，`CreateTask` 允许用 `role_code` 把任�
 | 3001035 | 当前任务状态不允许该动作 |
 | 3001036 | 未开工不能完成 |
 | 3001037 | 物料正文为空 |
-| 3001038 | 不能自己确认自己的提交 |
+| 3001038 | 只能是下游角色确认规划物料；boss 不确认中间任务 |
+| 3001039 | boss 关闭根任务前缺少验收汇总（HTTP/MCP 的 proto 校验会先拦空值） |
+| 3001040 | 只有 boss 角色可以最终验收并关闭根任务 |
 
 ### 14.5 验证
 
 - `go build ./...`、`go vet ./...`、`go test ./...`、`pnpm build` 均通过。
 - 迁移 `000005` 已应用到 `flow_dev`，schema version=5。
 - 事务内集成验证通过：无上游物料时 `StartTask` 返回 `3001034`；补齐 4 份物料后开工成功、工作包含 4 份物料和 context hash；父任务有未完成子任务时 `AcceptTask` 返回 `3001029`，子任务完成后确认父任务才 done；`FinishTask` 写入 `code_change` 后任务 done。
-- HTTP 实时 MCP 工具因本机个人 token 过期未复测；服务端工具已注册，使用 AK/SK 重新接入后即可用。
+- HTTP MCP 已用一次性个人 AK/SK 实测：`initialize` + `tools/call close_task` 关闭根任务 #73 成功；测试凭证已删除。
+
+## 15. v1.5：BOSS 验收闭环与证据链
+
+### 15.1 角色边界
+
+- **BOSS 只做两件事**：发根任务、对根任务做最终验收。不参与中间规划任务确认，不替下游执行。
+- **其他角色的人**用自己的 AI 凭证接入，在 BOSS 根任务或上游任务下创建自己的子任务；任务归各自 `owner_id`，不做认领、交接、改派。
+- 中间规划任务（`analyst/pm/arch`）由 sort 更大的下游角色确认；`AcceptTask` 对 boss 一律返回 `3001038`。
+- 一个人最多同时跑一个 Agent；`t_member.current_role_id` 仍是个人的全局当前角色，不引入 session 级角色。
+
+### 15.2 根任务验收与汇总存档
+
+`CloseTask` 的完整规则：
+
+1. 当前角色必须是 `boss`，否则 `3001040`。
+2. 当前账号必须是根任务 `owner_id`，否则 `3001032`。
+3. 根任务必须仍是 `open`；已 `done` 幂等返回空。
+4. `summary_md` 非空（proto 先校验，service 再兜底）；为空 `3001039`。
+5. 直接子任务不能有 `open`；`done` / `discarded` 都不阻塞，否则 `3001029`。
+6. 根任务自身不能有 open 问题，否则返回任务阻塞错误。
+7. 事务内创建 `t_artifact`：`type=acceptance_summary`、`title=验收汇总`、`status=accepted`、`hash=sha256(content_md)`、`created_by/created_role_id` 为当前 BOSS；同时根任务置 `done`，`t_event detail` 记录 `summary_artifact_id` 与 `summary_hash`。
+
+**根任务不新增 `acceptance` 字段**。验收结果就是一份普通工件，AI 下次可以按任务 id 拉 `artifacts`，按 `acceptance_summary` 直接读结论，不需要理解新的状态机。
+
+汇总建议固定四段，少而高信号：
+
+```md
+# 验收汇总：<目标>
+
+## 结论
+- 目标是否达成；哪些子任务完成，哪些被 discarded。
+
+## 证据
+- Flow 任务 id / 关键 artifact id / CICD run id 或链接。
+
+## 风险
+- 还没解决的风险、遗留问题和影响范围。
+
+## 下一步
+- 无，或下一轮要开的任务。
+```
+
+不存 prompt、推理链、工具日志、token、成本、文件数。它们对下一次 AI 理解上下文没有增益。
+
+### 15.3 作废必须级联
+
+`DiscardTask` 作废一个任务时，BFS 收集整棵未完成子树，在同一事务里把所有 `open` 任务置 `discarded`，并把相关 `open` 问题一并置 `discarded`；`t_event detail` 记录 `discarded_task_ids` 与 `count`。
+
+这样不会出现“父任务 discarded、子任务还 open”的孤儿，也不会让 BOSS 验收时被一条已取消分支卡住。`discarded` 子任务在 `CloseTask` 的直接子任务统计里不算 open，因此不阻塞。
+
+### 15.4 上下文快照压缩
+
+`StartTask` 生成的 `context_json` 只存工件引用（`id/task_id/type/title/version/status/hash`），不再重复存 Markdown 全文；`context_hash` 基于引用快照计算。读取时按 artifact id 回表，校验 hash 后重建完整内容。
+
+`GetWorkPackage` 对已开工任务直接返回冻结快照，不再实时重算；老快照里的 `content_md` 会被忽略，但 id 保留，因此可兼容。效果：
+
+- `t_task.context_json` 体积不再随物料长度膨胀。
+- AI 拿到的是“开工时冻结的引用清单”，不会因为上游后来改物料而漂移。
+- 需要正文时按引用读取，单一事实源仍是 `t_artifact.content_md`。
+
+### 15.5 CICD 运行证据
+
+CICD 的 `t_run` 新增 `task_id VARCHAR(64)` 与索引（`cd-service/pkg/migrate/migrations/000004_task_link.sql`）。
+
+- 新建发布页有“关联 Flow 任务（可选）”，只接受 1–64 位数字；发布前检查会显示 `Flow 任务 #id 会随这次发布记录`。
+- `POST /api/runs` body 支持 `task_id`；`Manager.CreateRun` 以 variadic 参数兼容旧调用。
+- 运行详情显示 `Flow 任务 #id`，`GET /api/runs/{id}` 返回 `run.task_id`。
+- Flow 目前不自动反查 CICD，验收汇总需要 AI 手写 run id / URL 作为证据；这是下一步可补的只读聚合能力，不在当前闭环内假装已打通。
+
+### 15.6 API / MCP 注意点
+
+- `CloseTask` 的 HTTP 请求体是**裸 JSON 字符串**（proto 里 `body: "summary_md"`），不是 `{"summaryMd": ...}` 对象；前端 `taskApi.close` 与 MCP `close_task` 都已按这个契约发送。
+- MCP 工具 `close_task` 必填 `task_id` + `summary_md`；`accept_task` 只用于下游确认规划物料，描述里明确“BOSS 不确认中间任务”。
+- 前端 BOSS 行的“验收并关闭”只在根任务 `ready` 且无未完成直接子任务时出现；有下级时显示“等 N 个下级完成”。确认弹窗展示 `childDone/childTotal`，提交成功后提示“根任务已验收关闭，汇总已归档”。
+
+### 15.7 验证记录
+
+- `flow-service`：`go test ./...` 通过。
+- `cd-service`：`go test ./...` 通过，包含 `TestCreateRunRecordsFlowTask`。
+- `admin-web`：`npm run lint`、`npm run build`、`npm test` 通过。
+- API 闭环：创建根任务 #60 → analyst 子任务 #61 → 提交/下游确认 → BOSS `close`，根任务 `done`，生成 `acceptance_summary` 工件 #40；空汇总和未完成下级分别被 3001039 / 3001029 拦截。
+- 拒绝路径：BOSS 对子任务 #65 `accept` 返回 3001038；analyst 关根任务 #64 返回 3001040。
+- 级联作废：#66 根任务 → #67 子 → #68 孙 → #69 曾孙，一次 `discard` 后四条全部 `discarded`。
+- 上下文压缩：任务 #72 的 `context_json` 只有 353 字节（仅引用），`GET /work-package` 仍按 artifact #45 还原出 9,610 字正文，`context_hash` 一致。
+- UI：根任务 #62 / 子任务 #63 完成子任务后，BOSS 在任务工作台打开“BOSS 验收并关闭根任务”，提交汇总成功，行状态变“已完成”，提示“汇总已归档”。
+- MCP：用个人 AK/SK 走 `POST /flow/mcp`，`initialize` 后直接 `tools/call close_task` 关闭根任务 #73，返回“已完成验收成功”，`t_task.status=done`，生成 `acceptance_summary` 工件 #46。
+- CICD：UI 发起 run #37，关联 Flow 任务 #60，运行成功；`t_run.task_id=60`，详情显示 `Flow 任务 #60`。
+
+### 15.8 尚未做 / 边界
+
+- 没有“根任务验收包”聚合只读工具；AI 仍靠 `list_tasks(scope=all)`、`get_task`、`list_artifacts` 自己归纳。
+- `CloseTask` 只校验汇总非空，不校验是否覆盖所有子任务；汇总质量依赖 AI。是否强制列出 discarded 项、是否要求每条子任务有证据，留给下一轮规则。
+- 工件是软删，`context_json` 引用依赖工件不被物理删除；当前没有物理清理任务。
+- `DiscardTask` 会跨 owner 级联作废子孙，当前权限仍只允许根任务 owner 发起；产品上等于“根 owner 取消整条分支”，需要在 BOSS 汇总里明确写出被取消项。
+- 根任务重复关闭会先返回 done，不会重复写汇总；未来若允许重开根任务，`acceptance_summary` 的版本策略未定。
 
 

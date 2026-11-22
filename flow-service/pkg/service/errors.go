@@ -77,7 +77,9 @@ var (
 	ErrTaskStateInvalid    = NewErrorWithCode("3001035", codes.FailedPrecondition, errors.New("任务当前状态不允许这个动作"))
 	ErrTaskNotStarted      = NewErrorWithCode("3001036", codes.FailedPrecondition, errors.New("任务还没有开工，不能直接完成；请先开始任务"))
 	ErrArtifactEmpty       = NewErrorWithCode("3001037", codes.InvalidArgument, errors.New("物料内容不能为空，请提交 Markdown 文本"))
-	ErrTaskAcceptForbidden = NewErrorWithCode("3001038", codes.PermissionDenied, errors.New("只有下游角色或老板可以确认规划物料，不能自己确认自己的提交"))
+	ErrTaskAcceptForbidden = NewErrorWithCode("3001038", codes.PermissionDenied, errors.New("只有下游角色可以确认规划物料；BOSS 只做根任务的最终验收"))
+	ErrSummaryRequired     = NewErrorWithCode("3001039", codes.InvalidArgument, errors.New("BOSS 关闭根任务前必须提交验收汇总"))
+	ErrTaskCloseForbidden  = NewErrorWithCode("3001040", codes.PermissionDenied, errors.New("只有老板（boss）角色可以最终验收并关闭根任务；请先切换角色"))
 
 	// 菜单/字典错误别名（沿用 contrib 既有业务码）
 	ErrMenuNotFound           = menu.ErrMenuNotFound

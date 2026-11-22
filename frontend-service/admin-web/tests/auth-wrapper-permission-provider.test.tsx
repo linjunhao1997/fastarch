@@ -25,7 +25,7 @@ function PermissionConsumer() {
 
 describe('AuthWrapper 权限上下文装配', () => {
   beforeEach(() => {
-    document.cookie = 'access_token=e2e-token; path=/';
+    localStorage.setItem('access_token', 'e2e-token');
   });
 
   it('受保护路由下的 usePermissions 不应抛出 Provider 缺失错误', async () => {

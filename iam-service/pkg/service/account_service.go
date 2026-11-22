@@ -14,6 +14,7 @@ import (
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"iam-service/pkg/auth"
 	"iam-service/pkg/constant"
@@ -221,50 +222,24 @@ func (service *AccountService) UpdateAccountApplications(ctx context.Context, re
 		}
 	}
 
-	var currentIds []int64
-	err = service.db.WithContext(ctx).Model(model.RUserApplication{}).
-		Where(model.RUserApplicationColumnUserId, user.Id).
-		Pluck(model.RUserApplicationColumnApplicationId, &currentIds).Error
-	if err != nil {
-		return nil, err
-	}
-	currentSet := make(map[int64]struct{}, len(currentIds))
-	for _, id := range currentIds {
-		currentSet[id] = struct{}{}
-	}
-	targetSet := make(map[int64]struct{}, len(appIds))
-	for _, id := range appIds {
-		targetSet[id] = struct{}{}
-	}
-	addedIds := make([]int64, 0, len(appIds))
-	for _, id := range appIds {
-		if _, exists := currentSet[id]; !exists {
-			addedIds = append(addedIds, id)
-		}
-	}
-	removedIds := make([]int64, 0, len(currentIds))
-	for _, id := range currentIds {
-		if _, exists := targetSet[id]; !exists {
-			removedIds = append(removedIds, id)
-		}
-	}
+	// 覆盖语义：先删除目标集合之外的旧绑定（目标为空即清空），再幂等写入目标集合。
+	// 用 ON DUPLICATE KEY UPDATE 空操作兜住并发同请求，避免同一 (user, app) 落多行。
 	err = service.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if len(removedIds) > 0 {
-			if err := tx.Where(model.RUserApplicationColumnUserId+" = ? AND "+model.RUserApplicationColumnApplicationId+" IN ?",
-				user.Id, removedIds).Delete(&model.RUserApplication{}).Error; err != nil {
-				return err
-			}
+		del := tx.Where(model.RUserApplicationColumnUserId+" = ?", user.Id)
+		if len(appIds) > 0 {
+			del = del.Where(model.RUserApplicationColumnApplicationId+" NOT IN ?", appIds)
 		}
-		if len(addedIds) > 0 {
-			rows := make([]model.RUserApplication, 0, len(addedIds))
-			for _, id := range addedIds {
-				rows = append(rows, model.RUserApplication{UserId: user.Id, ApplicationId: id})
-			}
-			if err := tx.Create(&rows).Error; err != nil {
-				return err
-			}
+		if err := del.Delete(&model.RUserApplication{}).Error; err != nil {
+			return err
 		}
-		return nil
+		if len(appIds) == 0 {
+			return nil
+		}
+		rows := make([]model.RUserApplication, 0, len(appIds))
+		for _, id := range appIds {
+			rows = append(rows, model.RUserApplication{UserId: user.Id, ApplicationId: id})
+		}
+		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error
 	})
 	if err != nil {
 		slog.Warn("commit account application binding failed",
@@ -788,7 +763,7 @@ func (service *AccountService) CreateAccount(ctx context.Context, request *iam_v
 			for _, app := range admittedApps {
 				appRows = append(appRows, model.RUserApplication{UserId: user.Id, ApplicationId: app.Id})
 			}
-			if err := tx.Create(&appRows).Error; err != nil {
+			if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&appRows).Error; err != nil {
 				return err
 			}
 		}

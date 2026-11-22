@@ -1,5 +1,5 @@
 import { Card, Typography } from 'antd';
-import { useConsole } from '@/shared/context/ConsoleContext';
+import { useConsole } from '@/shared/context/console-context';
 
 /** 首页：展示当前控制台（登录即锁定，ADR 0007），引导从左侧菜单进入功能页 */
 export default function HomePage() {

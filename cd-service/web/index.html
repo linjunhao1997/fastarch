@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>CICD · 持续交付控制台</title>
+<style>
+  :root {
+    --bg: #f4f6fa; --card: #ffffff; --ink: #0f172a; --muted: #64748b;
+    --line: #e5e9f0; --brand: #2563eb; --brand-ink: #f8fbff;
+    --green: #059669; --green-bg: #ecfdf5;
+    --red: #dc2626; --red-bg: #fef2f2;
+    --amber: #b45309; --amber-bg: #fffbeb;
+    --blue: #1d4ed8; --blue-bg: #eff6ff;
+    --gray: #475569; --gray-bg: #f1f5f9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 14px;
+  }
+  button, input, select, textarea { font: inherit; }
+  a { color: var(--brand); text-decoration: none; }
+  .topbar {
+    position: sticky; top: 0; z-index: 20; background: #0b1220; color: #e2e8f0;
+    border-bottom: 1px solid rgba(255,255,255,.08);
+  }
+  .topbar-inner {
+    max-width: 1480px; margin: 0 auto; padding: 14px 24px;
+    display: flex; align-items: center; gap: 16px;
+  }
+  .mark {
+    width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #3b82f6, #1d4ed8); color: #fff; font-weight: 700; letter-spacing: -.02em;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .brand h1 { font-size: 17px; margin: 0; font-weight: 650; letter-spacing: .01em; }
+  .brand p { margin: 2px 0 0; font-size: 12px; color: #94a3b8; }
+  .topbar-spacer { flex: 1; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 7px; border-radius: 999px;
+    padding: 6px 12px; font-size: 12px; color: #cbd5e1; border: 1px solid rgba(255,255,255,.14);
+  }
+  .chip .dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; }
+  .topbar button {
+    background: rgba(255,255,255,.1); color: #e2e8f0; border: 1px solid rgba(255,255,255,.14);
+    border-radius: 9px; padding: 7px 12px; cursor: pointer;
+  }
+  .topbar button:hover { background: rgba(255,255,255,.18); }
+  .topbar a.topbar-link {
+    display: inline-flex; align-items: center; gap: 7px; border-radius: 9px; padding: 7px 12px;
+    color: #e2e8f0; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.08);
+    font-weight: 600; white-space: nowrap;
+  }
+  .topbar a.topbar-link:hover { background: rgba(255,255,255,.16); color: #fff; }
+  .user-chip {
+    display: inline-flex; align-items: center; gap: 9px; padding: 5px 10px 5px 6px;
+    border: 1px solid rgba(255,255,255,.14); border-radius: 999px; background: rgba(255,255,255,.06);
+    max-width: 240px;
+  }
+  .avatar {
+    width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+    background: linear-gradient(135deg,#60a5fa,#2563eb); color: #fff; font-size: 12px; font-weight: 700;
+    flex: 0 0 auto;
+  }
+  .user-chip .who { min-width: 0; }
+  .user-chip .who b { display: block; font-size: 12px; color: #e2e8f0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .user-chip .who span { display: block; font-size: 10px; color: #94a3b8; margin-top: 1px; }
+  .wrap { max-width: 1480px; margin: 0 auto; padding: 22px 24px 56px; }
+  .banner {
+    display: none; align-items: center; gap: 12px; margin-bottom: 18px;
+    background: var(--amber-bg); color: var(--amber); border: 1px solid #fde68a;
+    border-radius: 12px; padding: 12px 16px; font-weight: 550;
+  }
+  .banner.show { display: flex; }
+  .banner button { margin-left: auto; }
+  .grid { display: grid; grid-template-columns: 340px minmax(520px, 1fr) 360px; gap: 18px; align-items: start; }
+  @media (max-width: 1200px) { .grid { grid-template-columns: 360px 1fr; } .col-right { grid-column: 1 / -1; } }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 16px;
+    box-shadow: 0 1px 2px rgba(15,23,42,.04), 0 8px 24px rgba(15,23,42,.04);
+  }
+  .card-head { padding: 18px 20px 12px; display: flex; align-items: baseline; gap: 10px; }
+  .card-head h2 { margin: 0; font-size: 15px; font-weight: 650; }
+  .card-head .sub { color: var(--muted); font-size: 12px; margin-left: auto; }
+  .card-body { padding: 0 20px 20px; }
+  label.field { display: block; margin: 12px 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: .02em; }
+  select, input[type=text], textarea {
+    width: 100%; border: 1px solid #d7dde7; background: #fff; border-radius: 10px;
+    padding: 10px 12px; color: var(--ink); outline: none;
+  }
+  select:focus, input:focus, textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(37,99,235,.12); }
+  .hint { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.5; }
+  .btn {
+    border: 1px solid #d7dde7; background: #fff; color: var(--ink); border-radius: 10px;
+    padding: 9px 14px; cursor: pointer; font-weight: 600;
+  }
+  .btn:hover { border-color: #b9c4d3; }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.primary:hover { background: #1d4ed8; }
+  .btn.danger { color: var(--red); border-color: #fecaca; background: #fff; }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  .btn.wide { width: 100%; margin-top: 14px; padding: 11px 14px; }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .plist { margin-top: 16px; display: grid; gap: 10px; }
+  .pitem { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: #fbfcfe; }
+  .pitem .row { display: flex; align-items: center; gap: 8px; }
+  .pitem .name { font-weight: 650; }
+  .pitem .meta { margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.6; }
+  .tag { font-size: 11px; color: var(--muted); background: var(--gray-bg); padding: 2px 7px; border-radius: 6px; }
+  .runs-table { width: 100%; border-collapse: collapse; }
+  .runs-table th { text-align: left; font-size: 12px; color: var(--muted); font-weight: 600; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  .runs-table td { padding: 11px 10px; border-bottom: 1px solid #f0f3f7; vertical-align: middle; }
+  .runs-table tr { cursor: pointer; }
+  .runs-table tr:hover td { background: #f8fafc; }
+  .runs-table .id { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .runs-table .ver { font-weight: 650; font-variant-numeric: tabular-nums; }
+  .status {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 999px;
+    font-size: 12px; font-weight: 600; white-space: nowrap;
+  }
+  .status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .st-running, .st-pending { color: var(--blue); background: var(--blue-bg); }
+  .st-succeeded { color: var(--green); background: var(--green-bg); }
+  .st-failed, .st-rejected { color: var(--red); background: var(--red-bg); }
+  .st-awaiting_approval { color: var(--amber); background: var(--amber-bg); }
+  .st-queued, .st-done { color: var(--gray); background: var(--gray-bg); }
+  .empty { color: var(--muted); text-align: center; padding: 28px 0; font-size: 13px; }
+  .env-list { display: grid; gap: 12px; }
+  .env {
+    border: 1px solid var(--line); border-radius: 14px; padding: 14px; background: #fbfcfe;
+  }
+  .env .row { display: flex; align-items: center; gap: 8px; }
+  .env .name { font-weight: 650; }
+  .env .state { margin-left: auto; font-size: 12px; color: var(--muted); }
+  .env .versions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .verbox { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; }
+  .verbox .k { font-size: 11px; color: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+  .verbox .v { margin-top: 3px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .env .foot { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  .env .foot a { font-size: 12px; }
+  .env .foot .btn { margin-left: auto; padding: 6px 10px; font-size: 12px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+  .legend .status { font-weight: 500; }
+  .drawer-mask {
+    position: fixed; inset: 0; background: rgba(8, 15, 30, .45); opacity: 0; pointer-events: none;
+    transition: opacity .18s ease; z-index: 40;
+  }
+  .drawer-mask.show { opacity: 1; pointer-events: auto; }
+  .drawer {
+    position: fixed; top: 0; right: 0; height: 100%; width: min(780px, 100%);
+    background: #fff; z-index: 41; transform: translateX(100%); transition: transform .22s ease;
+    display: flex; flex-direction: column; box-shadow: -20px 0 60px rgba(15,23,42,.18);
+  }
+  .drawer.show { transform: none; }
+  .drawer-head { padding: 20px 24px; border-bottom: 1px solid var(--line); }
+  .drawer-head .crumb { color: var(--muted); font-size: 12px; }
+  .drawer-head h3 { margin: 6px 0 0; font-size: 20px; letter-spacing: -.02em; }
+  .drawer-head .actions { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+  .drawer-head .actions .btn { padding: 7px 12px; }
+  .drawer-body { padding: 20px 24px 40px; overflow: auto; }
+  .timeline { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 22px; }
+  .tstep { position: relative; padding-top: 26px; font-size: 12px; color: var(--muted); }
+  .tstep::before {
+    content: ""; position: absolute; top: 8px; left: 0; width: 11px; height: 11px; border-radius: 50%;
+    background: #cbd5e1; z-index: 2;
+  }
+  .tstep::after {
+    content: ""; position: absolute; top: 13px; left: 11px; right: -10px; height: 2px; background: #e2e8f0;
+  }
+  .tstep:last-child::after { display: none; }
+  .tstep .t { color: var(--muted); font-weight: 600; }
+  .tstep.done::before { background: var(--green); }
+  .tstep.done::after { background: #86efac; }
+  .tstep.active::before { background: var(--brand); box-shadow: 0 0 0 5px rgba(37,99,235,.15); }
+  .tstep.fail::before { background: var(--red); box-shadow: 0 0 0 5px rgba(220,38,38,.12); }
+  .tstep.done .t, .tstep.active .t { color: var(--ink); }
+  .meta-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
+  .meta-grid .item { background: #f8fafc; border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .meta-grid .k { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .meta-grid .v { margin-top: 4px; font-weight: 600; word-break: break-all; }
+  .logbox {
+    background: #0b1220; color: #cbd5e1; border-radius: 12px; padding: 14px 16px;
+    font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 12px; line-height: 1.65;
+    max-height: 340px; overflow: auto; white-space: pre-wrap; word-break: break-all;
+  }
+  .errorbox { background: var(--red-bg); color: #991b1b; border: 1px solid #fecaca; border-radius: 10px; padding: 10px 12px; margin-bottom: 14px; font-weight: 550; }
+  .approval {
+    margin: 18px 0; border: 1px solid #fde68a; background: #fffdf5; border-radius: 12px; padding: 16px;
+  }
+  .approval h4 { margin: 0 0 8px; font-size: 14px; color: var(--amber); }
+  .approval textarea { min-height: 70px; resize: vertical; }
+  .approval .row { display: flex; gap: 10px; margin-top: 10px; }
+  .approval .row .btn { padding: 8px 14px; }
+  .approval-meta { background: #f8fafc; border: 1px solid var(--line); border-radius: 10px; padding: 12px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+  h4.section { margin: 20px 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+  .wh {
+    margin-top: 12px; padding-top: 11px; border-top: 1px dashed #e2e8f0;
+    display: grid; gap: 7px; font-size: 12px;
+  }
+  .wh .row { display: flex; align-items: center; gap: 8px; }
+  .wh .label { color: var(--muted); font-weight: 600; }
+  .wh .state { margin-left: auto; font-size: 11px; }
+  .wh .state.ok { color: var(--green); }
+  .wh .state.off { color: var(--amber); }
+  .mono { font-family: "SFMono-Regular", Consolas, "Liberation Mono", monospace; font-size: 11px; word-break: break-all; }
+  .whurl {
+    display: flex; align-items: center; gap: 6px; background: #0b1220; color: #cbd5e1;
+    border-radius: 8px; padding: 6px 8px 6px 10px;
+  }
+  .whurl span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .whurl button { padding: 3px 8px; font-size: 11px; border-color: rgba(255,255,255,.18); background: rgba(255,255,255,.08); }
+  .events { margin-top: 2px; display: grid; gap: 5px; }
+  .ev { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px; }
+  .ev .st { flex: 0 0 auto; font-weight: 600; }
+  .ev .st.accepted { color: var(--green); }
+  .ev .st.ignored { color: var(--gray); }
+  .ev .st.rejected, .ev .st.error { color: var(--red); }
+  .ev .st.conflict { color: var(--amber); }
+  .ev .ref { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ev .time { margin-left: auto; flex: 0 0 auto; }
+  .noevents { color: var(--muted); font-size: 11px; }
+  .mode-note {
+    display: none; margin-top: 10px; border-radius: 10px; padding: 9px 11px;
+    background: var(--amber-bg); color: var(--amber); border: 1px solid #fde68a; font-size: 12px;
+    line-height: 1.55;
+  }
+  .mode-note.show { display: block; }
+  .release-modal-mask {
+    position: fixed; inset: 0; background: rgba(8, 15, 30, .52); z-index: 50;
+    display: none; align-items: center; justify-content: center; padding: 24px;
+  }
+  .release-modal-mask.show { display: flex; }
+  .release-modal {
+    width: min(580px, 100%); background: #fff; border-radius: 16px; overflow: hidden;
+    box-shadow: 0 24px 80px rgba(15,23,42,.28); max-height: calc(100vh - 48px); display: flex; flex-direction: column;
+  }
+  .release-modal-head { padding: 18px 22px 14px; border-bottom: 1px solid var(--line); }
+  .release-modal-head h3 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
+  .release-modal-head p { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+  .release-steps { display: flex; gap: 8px; margin-top: 14px; }
+  .release-step {
+    flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 7px 8px;
+    color: var(--muted); font-size: 11px; background: #f8fafc;
+  }
+  .release-step b { display: block; color: var(--muted); font-size: 11px; }
+  .release-step.active { border-color: rgba(37,99,235,.35); background: var(--blue-bg); color: var(--blue); }
+  .release-step.active b { color: var(--blue); }
+  .release-step.done { border-color: rgba(5,150,105,.3); background: var(--green-bg); color: var(--green); }
+  .release-step.done b { color: var(--green); }
+  .release-modal-body { padding: 18px 22px; overflow: auto; }
+  .release-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+  .release-summary .item { border: 1px solid var(--line); background: #f8fafc; border-radius: 10px; padding: 10px 12px; }
+  .release-summary .k { color: var(--muted); font-size: 11px; }
+  .release-summary .v { margin-top: 4px; font-weight: 650; word-break: break-all; }
+  .checklist { display: grid; gap: 7px; }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; line-height: 1.5; }
+  .check .ico { flex: 0 0 auto; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+  .check.pass .ico { color: var(--green); background: var(--green-bg); }
+  .check.warn .ico { color: var(--amber); background: var(--amber-bg); }
+  .check.block .ico { color: var(--red); background: var(--red-bg); }
+  .check.pass .txt, .check.warn .txt, .check.block .txt { color: var(--ink); }
+  .check.block .txt b { color: var(--red); }
+  .release-confirm { margin-top: 14px; border: 1px solid #fde68a; background: #fffdf5; border-radius: 10px; padding: 12px; font-size: 12px; color: #92400e; }
+  .release-confirm label { display: flex; gap: 8px; align-items: flex-start; }
+  .release-modal-foot { padding: 14px 22px 18px; border-top: 1px solid var(--line); display: flex; gap: 10px; justify-content: flex-end; }
+  .toast {
+    position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+    background: #0f172a; color: #e2e8f0; padding: 10px 16px; border-radius: 10px; z-index: 60;
+    transition: all .18s ease; font-size: 13px; max-width: 80vw;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+  .toast.error { background: #7f1d1d; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="mark">CD</div>
+      <div><h1>CICD</h1><p>持续交付控制台 · Phase 2</p></div>
+    </div>
+    <div class="topbar-spacer"></div>
+    <div class="chip"><span class="dot"></span> WSL2 · wslc</div>
+    <a class="topbar-link" id="workspaceLink" href="http://127.0.0.1:4173/console-select" title="返回 FastArch 工作台">← 工作台</a>
+    <div class="user-chip" id="userChip" title="当前登录用户">
+      <div class="avatar" id="userAvatar">?</div>
+      <div class="who"><b id="userName">加载中</b><span id="userMeta">IAM</span></div>
+    </div>
+    <button id="logoutBtn" type="button">退出</button>
+    <button id="refreshBtn" type="button">刷新</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="banner" id="approvalBanner">
+    <span id="approvalText"></span>
+    <button class="btn" id="bannerBtn" type="button">查看待审批</button>
+  </div>
+
+  <div class="grid">
+    <section class="card col-left">
+      <div class="card-head"><h2>新建发布</h2><span class="sub">Build → Deploy → Verify</span></div>
+      <div class="card-body">
+        <form id="runForm">
+          <label class="field" for="pipelineSel">流水线</label>
+          <select id="pipelineSel"></select>
+          <label class="field" for="envSel">目标环境</label>
+          <select id="envSel"></select>
+          <label class="field" for="versionInput">版本号</label>
+          <input id="versionInput" type="text" placeholder="例如 1.0.0" autocomplete="off" />
+          <label class="field" for="taskInput">关联 Flow 任务（可选）</label>
+          <input id="taskInput" type="text" placeholder="例如 128" autocomplete="off" />
+          <div class="hint" id="formHint">版本号仅允许字母、数字、点、下划线、短横线，最多 32 位。任务号用于把这次发布挂到 Flow 上下文。</div></div>
+          <div class="mode-note" id="releaseMode"></div>
+          <button class="btn primary wide" type="submit" id="submitBtn">下一步：发布前检查</button>
+        </form>
+        <div class="plist" id="pipelineList"></div>
+      </div>
+    </section>
+
+    <section class="card col-center">
+      <div class="card-head"><h2>运行记录</h2><span class="sub" id="runsSub"></span></div>
+      <div class="card-body" style="padding-top:4px">
+        <table class="runs-table">
+          <thead><tr><th>#</th><th>版本</th><th>环境</th><th>状态</th><th>阶段</th><th>发起人</th><th>时间</th></tr></thead>
+          <tbody id="runsBody"></tbody>
+        </table>
+        <div class="empty" id="runsEmpty">暂无运行记录</div>
+        <div class="legend" style="margin-top:16px">
+          <span class="status st-running">运行中</span>
+          <span class="status st-awaiting_approval">待审批</span>
+          <span class="status st-succeeded">成功</span>
+          <span class="status st-failed">失败</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="card col-right">
+      <div class="card-head"><h2>环境</h2><span class="sub">版本指针</span></div>
+      <div class="card-body">
+        <div class="env-list" id="envList"></div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<div class="drawer-mask" id="mask"></div>
+<aside class="drawer" id="drawer">
+  <div class="drawer-head">
+    <div class="crumb" id="drawerCrumb">运行详情</div>
+    <h3 id="drawerTitle">—</h3>
+    <div class="actions" id="drawerActions"></div>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<div class="release-modal-mask" id="releaseMask">
+  <div class="release-modal" role="dialog" aria-modal="true" aria-labelledby="releaseTitle">
+    <div class="release-modal-head">
+      <h3 id="releaseTitle">发布前检查</h3>
+      <p>先看版本、环境和门禁，再决定是否发起。生产环境只有审批通过后才会部署。</p>
+      <div class="release-steps">
+        <div class="release-step done"><b>1</b>选择版本与环境</div>
+        <div class="release-step active"><b>2</b>发布前检查</div>
+        <div class="release-step"><b>3</b>确认发起</div>
+      </div>
+    </div>
+    <div class="release-modal-body" id="releaseBody"></div>
+    <div class="release-modal-foot">
+      <button class="btn" type="button" id="releaseCancel">返回修改</button>
+      <button class="btn primary" type="button" id="releaseConfirm">确认发起发布</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const $ = (sel) => document.querySelector(sel);
+  const state = { pipelines: [], environments: [], runs: [], pending_approvals: 0, webhook_events: [], me: null };
+  let currentRunId = null;
+  let detailTimer = null;
+  let pendingRelease = null;
+
+  const STATUS = {
+    pending: "排队中", running: "运行中", awaiting_approval: "待审批",
+    succeeded: "成功", failed: "失败", rejected: "已拒绝",
+    ready: "就绪", deploying: "部署中", degraded: "已降级"
+  };
+  const STAGE = { queued: "排队", build: "构建", approval: "审批", deploy: "部署", verify: "验证", done: "完成" };
+  const WEBHOOK_STATUS = { accepted: "已触发", ignored: "已忽略", rejected: "已拒绝", conflict: "冲突", error: "失败" };
+
+  function csrfToken() {
+    const m = document.cookie.match(/(?:^|; )cicd_csrf=([^;]+)/);
+    return m ? decodeURIComponent(m[1]) : "";
+  }
+  function statusPill(s) {
+    return `<span class="status st-${escapeAttr(s)}">${escapeHtml(STATUS[s] || s)}</span>`;
+  }
+  function escapeHtml(s) {
+    return String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  }
+  function escapeAttr(s) { return escapeHtml(s).replace(/`/g, "&#96;"); }
+  function fmtTime(v) {
+    if (!v) return "—";
+    const d = new Date(v);
+    if (isNaN(d)) return "—";
+    const p = n => String(n).padStart(2, "0");
+    return `${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  }
+  function toast(msg, isError = false) {
+    const el = $("#toast");
+    el.textContent = msg;
+    el.className = "toast show" + (isError ? " error" : "");
+    clearTimeout(el._t);
+    el._t = setTimeout(() => el.className = "toast", 3200);
+  }
+  async function api(path, opts = {}) {
+    const method = opts.method || "GET";
+    const init = { method, credentials: "same-origin", headers: { "Content-Type": "application/json" } };
+    if (method !== "GET" && method !== "HEAD") {
+      const token = csrfToken();
+      if (token) init.headers["X-CSRF-Token"] = token;
+    }
+    if (opts.body !== undefined) init.body = JSON.stringify(opts.body);
+    const res = await fetch(path, init);
+    if (res.status === 401) {
+      location.href = "/login?next=" + encodeURIComponent(location.pathname + location.search);
+      throw new Error("登录已过期，正在返回登录页");
+    }
+    let data = null;
+    try { data = await res.json(); } catch (_) { data = null; }
+    if (!res.ok) {
+      const msg = (data && data.error) ? data.error : `请求失败（HTTP ${res.status}）`;
+      const err = new Error(msg); err.status = res.status; throw err;
+    }
+    return data;
+  }
+
+  function renderMe() {
+    if (!state.me) return;
+    const name = state.me.username || "—";
+    $("#userName").textContent = name;
+    const role = state.me.auth_mode === "basic" ? "本机兜底" : (state.me.can_approve ? "可审批生产" : "研发成员");
+    $("#userMeta").textContent = role;
+    $("#userAvatar").textContent = name.slice(0, 1).toUpperCase();
+    $("#userChip").title = `${name} · ${state.me.auth_mode} · user ${state.me.user_id || "—"}`;
+  }
+
+  async function loadMe() {
+    try {
+      state.me = await api("/api/me");
+      renderMe();
+    } catch (e) {
+      if (e.status !== 401) toast(e.message, true);
+    }
+  }
+
+  async function refresh() {
+    try {
+      const [data, events] = await Promise.all([
+        api("/api/overview"),
+        api("/api/webhooks?limit=5").catch(() => [])
+      ]);
+      Object.assign(state, data);
+      state.webhook_events = events || [];
+      render();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  function render() {
+    renderPipelines();
+    renderEnvironments();
+    renderRuns();
+    renderBanner();
+    renderReleaseMode();
+  }
+
+  function selectedEnvironment() {
+    return state.environments.find(e => e.code === $("#envSel").value);
+  }
+
+  function environmentBusy(env) {
+    if (!env) return false;
+    return ["deploying"].includes(env.status)
+      || state.runs.some(r => r.environment_id === env.id && ["pending","running","awaiting_approval"].includes(r.status));
+  }
+
+  function renderReleaseMode() {
+    const env = selectedEnvironment();
+    const note = $("#releaseMode");
+    if (!env) {
+      note.classList.remove("show");
+      note.textContent = "";
+      return;
+    }
+    const busy = environmentBusy(env);
+    const requiresApproval = !!env.requires_approval;
+    const bits = [];
+    if (requiresApproval) bits.push(`生产环境：发起后进入「待审批」，批准后才会部署。`);
+    if (busy) bits.push(`当前环境有进行中的运行，暂不能发起新的发布。`);
+    if (env.current_version) bits.push(`当前版本 ${env.current_version}。`);
+    if (bits.length === 0) {
+      note.classList.remove("show");
+      note.textContent = "";
+      return;
+    }
+    note.textContent = bits.join(" ");
+    note.classList.add("show");
+  }
+
+  function openReleaseReview() {
+    const pipelineCode = $("#pipelineSel").value;
+    const environmentCode = $("#envSel").value;
+    const version = $("#versionInput").value.trim();
+    const taskId = $("#taskInput").value.trim();
+    const pipeline = state.pipelines.find(p => p.code === pipelineCode);
+    const env = state.environments.find(e => e.code === environmentCode);
+    const checks = [];
+    const add = (level, title, detail) => checks.push({ level, title, detail });
+
+    if (!pipeline) {
+      add("block", "流水线", "请选择一条流水线");
+    } else if (!pipeline.enabled) {
+      add("block", "流水线状态", "该流水线已停用，不能发起发布");
+    } else {
+      add("pass", "流水线", `${pipeline.name}（${pipeline.code}）已启用`);
+    }
+
+    if (!env) {
+      add("block", "目标环境", "请选择一个目标环境");
+    } else {
+      add("pass", "目标环境", `${env.name}（${env.code}）`);
+      if (environmentBusy(env)) {
+        add("block", "环境占用", "当前环境有进行中的运行，等它结束后再发起");
+      } else {
+        add("pass", "环境占用", "当前没有进行中的运行");
+      }
+      if (env.requires_approval) {
+        add("warn", "审批门禁", "生产发布需要审批，批准前不会部署");
+      } else {
+        add("pass", "审批门禁", "该环境无需审批，构建完成后直接部署");
+      }
+      if (env.current_version && version && env.current_version === version) {
+        add("warn", "版本重复", `正在发布当前已运行的版本 ${version}，请确认不是误操作`);
+      } else if (env.current_version) {
+        add("pass", "版本变化", `${env.current_version} → ${version || "待填写"}`);
+      } else {
+        add("pass", "首次发布", "该环境还没有当前版本");
+      }
+    }
+
+    const versionOk = /^[A-Za-z0-9._-]{1,32}$/.test(version);
+    if (!version) {
+      add("block", "版本号", "请填写版本号");
+    } else if (!versionOk) {
+      add("block", "版本号", "只允许字母、数字、点、下划线、短横线，最多 32 位");
+    } else {
+      add("pass", "版本号", `${version} 格式正确`);
+    }
+
+    if (taskId && !/^[0-9]{1,64}$/.test(taskId)) {
+      add("block", "Flow 任务号", "关联任务号只能填数字，留空表示不关联");
+    } else if (taskId) {
+      add("pass", "Flow 任务", `#${taskId} 会随这次发布记录`);
+    }
+
+    pendingRelease = { pipeline, environment: env, version, taskId, checks };
+    renderReleaseReview();
+    $("#releaseMask").classList.add("show");
+  }
+
+  function renderReleaseReview() {
+    if (!pendingRelease) return;
+    const { pipeline, environment, version, taskId, checks } = pendingRelease;
+    const blockers = checks.filter(c => c.level === "block");
+    const hasWarn = checks.some(c => c.level === "warn");
+    const icon = { pass: "✓", warn: "!", block: "×" };
+    const body = $('#releaseBody');
+    body.innerHTML = `
+      <div class="release-summary">
+        <div class="item"><div class="k">流水线</div><div class="v">${escapeHtml(pipeline ? pipeline.name : "—")}</div></div>
+        <div class="item"><div class="k">目标环境</div><div class="v">${escapeHtml(environment ? environment.name : "—")}</div></div>
+        <div class="item"><div class="k">版本号</div><div class="v">${escapeHtml(version || "—")}</div></div>
+        <div class="item"><div class="k">Flow 任务</div><div class="v">${taskId ? "#" + escapeHtml(taskId) : "未关联"}</div></div>
+        <div class="item"><div class="k">发布方式</div><div class="v">${environment && environment.requires_approval ? "审批后部署" : "构建后直接部署"}</div></div>
+      </div>
+      <div class="checklist">
+        ${checks.map(c => `<div class="check ${c.level}">
+          <span class="ico">${icon[c.level]}</span>
+          <span class="txt"><b>${escapeHtml(c.title)}</b>：${escapeHtml(c.detail)}</span>
+        </div>`).join("")}
+      </div>
+      ${environment && environment.requires_approval ? `<div class="release-confirm">
+        <label><input type="checkbox" id="prodConfirm" />
+        <span>我已确认这是生产发布，并理解批准后才会部署。版本：<b>${escapeHtml(version)}</b></span></label>
+      </div>` : ""}
+    `;
+    const confirmBtn = $("#releaseConfirm");
+    confirmBtn.disabled = blockers.length > 0;
+    confirmBtn.textContent = environment && environment.requires_approval ? "提交审批" : "确认发起发布";
+    if (environment && environment.requires_approval) {
+      const checkbox = $("#prodConfirm");
+      if (checkbox) {
+        checkbox.checked = false;
+        checkbox.addEventListener("change", () => {
+          confirmBtn.disabled = blockers.length > 0 || !checkbox.checked;
+        });
+        confirmBtn.disabled = true;
+      }
+    }
+    // 无审批门禁但存在警告时，仍然允许发起；警告用于提示，不伪造阻塞。
+    if (!hasWarn) confirmBtn.title = "检查通过后发起";
+  }
+
+  async function confirmRelease() {
+    if (!pendingRelease) return;
+    const blockers = pendingRelease.checks.filter(c => c.level === "block");
+    if (blockers.length > 0) return;
+    const env = pendingRelease.environment;
+    if (env && env.requires_approval && !$("#prodConfirm").checked) return;
+    const btn = $("#releaseConfirm");
+    btn.disabled = true;
+    try {
+      const run = await api("/api/runs", {
+        method: "POST",
+        body: {
+          pipeline: pendingRelease.pipeline.code,
+          environment: env.code,
+          version: pendingRelease.version,
+          task_id: pendingRelease.taskId || "",
+        },
+      });
+      closeReleaseReview();
+      toast(`已发起发布 #${run.id}（${run.status}）`);
+      $("#versionInput").value = "";
+      $("#taskInput").value = "";
+      await refresh();
+      openRun(run.id);
+    } catch (e) {
+      toast(e.message, true);
+      btn.disabled = false;
+    }
+  }
+
+  function closeReleaseReview() {
+    $("#releaseMask").classList.remove("show");
+    pendingRelease = null;
+  }
+
+  function renderPipelines() {
+    const sel = $("#pipelineSel");
+    if (!sel.options.length) {
+      state.pipelines.forEach(p => {
+        const o = document.createElement("option");
+        o.value = p.code; o.textContent = p.name;
+        sel.appendChild(o);
+      });
+    }
+    const list = $("#pipelineList");
+    list.innerHTML = state.pipelines.map(p => {
+      const events = (state.webhook_events || []).filter(e => e.pipeline_id === p.id);
+      const eventHtml = events.length
+        ? `<div class="events">${events.map(e => `<div class="ev">
+            <span class="st ${escapeAttr(e.status)}">${escapeHtml(WEBHOOK_STATUS[e.status] || e.status)}</span>
+            <span class="ref">${escapeHtml(e.tag || e.branch || e.ref || "—")}</span>
+            <span class="tag">${escapeHtml(e.version || "—")}</span>
+            <span class="time">${fmtTime(e.create_time)}</span>
+          </div>`).join("")}</div>`
+        : `<div class="noevents">暂无 Webhook 触发记录</div>`;
+      const url = `/api/webhooks/git/${encodeURIComponent(p.code)}`;
+      return `
+      <div class="pitem">
+        <div class="row"><span class="name">${escapeHtml(p.name)}</span><span class="tag">${escapeHtml(p.code)}</span></div>
+        <div class="meta">镜像 <b>${escapeHtml(p.image)}</b> · 容器端口 ${p.container_port}<br/>${escapeHtml(p.description || "")}</div>
+        <div class="wh">
+          <div class="row">
+            <span class="label">Git 自动触发</span>
+            <span class="state ${p.webhook_configured ? "ok" : "off"}">${p.webhook_configured ? "密钥已配置" : "未配置密钥"}</span>
+          </div>
+          <div class="row"><span class="label">仓库</span><span class="mono">${escapeHtml(p.repo_url || "未配置")}</span></div>
+          <div class="row"><span class="label">分支 / 版本</span><span class="mono">${escapeHtml(p.branch_filter || "—")} · ${escapeHtml(p.version_strategy || "commit")} · 目标 ${escapeHtml(p.webhook_environment || "dev")}</span></div>
+          <div class="whurl"><span class="mono">POST ${escapeHtml(url)}</span><button class="btn" type="button" data-copy="${escapeAttr(url)}">复制</button></div>
+          ${eventHtml}
+        </div>
+      </div>`;
+    }).join("");
+    const envSel = $("#envSel");
+    if (!envSel.options.length) {
+      state.environments.forEach(e => {
+        const o = document.createElement("option");
+        o.value = e.code; o.textContent = `${e.name}（${e.code}）${e.requires_approval ? " · 需审批" : ""}`;
+        envSel.appendChild(o);
+      });
+    }
+    renderReleaseMode();
+  }
+
+  function envById(id) { return state.environments.find(e => e.id === id); }
+  function pipelineById(id) { return state.pipelines.find(p => p.id === id); }
+
+  function renderRuns() {
+    const body = $("#runsBody");
+    const empty = $("#runsEmpty");
+    const rows = state.runs || [];
+    $("#runsSub").textContent = rows.length ? `最近 ${rows.length} 条` : "";
+    empty.style.display = rows.length ? "none" : "block";
+    body.innerHTML = rows.map(r => {
+      const env = envById(r.environment_id) || {};
+      return `<tr data-run="${r.id}">
+        <td class="id">#${r.id}</td>
+        <td class="ver">${escapeHtml(r.version)}</td>
+        <td>${escapeHtml(env.name || "—")}</td>
+        <td>${statusPill(r.status)}</td>
+        <td>${escapeHtml(STAGE[r.stage] || r.stage)}</td>
+        <td>${escapeHtml(r.operator || "—")}</td>
+        <td>${fmtTime(r.create_time)}</td>
+      </tr>`;
+    }).join("");
+  }
+
+  function renderEnvironments() {
+    const list = $("#envList");
+    list.innerHTML = state.environments.map(e => {
+      const busy = state.runs.some(r => r.environment_id === e.id && ["pending","running","awaiting_approval"].includes(r.status));
+      const canRollback = !!e.previous_version && !busy;
+      return `<div class="env">
+        <div class="row"><span class="name">${escapeHtml(e.name)}</span>${statusPill(e.status)}<span class="state">${escapeHtml(e.runtime)}</span></div>
+        <div class="versions">
+          <div class="verbox"><div class="k">当前版本</div><div class="v">${escapeHtml(e.current_version || "—")}</div></div>
+          <div class="verbox"><div class="k">上一版本</div><div class="v">${escapeHtml(e.previous_version || "—")}</div></div>
+        </div>
+        <div class="foot">
+          <a href="${escapeAttr(e.url)}" target="_blank" rel="noreferrer">${escapeHtml(e.url)}</a>
+          <button class="btn" type="button" data-rollback="${escapeAttr(e.code)}"
+            ${canRollback ? "" : "disabled"} title="${e.previous_version ? "回滚到上一版本" : "暂无可回滚版本"}">回滚</button>
+        </div>
+      </div>`;
+    }).join("");
+  }
+
+  function renderBanner() {
+    const pending = Number(state.pending_approvals || 0);
+    const el = $("#approvalBanner");
+    if (pending > 0) {
+      $("#approvalText").textContent = `有 ${pending} 个生产发布等待审批，请及时处理。`;
+      el.classList.add("show");
+    } else {
+      el.classList.remove("show");
+    }
+  }
+
+  async function openRun(id) {
+    currentRunId = id;
+    $("#mask").classList.add("show");
+    $("#drawer").classList.add("show");
+    await loadDetail();
+    clearInterval(detailTimer);
+    detailTimer = setInterval(() => {
+      const r = state.runs.find(x => x.id === currentRunId);
+      const active = !r || ["pending","running","awaiting_approval"].includes(r.status);
+      if ($("#drawer").classList.contains("show") && active) loadDetail();
+    }, 3000);
+  }
+  function closeRun() {
+    $("#mask").classList.remove("show");
+    $("#drawer").classList.remove("show");
+    clearInterval(detailTimer);
+    currentRunId = null;
+  }
+
+  async function loadDetail() {
+    if (!currentRunId) return;
+    try {
+      const d = await api(`/api/runs/${currentRunId}`);
+      renderDetail(d);
+      refresh().catch(() => {});
+    } catch (e) { toast(e.message, true); }
+  }
+
+  function renderDetail(d) {
+    const r = d.run, p = d.pipeline, e = d.environment;
+    $("#drawerCrumb").textContent = `运行 #${r.id} · ${STAGE[r.stage] || r.stage}`;
+    $("#drawerTitle").textContent = `${p.name} · ${e.name} · ${r.version}`;
+    $("#drawerActions").innerHTML = `
+      ${statusPill(r.status)}
+      <span class="tag">${r.kind === "rollback" ? "回滚" : "发布"}</span>
+      <span class="tag">${escapeHtml(r.image)}</span>
+      <button class="btn ghost" type="button" id="closeDrawer" style="margin-left:auto">关闭</button>`;
+
+    const steps = [
+      { k: "build", label: "构建" },
+      e.requires_approval ? { k: "approval", label: "审批" } : null,
+      { k: "deploy", label: "部署" },
+      { k: "verify", label: "验证" }
+    ].filter(Boolean);
+    const stageIdx = { queued: -1, build: 0, approval: steps.findIndex(s => s.k === "approval"), deploy: steps.findIndex(s => s.k === "deploy"), verify: steps.findIndex(s => s.k === "verify"), done: steps.length }[r.stage] ?? -1;
+    const timeline = steps.map((s, i) => {
+      let cls = "";
+      if (r.status === "succeeded") cls = "done";
+      else if (r.status === "failed" || r.status === "rejected") cls = i <= stageIdx ? (i === stageIdx ? "fail" : "done") : "";
+      else if (i < stageIdx) cls = "done";
+      else if (i === stageIdx) cls = "active";
+      return `<div class="tstep ${cls}"><div class="t">${s.label}</div><div>${cls === "done" ? "已完成" : cls === "active" ? "进行中" : cls === "fail" ? "失败" : "等待"}</div></div>`;
+    }).join("");
+
+    const approvalHtml = d.approval ? renderApproval(d) : "";
+    const errHtml = r.error ? `<div class="errorbox">${escapeHtml(r.error)}</div>` : "";
+
+    $("#drawerBody").innerHTML = `
+      <div class="timeline">${timeline}</div>
+      <div class="meta-grid">
+        <div class="item"><div class="k">发起人</div><div class="v">${escapeHtml(r.operator || "—")}</div></div>
+        <div class="item"><div class="k">Flow 任务</div><div class="v">${r.task_id ? "#" + escapeHtml(r.task_id) : "未关联"}</div></div>
+        <div class="item"><div class="k">开始</div><div class="v">${fmtTime(r.started_at)}</div></div>
+        <div class="item"><div class="k">结束</div><div class="v">${fmtTime(r.finished_at)}</div></div>
+        <div class="item"><div class="k">环境地址</div><div class="v"><a href="${escapeAttr(e.url)}" target="_blank" rel="noreferrer">${escapeHtml(e.url)}</a></div></div>
+        <div class="item"><div class="k">容器端口</div><div class="v">${p.container_port} → ${e.port}</div></div>
+        <div class="item"><div class="k">创建时间</div><div class="v">${fmtTime(r.create_time)}</div></div>
+      </div>
+      ${errHtml}
+      ${approvalHtml}
+      <h4 class="section">阶段日志</h4>
+      <div class="logbox" id="logbox">${escapeHtml(r.log || "暂无日志")}</div>`;
+
+    const logbox = $("#logbox");
+    if (logbox) logbox.scrollTop = logbox.scrollHeight;
+
+    $("#closeDrawer").onclick = closeRun;
+    const approveBtn = $("#approveBtn"), rejectBtn = $("#rejectBtn");
+    if (approveBtn) approveBtn.onclick = () => decide(r.id, "approve");
+    if (rejectBtn) rejectBtn.onclick = () => decide(r.id, "reject");
+  }
+
+  function renderApproval(d) {
+    const a = d.approval;
+    if (a.status === "pending") {
+      if (!state.me || !state.me.can_approve) {
+        return `<div class="approval">
+          <h4>生产发布审批</h4>
+          <div class="hint">你没有生产审批权限，请联系发布负责人处理。当前登录：<b>${escapeHtml(state.me ? state.me.username : "—")}</b></div>
+        </div>`;
+      }
+      return `<div class="approval">
+        <h4>生产发布审批</h4>
+        <div class="hint">构建已完成，审批通过后才会部署到生产环境。审批人：<b>${escapeHtml(state.me.username)}</b></div>
+        <label class="field" for="comment">审批意见（可选）</label>
+        <textarea id="comment" maxlength="200" placeholder="例如：验证通过，同意发布"></textarea>
+        <div class="row">
+          <button class="btn primary" type="button" id="approveBtn">批准并发布</button>
+          <button class="btn danger" type="button" id="rejectBtn">拒绝</button>
+        </div>
+      </div>`;
+    }
+    return `<div class="approval-meta">审批结果：<b>${escapeHtml(a.status)}</b> · ${escapeHtml(a.approver || "—")} · ${fmtTime(a.decided_at)}<br/>意见：${escapeHtml(a.comment || "—")}</div>`;
+  }
+
+  async function decide(id, action) {
+    const comment = ($("#comment") && $("#comment").value) || "";
+    try {
+      await api(`/api/runs/${id}/${action}`, { method: "POST", body: { comment } });
+      toast(action === "approve" ? "已批准，继续部署" : "已拒绝该发布");
+      loadDetail(); refresh();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  $("#runForm").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const pipeline = $("#pipelineSel").value;
+    const environment = $("#envSel").value;
+    const version = $("#versionInput").value.trim();
+    if (!pipeline || !environment) { toast("请选择流水线与环境", true); return; }
+    if (!version) { toast("请填写版本号", true); return; }
+    openReleaseReview();
+  });
+
+  $("#envSel").addEventListener("change", renderReleaseMode);
+  $("#releaseCancel").addEventListener("click", closeReleaseReview);
+  $("#releaseConfirm").addEventListener("click", confirmRelease);
+  $("#releaseMask").addEventListener("click", (ev) => {
+    if (ev.target === $("#releaseMask")) closeReleaseReview();
+  });
+
+  $("#runsBody").addEventListener("click", (ev) => {
+    const tr = ev.target.closest("tr[data-run]");
+    if (tr) openRun(Number(tr.dataset.run));
+  });
+
+  $("#envList").addEventListener("click", async (ev) => {
+    const btn = ev.target.closest("button[data-rollback]");
+    if (!btn) return;
+    const code = btn.dataset.rollback;
+    const env = state.environments.find(e => e.code === code);
+    if (!env) return;
+    if (!confirm(`确认将「${env.name}」从 ${env.current_version || "无版本"} 回滚到 ${env.previous_version}？`)) return;
+    btn.disabled = true;
+    try {
+      const run = await api(`/api/environments/${code}/rollback`, { method: "POST" });
+      toast(`回滚已发起，运行 #${run.id}`);
+      await refresh();
+      openRun(run.id);
+    } catch (e) { toast(e.message, true); btn.disabled = false; }
+  });
+
+  $("#mask").addEventListener("click", closeRun);
+  $("#refreshBtn").addEventListener("click", () => { refresh(); toast("已刷新"); });
+  $("#bannerBtn").addEventListener("click", () => {
+    const r = state.runs.find(x => x.status === "awaiting_approval");
+    if (r) openRun(r.id); else toast("暂无待审批运行");
+  });
+  $("#pipelineList").addEventListener("click", async (ev) => {
+    const btn = ev.target.closest("button[data-copy]");
+    if (!btn) return;
+    const text = location.origin + btn.dataset.copy;
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Webhook 地址已复制");
+    } catch (_) {
+      const ta = document.createElement("textarea");
+      ta.value = text; document.body.appendChild(ta); ta.select();
+      document.execCommand("copy"); ta.remove();
+      toast("Webhook 地址已复制");
+    }
+  });
+  $("#logoutBtn").addEventListener("click", async () => {
+    try {
+      await fetch("/auth/logout", {
+        method: "POST", credentials: "same-origin",
+        headers: { "X-CSRF-Token": csrfToken() }
+      });
+    } catch (_) {}
+    location.href = "/login";
+  });
+
+  // 本地开发 admin-web 在 4173；反向代理/同域部署时直接回到同源工作台。
+  const workspaceLink = $("#workspaceLink");
+  if (workspaceLink) {
+    const base = location.port === "8084"
+      ? `${location.protocol}//${location.hostname}:4173`
+      : location.origin;
+    workspaceLink.href = `${base}/console-select`;
+  }
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key === "Escape" && $("#releaseMask").classList.contains("show")) closeReleaseReview();
+  });
+
+  loadMe().then(refresh);
+  setInterval(refresh, 8000);
+})();
+</script>
+</body>
+</html>

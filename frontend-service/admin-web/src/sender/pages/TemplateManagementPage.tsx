@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { Button, Form, Input, Modal, Space, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { templateApi } from '@/sender/api/sender';
+import { TemplatePreviewModal } from '@/sender/components/TemplatePreviewModal';
 import { ListPageShell } from '@/shared/components/ListPageShell';
 import { useConfirmDelete } from '@/shared/components/ConfirmDelete';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
@@ -30,9 +31,11 @@ export default function TemplateManagementPage() {
   const canCreate = hasPermission(PERMISSIONS.senderTemplateCreate);
   const canUpdate = hasPermission(PERMISSIONS.senderTemplateUpdate);
   const canDelete = hasPermission(PERMISSIONS.senderTemplateDelete);
+  const canSend = hasPermission(PERMISSIONS.senderRecordSend);
   const { isSubmitting, run } = useSubmitLock();
   const [form] = Form.useForm<TemplateFormValues>();
   const [editing, setEditing] = useState<MessageTemplate | null>(null);
+  const [previewing, setPreviewing] = useState<MessageTemplate | null>(null);
   const [open, setOpen] = useState(false);
   const [searchParams] = useSearchParams();
 
@@ -109,9 +112,10 @@ export default function TemplateManagementPage() {
     },
     { title: '备注', dataIndex: 'remark', key: 'remark', render: (v: string) => v || '-' },
     {
-      title: '操作', key: 'action', width: 140,
+      title: '操作', key: 'action', width: 210,
       render: (_, record) => (
         <Space size="small">
+          <Button type="link" size="small" onClick={() => setPreviewing(record)}>预览/测试</Button>
           {canUpdate ? (
             <Button type="link" size="small" onClick={() => openEdit(record)}>编辑</Button>
           ) : null}
@@ -144,7 +148,7 @@ export default function TemplateManagementPage() {
         onOk={handleSave}
         okText="保存"
         confirmLoading={isSubmitting}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={form} layout="vertical" preserve={false}>
           <Form.Item name="code" label="编码" rules={[{ required: true, message: '请输入编码' }]}>
@@ -153,7 +157,11 @@ export default function TemplateManagementPage() {
           <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]}>
             <Input />
           </Form.Item>
-          <Form.Item name="content" label="内容">
+          <Form.Item
+            name="content"
+            label="内容"
+            extra="支持 {{name}} 变量；发送前可在「预览/测试」里填变量并试发。"
+          >
             <Input.TextArea rows={4} />
           </Form.Item>
           <Form.Item name="remark" label="备注">
@@ -161,6 +169,14 @@ export default function TemplateManagementPage() {
           </Form.Item>
         </Form>
       </Modal>
+
+      <TemplatePreviewModal
+        open={previewing !== null}
+        template={previewing}
+        canSend={canSend}
+        onClose={() => setPreviewing(null)}
+      />
     </div>
   );
 }
+

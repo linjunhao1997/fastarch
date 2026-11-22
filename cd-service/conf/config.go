@@ -1,0 +1,106 @@
+package conf
+
+import (
+	"fmt"
+	"os"
+
+	"gopkg.in/yaml.v3"
+)
+
+// Config 是 cd-service 的本地配置。密码不写默认值，缺失时启动失败。
+type Config struct {
+	Database DatabaseConfig `yaml:"database"`
+	Server   ServerConfig   `yaml:"server"`
+	Runtime  RuntimeConfig  `yaml:"runtime"`
+	IAM      IAMConfig      `yaml:"iam"`
+}
+
+type DatabaseConfig struct {
+	DSN string `yaml:"dsn"`
+}
+
+type ServerConfig struct {
+	Addr     string `yaml:"addr"`
+	Port     int    `yaml:"port"`
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+	WorkDir  string `yaml:"work_dir"`
+}
+
+type RuntimeConfig struct {
+	CLI                   string `yaml:"cli"`
+	RegistryMirror        string `yaml:"registry_mirror"`
+	ImagePrefix           string `yaml:"image_prefix"`
+	BaseImage             string `yaml:"base_image"`
+	CommandTimeoutSeconds int    `yaml:"command_timeout_seconds"`
+}
+
+// IAMConfig 是接入公司统一登录所需的配置。JWTSecret 与 IAM 共享。
+type IAMConfig struct {
+	Enabled           bool     `yaml:"enabled"`
+	BaseURL           string   `yaml:"base_url"`
+	AppCode           string   `yaml:"app_code"`
+	AppID             int64    `yaml:"app_id"`
+	JWTSecret         string   `yaml:"jwt_secret"`
+	ApproverUsernames []string `yaml:"approver_usernames"`
+	BasicFallback     bool     `yaml:"basic_fallback"`
+	CookieSecure      bool     `yaml:"cookie_secure"`
+	SessionCookie     string   `yaml:"session_cookie"`
+	CSRFCookie        string   `yaml:"csrf_cookie"`
+	// SSOCookie 是同主机 IAM 登录写入的 HttpOnly Cookie（当前为 authorization）。
+	// 为空表示关闭 Cookie 单点进入；启用时只在 GET /?sso=1 做一次会话交换。
+	SSOCookie string `yaml:"sso_cookie"`
+}
+
+func Load(path string) (*Config, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read config: %w", err)
+	}
+	var c Config
+	if err := yaml.Unmarshal(raw, &c); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	if pwd := os.Getenv("CD_PASSWORD"); pwd != "" {
+		c.Server.Password = pwd
+	}
+	if c.Database.DSN == "" {
+		return nil, fmt.Errorf("database.dsn is required")
+	}
+	if c.Server.Username == "" || c.Server.Password == "" {
+		return nil, fmt.Errorf("server.username and server.password are required")
+	}
+	if c.Server.Addr == "" {
+		c.Server.Addr = "127.0.0.1"
+	}
+	if c.Server.Port == 0 {
+		c.Server.Port = 8084
+	}
+	if c.Server.WorkDir == "" {
+		c.Server.WorkDir = "."
+	}
+	if c.Runtime.CLI == "" {
+		c.Runtime.CLI = "wslc"
+	}
+	if c.Runtime.RegistryMirror == "" {
+		c.Runtime.RegistryMirror = "docker.1ms.run"
+	}
+	if c.Runtime.ImagePrefix == "" {
+		c.Runtime.ImagePrefix = "cicd"
+	}
+	if c.Runtime.CommandTimeoutSeconds <= 0 {
+		c.Runtime.CommandTimeoutSeconds = 300
+	}
+	if c.IAM.Enabled {
+		if c.IAM.BaseURL == "" || c.IAM.AppCode == "" || c.IAM.AppID <= 0 || c.IAM.JWTSecret == "" {
+			return nil, fmt.Errorf("iam.base_url, iam.app_code, iam.app_id and iam.jwt_secret are required when iam.enabled")
+		}
+	}
+	if c.IAM.SessionCookie == "" {
+		c.IAM.SessionCookie = "cicd_session"
+	}
+	if c.IAM.CSRFCookie == "" {
+		c.IAM.CSRFCookie = "cicd_csrf"
+	}
+	return &c, nil
+}
