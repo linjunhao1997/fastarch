@@ -13,3 +13,11 @@ Issues 在 GitHub（linjunhao1997/fastarch）上跟踪，通过 `gh` CLI 操作�
 ### Domain docs
 
 单上下文布局：根目录 `GLOSSARY.md` + `docs/adr/`。See `docs/agents/domain.md`.
+
+## Local CI (mandatory)
+
+所有构建、测试、发布验收必须在 WSL2 内执行，禁止用 Windows 本地 `go build/test`、`npm build` 的结果作为验收证据。
+
+- 契约：`AGENTS.md`
+- 规范：`docs/ci/local-ci-wsl2.md`
+- 入口：`wsl.exe -d Ubuntu-24.04 -- bash -lc 'cd /mnt/d/fastarch && ./scripts/ci-wsl2.sh'`
