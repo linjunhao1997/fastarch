@@ -5,6 +5,13 @@
 ## 1. Git
 
 - 所有改动在 feature 分支完成，禁止直接在 `main` 上开发。
+- 开发前必须从**最新的 `main`** 建新分支，不能在别人的 feature 分支上继续开发。
+- 分支名格式：`<type>/<task-id>-<slug>`
+  - `type`：`feat`、`fix`、`chore`、`docs`、`refactor`、`test`、`ci`
+  - `task-id`：flow 任务 id；没有 flow 任务时用 `0`
+  - `slug`：小写字母、数字、连字符，2–40 个字符
+  - 示例：`feat/74-cicd-rename`、`fix/81-login-401`
+- 一个任务一条分支；合并后删除分支。
 - 每个完成项必须 commit；工作区必须干净才算完成。
 - commit message 使用 `type(scope): summary`，body 写验证证据。
 - 需要 CI 的 commit，在 body 里记 `CI-WSL2-Run: <run-id>`。
@@ -59,7 +66,7 @@ Leader 下发任务时，把下面这段放进 task brief：
 
 ```text
 EXECUTION CONTRACT (mandatory):
-- Branch: feat/*；完成必须 commit，工作区必须干净。
+- Branch: 从最新 main 建 `<type>/<task-id>-<slug>`；完成必须 commit，工作区必须干净。
 - CI: 在项目根目录执行 wsl.exe -d Ubuntu-24.04 -- bash -lc './scripts/ci-wsl2.sh'
 - QA: 在 WSL2 内打 127.0.0.1:<port>，Windows 侧测试不算证据。
 - Evidence: commit SHA + CI run id + WSL2 端口 + 命令输出。

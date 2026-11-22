@@ -17,7 +17,7 @@ description: 当前仓库的构建、测试、发布与验收规则。任何涉�
 
 ## 强制步骤
 
-1. 确认在 feature 分支，且 working tree 干净（`git status --porcelain` 为空）。
+1. 确认在从最新 `main` 建出的 `<type>/<task-id>-<slug>` 分支，且 working tree 干净（`git status --porcelain` 为空）。
 2. 记录当前 commit SHA。
 3. 在项目根目录执行（WSL2 内跑 CI）：
 

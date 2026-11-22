@@ -20,7 +20,7 @@
 ## 3. 标准流程
 
 ```text
-1. 开 feature 分支
+1. 从最新 main 建 `<type>/<task-id>-<slug>` 分支
 2. 开发改动
 3. commit（记录 commit SHA）
 4. WSL2 跑 CI：scripts/ci-wsl2.sh
@@ -28,6 +28,8 @@
 6. 把 commit SHA + CI run id + 端口证据写进 test_report
 7. 部署只取 .ci/<run-id>/ 的产物
 ```
+
+分支名必须是 `<type>/<task-id>-<slug>`，示例 `feat/74-cicd-rename`；`scripts/ci-wsl2.sh` 会拒绝 `main` 和不符合格式的分支。
 
 ## 4. CI 命令
 

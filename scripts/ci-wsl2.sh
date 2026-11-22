@@ -29,6 +29,19 @@ trap 'write_summary' ERR
 
 echo "[ci] run_id=$RUN_ID commit=$SHA12 root=$ROOT"
 
+BRANCH="$(git branch --show-current)"
+if [[ -z "$BRANCH" || "$BRANCH" == "main" ]]; then
+  echo "[ci] refusing to run on branch: ${BRANCH:-detached HEAD}" >&2
+  echo "[ci] create a feature branch from main first" >&2
+  exit 2
+fi
+if [[ ! "$BRANCH" =~ ^(feat|fix|chore|docs|refactor|test|ci)/[0-9]+-[a-z0-9][a-z0-9-]*$ ]]; then
+  echo "[ci] invalid branch name: $BRANCH" >&2
+  echo "[ci] expected: <type>/<task-id>-<slug>, e.g. feat/74-cicd-rename" >&2
+  exit 2
+fi
+echo "[ci] branch=$BRANCH"
+
 if [[ -n "$(git status --porcelain)" ]]; then
   echo "[ci] working tree is dirty; commit first" >&2
   exit 2

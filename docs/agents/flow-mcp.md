@@ -77,7 +77,7 @@ boss close 根任务
 
 ### 4.2 实施角色
 
-1. dev：`create_task(parent_task_id=arch)` → `accept_task(arch)` → 开工前 `raise_question`（如需澄清）→ 被问角色 `answer_question` → `start_task(dev)` → 实现 + commit + WSL2 CI → `finish_task(code_change)`。
+1. dev：从最新 `main` 建 `feat/<task-id>-<slug>` 分支 → `create_task(parent_task_id=arch)` → `accept_task(arch)` → 开工前 `raise_question`（如需澄清）→ 被问角色 `answer_question` → `start_task(dev)` → 实现 + commit + WSL2 CI → `finish_task(code_change)`。
 2. qa：`create_task(parent_task_id=dev)` → `accept_task(dev)` → `raise_question` 向 dev 要 commit/CI 证据 → dev `answer_question` → `start_task(qa)` → WSL2 端口测试 → `finish_task(test_report)`。
 3. ops：`create_task(parent_task_id=qa)` → `accept_task(qa)` → `raise_question` 向 arch 要 merge SHA → arch 合并后 `answer_question` → `start_task(ops)` → 部署 `.ci` 产物 → 冒烟 → `finish_task(deployment_record)`。
 
