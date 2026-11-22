@@ -31,20 +31,23 @@ POST http://127.0.0.1:8082/flow/mcp
 - AK/SK 在 IAM 控制台「访问凭证」创建，归属应用选 `flow`，SK 只显示一次。
 - 账号需要 `flow.mcp.connect` 权限，否则连 MCP 会 403。
 - 不共享账号：任务 owner、`close_task` 的归属都按账号判定，共用会串。
+- 连接后先 `whoami`，看自己当前角色和可担任角色；不要假设自己拥有某个角色。
 
-## 2. 角色分工
+## 2. 角色与职责
 
-| 侧 | 角色 | 职责 |
-| --- | --- | --- |
-| 规划 | boss | 建根任务、最终验收、close |
-| 规划 | analyst | 需求规格 |
-| 规划 | pm | 产品方案 |
-| 规划 | arch | 技术方案、验收标准、发布计划、合并 main |
-| 实施 | dev | 开发、commit、WSL2 CI、code_change |
-| 实施 | qa | WSL2 端口测试、test_report |
-| 实施 | ops | 部署 `.ci` 产物、deployment_record |
+不预设哪个 agent 固定持有哪些角色。每个 agent 连接后先 `whoami`，看当前角色和可担任角色；A/B 只是示例，一个账号可以持多个角色，多个 agent 也可以分担同一角色。
 
-实际能担任哪些角色，以 `whoami` 和 `list_members` 为准。
+| 角色 | 职责 |
+| --- | --- |
+| boss | 建根任务、最终验收、close |
+| analyst | 需求规格 |
+| pm | 产品方案 |
+| arch | 技术方案、验收标准、发布计划、合并 main |
+| dev | 开发、commit、WSL2 CI、code_change |
+| qa | WSL2 端口测试、test_report |
+| ops | 部署 `.ci` 产物、deployment_record |
+
+实际能担任哪些角色，以 `whoami` 和 `list_members` 为准；任务归属按 owner 和角色判定，不按 agent 名称。
 
 ## 3. 标准任务链
 
@@ -59,9 +62,11 @@ boss 根任务
 boss close 根任务
 ```
 
+> 链路按角色顺序推进；A/B 只是示例，不代表固定分工。
+
 ## 4. 每一步的工具序列
 
-### 4.1 规划侧
+### 4.1 规划角色
 
 1. boss：`create_task`（不传 `parent_task_id`）建根任务。
 2. analyst：`create_task(parent_task_id=根)` → `submit_task(artifact_type=requirement_spec)`。
@@ -70,7 +75,7 @@ boss close 根任务
 
 规划任务提交后进入 `submitted`，由下游角色 `accept_task` 确认，boss 不确认中间规划任务。
 
-### 4.2 实施侧
+### 4.2 实施角色
 
 1. dev：`create_task(parent_task_id=arch)` → `accept_task(arch)` → 开工前 `raise_question`（如需澄清）→ 被问角色 `answer_question` → `start_task(dev)` → 实现 + commit + WSL2 CI → `finish_task(code_change)`。
 2. qa：`create_task(parent_task_id=dev)` → `accept_task(dev)` → `raise_question` 向 dev 要 commit/CI 证据 → dev `answer_question` → `start_task(qa)` → WSL2 端口测试 → `finish_task(test_report)`。

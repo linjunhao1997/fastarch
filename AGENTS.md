@@ -70,8 +70,8 @@ EXECUTION CONTRACT (mandatory):
 ## 8. 多 Agent + flow MCP 协作
 
 - 每个 agent 用自己的 AK/SK 连接 flow MCP，不共享账号；身份决定可见角色。连接配置与工具序列见 `docs/agents/flow-mcp.md`。
-- 典型分工：规划侧 boss / analyst / pm / arch；实施侧 dev / qa / ops。实际角色以 `whoami`、`list_members` 为准。
-- 任务链：boss 根任务 → analyst → pm → arch → dev → qa → ops。下游用 `create_task(parent_task_id=上游)` 建子任务，先 `accept_task` 上游，再 `start_task` 自己；规划角色 `submit_task`，实施角色 `finish_task`。
+- 每个 agent 先用 `whoami` 查自己当前角色和可担任角色；不预设某个 agent 固定持有哪些角色。A/B 只是示例，一个账号可以持多个角色，多个 agent 也可以分担同一角色。
+- 任务链按角色顺序推进（boss → analyst → pm → arch → dev → qa → ops），不按 agent 名称绑定：谁持有该角色、谁有该任务 owner 权限，谁处理。下游用 `create_task(parent_task_id=上游)` 建子任务，先 `accept_task` 上游，再 `start_task` 自己；规划角色 `submit_task`，实施角色 `finish_task`。
 - 问题不会自动产生：交接点必须显式 `raise_question`，被问角色用 `my_questions` + `answer_question` 闭环。`answer_kind=evidence` 的 `evidence` 必须是合法 commit SHA / 工单号 / 部署单 / 文档链接，否则 3001001 / 3001023。
 - 合并门禁：qa 出具 passed 的 test_report 后，arch 合并 main；ops 部署前必须向 arch 抛 evidence 问题拿 merge SHA，拿到后才 `start_task`。
 - BOSS 只 `close_task` 根任务；中间规划任务由下游 `accept_task`，BOSS 不确认。
