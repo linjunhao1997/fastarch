@@ -9,9 +9,26 @@ import (
 )
 
 const (
-	databaseDSNEnv  = "DATABASE_DSN"
+	databaseDSNEnv   = "DATABASE_DSN"
 	mysqlPasswordEnv = "MYSQL_PASSWORD"
 )
+
+// expandEnvStrict 展开 DSN 占位符；变量缺失或为空时直接报错，
+// 避免静默生成空口令连接串。与 contrib/pkg/config 的实现保持一致。
+func expandEnvStrict(s string) (string, error) {
+	var missing []string
+	expanded := os.Expand(s, func(key string) string {
+		if value := os.Getenv(key); value != "" {
+			return value
+		}
+		missing = append(missing, key)
+		return ""
+	})
+	if len(missing) > 0 {
+		return "", fmt.Errorf("unset environment variable(s): %s", strings.Join(missing, ", "))
+	}
+	return expanded, nil
+}
 
 // Config 是 cd-service 的本地配置。密码不写默认值，缺失时启动失败。
 type Config struct {
@@ -72,8 +89,12 @@ func Load(path string) (*Config, error) {
 	}
 	if dsn := os.Getenv(databaseDSNEnv); dsn != "" {
 		c.Database.DSN = dsn
-	} else if strings.Contains(c.Database.DSN, "${"+mysqlPasswordEnv+"}") {
-		c.Database.DSN = os.ExpandEnv(c.Database.DSN)
+	} else if strings.Contains(c.Database.DSN, "${") {
+		expanded, err := expandEnvStrict(c.Database.DSN)
+		if err != nil {
+			return nil, fmt.Errorf("database.dsn: %w", err)
+		}
+		c.Database.DSN = expanded
 	}
 	if pwd := os.Getenv("CD_PASSWORD"); pwd != "" {
 		c.Server.Password = pwd

@@ -15,7 +15,8 @@ http:
   endpoint: "127.0.0.1:9090"
 
 jwt:
-  secret: "your-secret-key"
+  # 签名密钥不写入配置：必须由 FA_JWT_SECRET 环境变量注入（至少 32 字节）。
+  secret: ""
   expiration_hours: 24
 
 app:

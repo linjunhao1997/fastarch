@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"fmt"
+	"os"
 
 	"github.com/linjunhao1997/contrib/pkg/cache"
 	"github.com/linjunhao1997/contrib/pkg/database"
@@ -22,8 +23,8 @@ import (
 // ctx 取消时优雅退出。
 func RunGrpcServer(ctx context.Context, cfg *conf.Config) error {
 	// JWT 签名密钥：生产（release）模式禁止使用随机回退密钥，必须显式注入。
-	// 密钥来源为 FA_JWT_SECRET 环境变量；配置中的 jwt.secret 仅作本地兼容。
-	secret := cfg.Jwt.Secret
+	// 唯一来源是 FA_JWT_SECRET 环境变量；jwt.secret 配置项已废弃，不得覆盖环境变量。
+	secret := os.Getenv(auth.JWTSecretEnv)
 	if err := auth.ConfigureJWTSecret(secret, cfg.App.Mode == "release"); err != nil {
 		return err
 	}

@@ -13,7 +13,10 @@ import (
 )
 
 const (
-	HeaderCookieKeyAuthorization = "Authorization"
+	// HeaderCookieKeyAuthorization 是 IAM 登录写入的 HttpOnly Cookie 名。
+	// http.Request.Cookie 按名称精确匹配，必须与 iam-service/pkg/auth.Authorization
+	// 保持一致的小写 "authorization"，否则网关永远读不到该 Cookie。
+	HeaderCookieKeyAuthorization = "authorization"
 	// HeaderGatewayOrigin 标记请求经 grpc-gateway 转发（网关 → gRPC 方向），
 	// 鉴权拦截器据此区分 HTTP 接口域与服务间 gRPC 域（specs/005-typed-permission-model D3）。
 	HeaderGatewayOrigin = "x-gateway-origin"
