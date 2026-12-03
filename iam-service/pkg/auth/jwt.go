@@ -1,14 +1,67 @@
 package auth
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 )
 
-var jwtSecret = []byte("12345678")
+const (
+	// JWTSecretEnv 是 JWT 签名密钥的环境变量名。IAM 签发、CD 校验必须注入同一个值。
+	JWTSecretEnv = "FA_JWT_SECRET"
+	// minJWTSecretLength 是签名密钥的最小字节数（HS256 至少 32 字节）。
+	minJWTSecretLength = 32
+)
+
+// devJWTSecret 是本地开发/未做安全加固环境的回退密钥。
+// 生产环境（app.mode=release）禁止使用：ConfigureJWTSecret 会 fail-fast。
+// 每次进程启动随机生成，杜绝任何可预测的固定弱密钥入库。
+var devJWTSecret = randomDevSecret()
+
+func randomDevSecret() []byte {
+	b := make([]byte, minJWTSecretLength)
+	if _, err := rand.Read(b); err != nil {
+		panic("generate dev jwt secret: " + err.Error())
+	}
+	return []byte(hex.EncodeToString(b))
+}
+
+// jwtSecret 可通过 ConfigureJWTSecret 在启动时覆盖；测试中保持进程内一致即可。
+var jwtSecret = loadJWTSecret()
+
+func loadJWTSecret() []byte {
+	if s := strings.TrimSpace(os.Getenv(JWTSecretEnv)); s != "" {
+		if len(s) < minJWTSecretLength {
+			// 弱密钥直接终止，避免以可预测密钥运行。
+			panic(fmt.Sprintf("%s must be at least %d bytes", JWTSecretEnv, minJWTSecretLength))
+		}
+		return []byte(s)
+	}
+	return devJWTSecret
+}
+
+// ConfigureJWTSecret 在启动阶段校验并注入签名密钥。
+// production=true 时未显式注入密钥直接返回错误，禁止以回退密钥运行。
+func ConfigureJWTSecret(secret string, production bool) error {
+	s := strings.TrimSpace(secret)
+	if s == "" {
+		if production {
+			return fmt.Errorf("JWT secret is required in production: set %s environment variable (min %d bytes)", JWTSecretEnv, minJWTSecretLength)
+		}
+		return nil
+	}
+	if len(s) < minJWTSecretLength {
+		return fmt.Errorf("%s must be at least %d bytes, got %d", JWTSecretEnv, minJWTSecretLength, len(s))
+	}
+	jwtSecret = []byte(s)
+	return nil
+}
 
 type CustomClaims struct {
 	UserId   string `json:"userId"`
@@ -34,6 +87,9 @@ type ClaimsParam struct {
 }
 
 func GenerateJWT(param ClaimsParam) (string, error) {
+	if param.ExpirationTime.IsZero() {
+		return "", errors.New("jwt expiration time is required")
+	}
 	admitted := make([]int64, len(param.AdmittedAppIds))
 	copy(admitted, param.AdmittedAppIds)
 	claims := &CustomClaims{
@@ -50,7 +106,6 @@ func GenerateJWT(param ClaimsParam) (string, error) {
 	}
 
 	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-
 	tokenString, err := token.SignedString(jwtSecret)
 	if err != nil {
 		return "", err
@@ -61,16 +116,14 @@ func GenerateJWT(param ClaimsParam) (string, error) {
 
 // ParseClaims 单次解析并校验令牌，返回完整 claims。拦截器据此一次取全
 // accountId/isAdmin/jti/admittedAppIds，避免多次解析。
+// 强制要求 exp 声明且仅接受 HS256，杜绝无过期令牌与算法混淆。
 func ParseClaims(tokenString string) (*CustomClaims, error) {
 	if len(tokenString) == 0 {
 		return nil, errors.New("invalid token")
 	}
 	token, err := jwt.ParseWithClaims(tokenString, &CustomClaims{}, func(token *jwt.Token) (interface{}, error) {
-		if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
-			return nil, fmt.Errorf("unexpected signing method: %v", token.Header["alg"])
-		}
 		return jwtSecret, nil
-	})
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithExpirationRequired())
 	if err != nil {
 		return nil, err
 	}

@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/viper"
 )
@@ -89,6 +90,13 @@ func WithSearchPaths(paths ...string) Option {
 	}
 }
 
+// DatabaseDSNEnv 是数据库连接串的环境变量名，覆盖所有服务的 database.dsn。
+// 生产环境必须通过环境变量注入，禁止在 config.yaml 中入库明文口令。
+const DatabaseDSNEnv = "DATABASE_DSN"
+
+// MySQLPasswordEnv 是 DSN 模板中 ${MYSQL_PASSWORD} 占位符的环境变量名。
+const MySQLPasswordEnv = "MYSQL_PASSWORD"
+
 // Load 从 path 读取 yaml 配置并反序列化到 T。
 //
 // 路径解析按以下顺序取第一个存在的文件（都不存在时仍使用 path，由 viper 报错）：
@@ -96,6 +104,8 @@ func WithSearchPaths(paths ...string) Option {
 //  2. <serviceName>/conf/config.yaml：在 monorepo 根目录启动（如 IDE 默认工作目录）
 //  3. WithSearchPaths 指定的额外路径
 //  4. 可执行文件同目录的 conf/config.yaml：部署时二进制旁放置配置
+//
+// 敏感项（DATABASE_DSN）优先从环境变量注入，覆盖 yaml 中的值。
 func Load[T any](serviceName, path string, opts ...Option) (*T, error) {
 	o := &options{}
 	for _, opt := range opts {
@@ -105,12 +115,21 @@ func Load[T any](serviceName, path string, opts ...Option) (*T, error) {
 	v := viper.New()
 	v.SetConfigType("yaml")
 	v.SetConfigFile(resolvePath(serviceName, path, o.searchPaths))
+	v.AutomaticEnv()
 	for key, val := range o.defaults {
 		v.SetDefault(key, val)
 	}
 
 	if err := v.ReadInConfig(); err != nil {
 		return nil, fmt.Errorf("failed to read config file: %w", err)
+	}
+
+	// Unmarshal 不读取 AutomaticEnv，敏感项需显式 Set。
+	// DATABASE_DSN 完整覆盖优先；否则展开 DSN 中的 ${MYSQL_PASSWORD} 占位符。
+	if dsn := os.Getenv(DatabaseDSNEnv); dsn != "" {
+		v.Set("database.dsn", dsn)
+	} else if strings.Contains(v.GetString("database.dsn"), "${"+MySQLPasswordEnv+"}") {
+		v.Set("database.dsn", os.ExpandEnv(v.GetString("database.dsn")))
 	}
 
 	cfg := new(T)

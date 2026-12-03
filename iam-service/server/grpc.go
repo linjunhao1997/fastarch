@@ -21,6 +21,13 @@ import (
 // RunGrpcServer 组装 iam-service 的 gRPC 服务：资源初始化、服务注册后阻塞运行，
 // ctx 取消时优雅退出。
 func RunGrpcServer(ctx context.Context, cfg *conf.Config) error {
+	// JWT 签名密钥：生产（release）模式禁止使用随机回退密钥，必须显式注入。
+	// 密钥来源为 FA_JWT_SECRET 环境变量；配置中的 jwt.secret 仅作本地兼容。
+	secret := cfg.Jwt.Secret
+	if err := auth.ConfigureJWTSecret(secret, cfg.App.Mode == "release"); err != nil {
+		return err
+	}
+
 	rdb := cache.NewRedis(cfg.Redis.Addr)
 
 	// 表创建、字段变更与数据录入全部由内嵌的 golang-migrate 迁移承担

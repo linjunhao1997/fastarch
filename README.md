@@ -142,7 +142,31 @@ CREATE DATABASE IF NOT EXISTS sender_dev   DEFAULT CHARACTER SET utf8mb4 COLLATE
 
 然后确认 `iam-service/conf/config.yaml` 与 `sender-service/conf/config.yaml` 的 `database.dsn`、`redis.addr`、`sender.iam_addr` 与本机环境一致。
 
-### 5.2 注入凭证加密密钥（必须）
+### 5.2 注入敏感环境变量（必须）
+
+以下敏感项已移出 `config.yaml`，统一走环境变量注入（配置文件仅保留 `${MYSQL_PASSWORD}` 占位符）：
+
+| 环境变量 | 用途 | 适用范围 |
+|----------|------|----------|
+| `MYSQL_PASSWORD` | MySQL 口令，展开到各服务 DSN 的 `${MYSQL_PASSWORD}` | 全部服务 + dbctl 工具 |
+| `DATABASE_DSN` | 完整连接串，提供时**优先覆盖**占位符展开 | 全部服务 + dbctl 工具 |
+| `FA_JWT_SECRET` | JWT 签名密钥（至少 32 字节），IAM 签发、CD 校验必须一致 | iam-service、cd-service |
+| `CD_PASSWORD` | CD Basic 后门口令（可选） | cd-service |
+| `CD_BASIC_FALLBACK` / `CD_COOKIE_SECURE` | Basic 后门开关 / Cookie Secure 开关（可选） | cd-service |
+| `IAM_CREDENTIAL_ENCRYPT_KEY` | AK/SK 凭证加密密钥（见 5.3） | iam-service |
+
+- Windows（PowerShell 用户级，重开终端生效）：
+
+  ```powershell
+  setx MYSQL_PASSWORD '<本地MySQL口令>'
+  setx FA_JWT_SECRET '<至少32字节的随机密钥>'
+  ```
+
+- Linux/macOS：在 `~/.bashrc` / `~/.zshrc` 中 `export` 同名变量。
+
+> `FA_JWT_SECRET` 建议用 `openssl rand -hex 32` 生成。生产环境（`app.mode: release`）未注入该密钥时服务启动直接报错（fail-fast）；开发与测试环境未注入时使用每次启动随机生成的回退密钥，跨进程会失效，本地联调 SSO 必须注入。
+
+### 5.3 注入凭证加密密钥（必须）
 
 AK/SK 访问凭证功能要求注入 32 字节（hex/base64）加密密钥，**缺失时服务启动直接报错**（fail-fast）。密钥只走环境变量，**禁止写入 config.yaml 入仓**。
 
@@ -151,7 +175,7 @@ AK/SK 访问凭证功能要求注入 32 字节（hex/base64）加密密钥，**�
 
 > 密钥可自行生成（如 `openssl rand -hex 32`）。注意：同一套库换密钥后，已落库的旧凭证密文将无法解密，需重新生成凭证。
 
-### 5.3 启动后端（四个终端）
+### 5.4 启动后端（四个终端）
 
 ```bash
 cd iam-service && go run . grpc      # gRPC  :9090（启动时跑迁移 + 种子）
@@ -160,13 +184,13 @@ cd sender-service && go run . grpc   # gRPC  :9091（启动时跑迁移 + 种子
 cd sender-service && go run . http   # 网关  :8081 → 9091
 ```
 
-### 5.4 管理员账号（种子自动创建，无需手工 SQL）
+### 5.5 管理员账号（种子自动创建，无需手工 SQL）
 
 迁移 000003 已创建内置管理员 `admin` / 初始密码 `admin123`（bcrypt 摘要），并绑定 `admin` 角色与其权限码；admin 角色在应用准入上旁路，可从任一登录页进入所有启用应用（iam / sender），**无需手工引导 SQL**。
 
 **登录后请立即修改 `admin` 密码，并新建日常使用的管理员账号、禁用/删除内置账号。**
 
-### 5.5 启动前端
+### 5.6 启动前端
 
 ```bash
 cd frontend-service/admin-web
