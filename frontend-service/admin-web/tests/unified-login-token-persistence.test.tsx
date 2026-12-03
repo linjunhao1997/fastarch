@@ -1,7 +1,7 @@
 /**
  * 统一登录回归：
  *  1) 只有 IAM 登录端点，sender 不再有登录入口；
- *  2) token 必须落 localStorage（后端 Set-Cookie 为 HttpOnly，前端不可读）；
+ *  2) token 不落 localStorage：后端 Set-Cookie 为 HttpOnly，前端 JS 不可读；
  *  3) 登录时清空上一会话 console / data scope，避免陈旧 appCode 撞新用户接入集合；
  *  4) profile 等自描述接口不带 X-Fa-App-Code，否则「先拿接入集合再校验范围」会死锁。
  */
@@ -74,9 +74,9 @@ describe('统一登录态持久化与范围清理', () => {
     });
   }
 
-  it('登录后 token 落 localStorage，不写 JS 可读 Cookie，并清掉上一会话的 console 与 data scope', async () => {
+  it('登录后 token 不落 localStorage，不写 JS 可读 Cookie，并清掉上一会话的 console 与 data scope', async () => {
     await loginThroughPage();
-    expect(localStorage.getItem('access_token')).toBe(TOKEN);
+    expect(localStorage.getItem('access_token')).toBeNull();
     expect(document.cookie).not.toContain('access_token=');
     expect(localStorage.getItem('data_scope_app_code')).toBeNull();
     expect(localStorage.getItem('app_console')).toBeNull();
@@ -88,7 +88,7 @@ describe('统一登录态持久化与范围清理', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/sender/authentication'))).toBe(false);
   });
 
-  it('profile 请求携带 Authorization，但显式跳过 X-Fa-App-Code', async () => {
+  it('profile 请求走 HttpOnly Cookie（credentials:include），不带 Authorization 与 X-Fa-App-Code', async () => {
     await loginThroughPage();
     // 模拟已选中数据范围：自描述接口仍不得携带 appCode。
     localStorage.setItem('data_scope_app_code', 'sender');
@@ -99,7 +99,8 @@ describe('统一登录态持久化与范围清理', () => {
     const call = fetchMock.mock.calls.find(([url]) => String(url).includes('/authentication/my-profile'));
     expect(call).toBeTruthy();
     const headers = (call?.[1] as RequestInit).headers as Record<string, string>;
-    expect(headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    expect(headers.Authorization).toBeUndefined();
+    expect((call?.[1] as RequestInit).credentials).toBe('include');
     expect(headers['X-Fa-App-Code']).toBeUndefined();
   });
 

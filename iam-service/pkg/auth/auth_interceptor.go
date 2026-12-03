@@ -41,6 +41,8 @@ var authOnlyMethods = map[string]struct{}{
 	iam_v1.AuthorizationService_CheckPermission_FullMethodName:  {},
 	// 自描述接口，仅需登录态（无需具体资源权限）
 	iam_v1.AuthenticationService_GetMyProfile_FullMethodName: {},
+	// 登出：需登录态以清除当前会话 Cookie，无需资源权限判定
+	iam_v1.AuthenticationService_Logout_FullMethodName: {},
 	// 菜单树自查：仅需登录态，按角色绑定服务端过滤（无需菜单权限）
 	iam_v1.MenuService_ListMyMenuTree_FullMethodName: {},
 }

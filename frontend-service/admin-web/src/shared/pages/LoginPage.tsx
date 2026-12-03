@@ -55,9 +55,8 @@ export default function LoginPage() {
       const token = response.accessToken;
       if (!token || token.trim().length === 0) throw new Error('登录响应格式错误：缺少有效的 token');
 
-      // IAM 登录响应已下发 HttpOnly authorization Cookie；前端只持久化 bearer token
-      // 供 API Authorization 头使用，不再写 JS 可读的 access_token Cookie。
-      localStorage.setItem('access_token', token);
+      // IAM 登录响应已下发 HttpOnly authorization Cookie，浏览器自动携带登录态；
+      // 前端 JS 不再持久化 token（消除 XSS 窃取令牌风险），仅校验响应有效性。
       clearCookie('access_token');
       clearConsole();
       clearRequestDataScope();

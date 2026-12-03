@@ -245,3 +245,22 @@ func (a AuthenticationService) GetMyProfile(ctx context.Context, empty *emptypb.
 		Applications: admittedApps,
 	}, nil
 }
+
+// Logout 清除登录态 HttpOnly Cookie。
+// 需要登录态（见 auth.authOnlyMethods），前端据此同步清除 localStorage token。
+// Cookie 的 Name/Path 必须与 PasswordAuth 下发保持一致，否则浏览器不会删除。
+func (a AuthenticationService) Logout(ctx context.Context, _ *emptypb.Empty) (*emptypb.Empty, error) {
+	expired := http.Cookie{
+		Name:     auth.Authorization,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		Expires:  time.Unix(1, 0),
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	}
+	if err := grpc.SetHeader(ctx, metadata.Pairs("Set-Cookie", expired.String())); err != nil {
+		return nil, err
+	}
+	return &emptypb.Empty{}, nil
+}

@@ -62,7 +62,7 @@
         ]
       },
       "post": {
-        "summary": "创建用户：初始密码必填（bcrypt 落库），接入应用必填（数据边界 ADR 0008），\r\n返回创建出的用户（含 id 与准入应用回填）",
+        "summary": "创建用户：初始密码必填（bcrypt 落库），接入应用必填（数据边界 ADR 0008），\n返回创建出的用户（含 id 与准入应用回填）",
         "operationId": "AccountService_CreateAccount",
         "responses": {
           "200": {
@@ -181,7 +181,7 @@
                   "items": {
                     "type": "string"
                   },
-                  "title": "待绑定/解绑的角色 id（t_role.id，全局唯一）；按 id 承载以消解跨应用同名码歧义，\r\n超管可跨应用分配，非 admin 由服务端按 dataAppId 校验归属（ADR-0009）。"
+                  "title": "待绑定/解绑的角色 id（t_role.id，全局唯一）；按 id 承载以消解跨应用同名码歧义，\n超管可跨应用分配，非 admin 由服务端按 dataAppId 校验归属（ADR-0009）。"
                 },
                 "removedRoleIds": {
                   "type": "array",
@@ -452,14 +452,14 @@
             "type": "object",
             "$ref": "#/definitions/v1AccountApplication"
           },
-          "title": "可接入的应用清单（只读回传；GetAccount 与 ListAccounts 均回填，含展示字段，\r\n前端直接渲染，无需二次查询应用目录）"
+          "title": "可接入的应用清单（只读回传；GetAccount 与 ListAccounts 均回填，含展示字段，\n前端直接渲染，无需二次查询应用目录）"
         },
         "roleIds": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "title": "已绑角色 id（t_role.id，string 编码，只读回传）：与 role_code_list 同源且\r\n同序，按操作者数据范围过滤（ADR-0009）。绑定接口按 id 承载，前端据此回填\r\n已选角色，避免跨应用同名码无法反查唯一 id。"
+          "title": "已绑角色 id（t_role.id，string 编码，只读回传）：与 role_code_list 同源且\n同序，按操作者数据范围过滤（ADR-0009）。绑定接口按 id 承载，前端据此回填\n已选角色，避免跨应用同名码无法反查唯一 id。"
         }
       },
       "title": "用户信息（t_user 语义；不含密码摘要等敏感字段，宪法 XII）"
@@ -513,7 +513,7 @@
           "items": {
             "type": "string"
           },
-          "title": "接入应用 id 集合（string 编码）：必填，至少一个且必须已启用（数据边界 ADR 0008）；\r\n非 admin 只能创建接入应用包含操作者数据边界应用的用户"
+          "title": "接入应用 id 集合（string 编码）：必填，至少一个且必须已启用（数据边界 ADR 0008）；\n非 admin 只能创建接入应用包含操作者数据边界应用的用户"
         }
       }
     },

@@ -42,6 +42,15 @@ service AuthenticationService {
       body: "*"
     };
   }
+
+  // 登出：清除服务端下发的 HttpOnly authorization Cookie。
+  // 需要登录态（authOnly），调用方前端据此清除本地 localStorage token。
+  rpc Logout(google.protobuf.Empty) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/authentication/logout"
+      body: "*"
+    };
+  }
 }
 
 message CredentialAuthRequest {

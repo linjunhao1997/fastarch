@@ -19,6 +19,10 @@ export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   headers?: Record<string, string>;
+  /**
+   * 兼容保留：token 已统一走 HttpOnly Cookie，浏览器自动携带，前端不再控制。
+   * 保留字段避免调用方改动；登录接口仍传 true 以表达语义。
+   */
   skipToken?: boolean;
   /**
    * 不带数据范围头。自描述接口（profile / my-permissions / my-menu-tree）按登录态
@@ -28,13 +32,9 @@ export interface RequestOptions {
 }
 
 /**
- * 登录态 token 解析：本地仅保留 bearer token 供 Authorization 头使用。
- * IAM 同时下发 HttpOnly authorization Cookie，浏览器 JS 不可读；
- * CICD 等信赖方通过同主机 Cookie 做 SSO，不走前端 token 透传。
+ * 登录态 token 由 IAM 以 HttpOnly authorization Cookie 下发，浏览器自动携带；
+ * 前端 JS 不再持有 bearer token，消除 XSS 窃取令牌的风险。
  */
-export function getStoredToken(): string | null {
-  return localStorage.getItem('access_token');
-}
 
 function extractErrorMessage(data: unknown): string {
   if (data && typeof data === 'object') {
@@ -76,15 +76,9 @@ function resolveDataScopeCode(): string {
 export async function request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, headers = {}, skipToken = false, skipDataScope = false } = options;
 
-  const token = getStoredToken();
-
   const defaultHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-
-  if (!skipToken && token && typeof token === 'string' && token.trim().length > 0) {
-    defaultHeaders['Authorization'] = `Bearer ${token}`;
-  }
   // 数据范围选择信号：服务端校验 ∈ 接入集合后才作为数据归属。
   // skipToken（登录）/ skipDataScope（自描述接口）不带，避免陈旧 appCode 撞接入集合。
   const scopeCode = skipToken || skipDataScope ? '' : resolveDataScopeCode();

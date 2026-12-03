@@ -83,6 +83,9 @@ export const authApi = {
       body: data,
       skipToken: true,
     }),
+  /** 登出：服务端清除 HttpOnly authorization Cookie */
+  logout: () =>
+    request<void>('/authentication/logout', { method: 'POST' }),
 };
 
 export const permissionApi = {

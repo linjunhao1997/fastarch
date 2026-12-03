@@ -273,3 +273,48 @@ func TestPasswordAuthUnifiedLoginHomeScope(t *testing.T) {
 		t.Fatalf("admittedAppIds = %v, want explicit bindings", token.AdmittedAppIds)
 	}
 }
+
+// capturingStream 捕获 gRPC SetHeader 写入的 metadata，用于验证 Logout 下发的 Set-Cookie。
+type capturingStream struct {
+	grpc.ServerTransportStream
+	header metadata.MD
+}
+
+func (s *capturingStream) SetHeader(md metadata.MD) error {
+	if s.header == nil {
+		s.header = metadata.MD{}
+	}
+	for k, v := range md {
+		s.header[k] = append(s.header[k], v...)
+	}
+	return nil
+}
+
+func (s *capturingStream) SendHeader(md metadata.MD) error { return s.SetHeader(md) }
+
+func TestLogoutClearsAuthorizationCookie(t *testing.T) {
+	stream := &capturingStream{}
+	ctx := grpc.NewContextWithServerTransportStream(context.Background(), stream)
+	service := NewAuthenticationService(nil, nil, nil)
+
+	if _, err := service.Logout(ctx, &emptypb.Empty{}); err != nil {
+		t.Fatalf("Logout() error = %v", err)
+	}
+	cookies := stream.header.Get("Set-Cookie")
+	if len(cookies) == 0 {
+		t.Fatal("Logout() did not set Set-Cookie header")
+	}
+	joined := strings.Join(cookies, "; ")
+	if !strings.Contains(joined, auth.Authorization+"=") {
+		t.Errorf("Set-Cookie missing authorization cookie: %s", joined)
+	}
+	if !strings.Contains(joined, "Max-Age=0") && !strings.Contains(joined, "Max-Age=-1") {
+		t.Errorf("Set-Cookie does not expire the cookie: %s", joined)
+	}
+	if !strings.Contains(joined, "HttpOnly") {
+		t.Errorf("Set-Cookie missing HttpOnly: %s", joined)
+	}
+	if !strings.Contains(joined, "Path=/") {
+		t.Errorf("Set-Cookie missing Path=/: %s", joined)
+	}
+}

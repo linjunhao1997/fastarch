@@ -12,7 +12,7 @@ import {
   routes,
 } from '@/app/router';
 import { usePermissions } from '@/shared/hooks/permission-context';
-import { profileApi } from '@/iam/api/iam';
+import { authApi, profileApi } from '@/iam/api/iam';
 import { menuApi } from '@/shared/api/menu-dict-api';
 import { clearRequestDataScope } from '@/shared/api/request';
 import { clearConsole, getConsole } from '@/shared/api/app-context';
@@ -26,12 +26,19 @@ function clearCookie(name: string): void {
   document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;`;
 }
 
-function handleLogout(navigate: ReturnType<typeof useNavigate>) {
-  clearCookie('access_token');
-  localStorage.removeItem('access_token');
-  clearConsole();
-  clearRequestDataScope();
-  navigate('/login');
+async function handleLogout(navigate: ReturnType<typeof useNavigate>) {
+  try {
+    // 服务端清除 HttpOnly authorization Cookie；失败也要清理本地状态。
+    await authApi.logout();
+  } catch {
+    // 登出接口失败不阻断本地清理。
+  } finally {
+    clearCookie('access_token');
+    localStorage.removeItem('access_token');
+    clearConsole();
+    clearRequestDataScope();
+    navigate('/login');
+  }
 }
 
 // 路由直访守卫（重构 #4：权限码是唯一授权词汇）：未持有 handle.permission

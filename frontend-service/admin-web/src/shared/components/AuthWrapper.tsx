@@ -2,7 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Flex, Spin } from 'antd';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { LOGIN_PATH } from '@/app/routes';
-import { getStoredToken, clearRequestDataScope } from '@/shared/api/request';
+import { clearRequestDataScope } from '@/shared/api/request';
+import { profileApi } from '@/iam/api/iam';
 import { setConsole } from '@/shared/api/app-context';
 import { ConsoleProvider } from '@/shared/context/ConsoleContext';
 import { DataScopeProvider } from '@/shared/context/DataScopeContext';
@@ -24,15 +25,22 @@ export default function AuthWrapper({ consoleKind, children }: AuthWrapperProps)
   setConsole(consoleKind);
 
   useEffect(() => {
-    const token = getStoredToken();
-    if (!token || token.trim().length === 0) {
-      // 统一登录：所有控制台共用 IAM 登录页。
-      clearRequestDataScope();
-      const redirectPath = encodeURIComponent(window.location.pathname + window.location.search);
-      navigate(`${LOGIN_PATH}?redirect=${redirectPath}`);
-    } else {
-      setChecking(false);
-    }
+    let cancelled = false;
+    // 登录态由 HttpOnly Cookie 承载：用自描述接口探测，避免 JS 持有 token。
+    profileApi.get()
+      .then(() => {
+        if (!cancelled) setChecking(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        // 统一登录：所有控制台共用 IAM 登录页。
+        clearRequestDataScope();
+        const redirectPath = encodeURIComponent(window.location.pathname + window.location.search);
+        navigate(`${LOGIN_PATH}?redirect=${redirectPath}`);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [navigate, location.pathname, location.search]);
 
   if (checking) {
