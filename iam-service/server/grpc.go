@@ -59,7 +59,7 @@ func RunGrpcServer(ctx context.Context, cfg *conf.Config) error {
 			// 权限快照读穿回源函数注入鉴权拦截器（research.md D6-②）；
 			// 签名验签器注入 AK/SK 双轨分支（specs/009-ak-sk-auth T017）；
 			// appCode 解析器注入数据归属校验（appCode→appId + 接入集合校验）
-			grpc.ChainUnaryInterceptor(auth.Interceptor(rdb, service.NewPermissionSnapshotLoader(db), signatureStore, service.ResolveDataAppByCode(db), cfg.Iam.ApplicationId)),
+			grpc.ChainUnaryInterceptor(auth.Interceptor(rdb, service.NewPermissionSnapshotLoader(db), signatureStore, service.ResolveDataAppByCode(db), service.ResolveDataNamespaceByCode(db), cfg.Iam.ApplicationId)),
 			grpc.StatsHandler(otelgrpc.NewClientHandler()),
 		),
 	)
@@ -72,6 +72,7 @@ func RunGrpcServer(ctx context.Context, cfg *conf.Config) error {
 	iam_v1.RegisterAccountServiceServer(s, service.NewAccountService(db, rdb))
 	iam_v1.RegisterAuthorizationServiceServer(s, service.NewAuthorizationService(db, rdb))
 	iam_v1.RegisterApplicationServiceServer(s, service.NewApplicationService(db))
+	iam_v1.RegisterNamespaceServiceServer(s, service.NewNamespaceService(db))
 	iam_v1.RegisterAccessCredentialServiceServer(s, service.NewAccessCredentialService(db, rdb, credentialAES, credentialMaxPerAccount))
 	iam_v1.RegisterMenuServiceServer(s, service.NewMenuService(db))
 	iam_v1.RegisterDictServiceServer(s, service.NewDictService(db))

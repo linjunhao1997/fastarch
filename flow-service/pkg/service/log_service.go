@@ -26,7 +26,7 @@ func (s *LogService) ListEvents(ctx context.Context, req *flow_v1.ListEventsRequ
 	}
 
 	q := s.host.DB.WithContext(ctx).Model(&model.Event{}).
-		Where(model.EventColumnApplicationId, s.host.AppId)
+		Where(model.EventColumnNamespaceId, dataNamespaceId(ctx, 1))
 	if e := req.GetEntity(); e != "" {
 		q = q.Where(model.EventColumnEntity, e)
 	}

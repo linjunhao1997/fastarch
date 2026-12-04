@@ -107,4 +107,12 @@ var (
 	ErrCredentialAppNotAdmitted = NewErrorWithCode("1001069", codes.PermissionDenied, errors.New("凭证归属应用不在该用户的接入范围内"))
 	// AK/SK 凭证认证失败：AK 不存在 / 凭证停用或过期 / SK 不匹配，统一语义不泄露账号存在性
 	ErrCredentialAuthFailed = NewErrorWithCode("1001070", codes.Unauthenticated, errors.New("凭证无效或已过期"))
+	// 数据命名空间域（ADR-0010）
+	ErrNamespaceNotFoundForScope = NewErrorWithCode("1001071", codes.NotFound, errors.New("数据命名空间不存在或未启用"))
+	ErrNamespaceNotFound         = NewErrorWithCode("1001072", codes.NotFound, errors.New("数据命名空间不存在"))
+	ErrNamespaceCodeDuplicated   = NewErrorWithCode("1001073", codes.AlreadyExists, errors.New("数据命名空间编码已被占用"))
+	ErrNamespaceReferenced       = NewErrorWithCode("1001074", codes.FailedPrecondition, errors.New("数据命名空间已被用户绑定或业务数据引用，请先解除"))
+	ErrNamespaceAdminRequired    = NewErrorWithCode("1001075", codes.PermissionDenied, errors.New("数据命名空间管理仅限管理员操作"))
+	ErrNamespaceUpdateBusy       = NewErrorWithCode("1001076", codes.FailedPrecondition, errors.New("数据命名空间已被他人修改，请刷新后重试"))
+	ErrNamespaceAccessDenied     = NewErrorWithCode("1001077", codes.PermissionDenied, errors.New("无权访问任何数据命名空间"))
 )

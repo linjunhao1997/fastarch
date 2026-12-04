@@ -2,8 +2,8 @@
  * 统一登录回归：
  *  1) 只有 IAM 登录端点，sender 不再有登录入口；
  *  2) token 不落 localStorage：后端 Set-Cookie 为 HttpOnly，前端 JS 不可读；
- *  3) 登录时清空上一会话 console / data scope，避免陈旧 appCode 撞新用户接入集合；
- *  4) profile 等自描述接口不带 X-Fa-App-Code，否则「先拿接入集合再校验范围」会死锁。
+ *  3) 登录时清空上一会话 console / data scope，避免陈旧 namespaceCode 撞新用户准入集合；
+ *  4) profile 等自描述接口不带 X-Fa-Namespace-Code，否则「先拿准入集合再校验范围」会死锁（ADR-0010）。
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App } from 'antd';
@@ -36,6 +36,7 @@ describe('统一登录态持久化与范围清理', () => {
         username: 'admin',
         isAdmin: false,
         applications: [{ id: '2', code: 'sender', name: '消息中心', status: 'enabled' }],
+        namespaces: [{ id: '10', code: 'org_a', type: 'organization', name: '组织A', status: 'enabled' }],
       });
     }
     return okJson({});
@@ -43,7 +44,7 @@ describe('统一登录态持久化与范围清理', () => {
 
   beforeEach(() => {
     localStorage.clear();
-    localStorage.setItem('data_scope_app_code', 'stale-app');
+    localStorage.setItem('data_scope_namespace_code', 'stale-namespace');
     setConsole('sender');
     document.cookie = 'access_token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
     vi.stubGlobal('fetch', fetchMock);
@@ -78,7 +79,7 @@ describe('统一登录态持久化与范围清理', () => {
     await loginThroughPage();
     expect(localStorage.getItem('access_token')).toBeNull();
     expect(document.cookie).not.toContain('access_token=');
-    expect(localStorage.getItem('data_scope_app_code')).toBeNull();
+    expect(localStorage.getItem('data_scope_namespace_code')).toBeNull();
     expect(localStorage.getItem('app_console')).toBeNull();
   });
 
@@ -88,10 +89,10 @@ describe('统一登录态持久化与范围清理', () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/sender/authentication'))).toBe(false);
   });
 
-  it('profile 请求走 HttpOnly Cookie（credentials:include），不带 Authorization 与 X-Fa-App-Code', async () => {
+  it('profile 请求走 HttpOnly Cookie（credentials:include），不带 Authorization 与 X-Fa-Namespace-Code', async () => {
     await loginThroughPage();
-    // 模拟已选中数据范围：自描述接口仍不得携带 appCode。
-    localStorage.setItem('data_scope_app_code', 'sender');
+    // 模拟已选中数据范围：自描述接口仍不得携带 namespaceCode。
+    localStorage.setItem('data_scope_namespace_code', 'org_a');
     fetchMock.mockClear();
 
     await profileApi.get();
@@ -101,7 +102,7 @@ describe('统一登录态持久化与范围清理', () => {
     const headers = (call?.[1] as RequestInit).headers as Record<string, string>;
     expect(headers.Authorization).toBeUndefined();
     expect((call?.[1] as RequestInit).credentials).toBe('include');
-    expect(headers['X-Fa-App-Code']).toBeUndefined();
+    expect(headers['X-Fa-Namespace-Code']).toBeUndefined();
   });
 
   it('登录成功后落点为控制台选择页', () => {

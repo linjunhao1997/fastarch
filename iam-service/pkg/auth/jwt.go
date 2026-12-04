@@ -68,10 +68,12 @@ type CustomClaims struct {
 	Username string `json:"username"`
 	Roles    string `json:"roles"`
 	IsAdmin  bool   `json:"isAdmin"`
-	// AdmittedAppIds 为签发时快照的用户接入应用集合（home + t_r_user_application）。
-	// 运行时校验 x-fa-app-code 是否为其中之一：授权来自签名 claim，header 仅为选择信号。
-	// 复制切片入 claim，避免调用方后续修改影响令牌。
+	// AdmittedAppIds 为签发时快照的用户控制台准入应用集合（t_r_user_application，ADR-0010 后
+	// 不再承担数据隔离）。保留以兼容既有调用方。
 	AdmittedAppIds []int64 `json:"admittedAppIds"`
+	// AdmittedNamespaceIds 为签发时快照的用户数据命名空间集合（t_r_user_namespace，ADR-0010）。
+	// 运行时校验 x-fa-namespace-code 是否为其中之一：授权来自签名 claim，header 仅为选择信号。
+	AdmittedNamespaceIds []int64 `json:"admittedNamespaceIds"`
 	jwt.RegisteredClaims
 }
 
@@ -82,8 +84,10 @@ type ClaimsParam struct {
 	IsAdmin        bool      `json:"isAdmin"`
 	// Jti 令牌唯一标识：作为服务端 app 上下文映射（app:ctx:{jti}）的键。
 	Jti string `json:"jti"`
-	// AdmittedAppIds 用户可切换的数据归属应用集合；admin 可为空（旁路校验）。
+	// AdmittedAppIds 用户可进入的控制台应用集合（ADR-0010 后不用于数据隔离）。
 	AdmittedAppIds []int64 `json:"admittedAppIds"`
+	// AdmittedNamespaceIds 用户可切换的数据归属命名空间集合；admin 可为空（旁路校验）。
+	AdmittedNamespaceIds []int64 `json:"admittedNamespaceIds"`
 }
 
 func GenerateJWT(param ClaimsParam) (string, error) {
@@ -92,11 +96,14 @@ func GenerateJWT(param ClaimsParam) (string, error) {
 	}
 	admitted := make([]int64, len(param.AdmittedAppIds))
 	copy(admitted, param.AdmittedAppIds)
+	admittedNs := make([]int64, len(param.AdmittedNamespaceIds))
+	copy(admittedNs, param.AdmittedNamespaceIds)
 	claims := &CustomClaims{
-		UserId:         param.UserId,
-		Username:       param.Username,
-		IsAdmin:        param.IsAdmin,
-		AdmittedAppIds: admitted,
+		UserId:               param.UserId,
+		Username:             param.Username,
+		IsAdmin:              param.IsAdmin,
+		AdmittedAppIds:       admitted,
+		AdmittedNamespaceIds: admittedNs,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        param.Jti,
 			ExpiresAt: jwt.NewNumericDate(param.ExpirationTime),

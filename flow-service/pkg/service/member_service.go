@@ -509,7 +509,7 @@ func (h *Host) taskStats(ctx context.Context, roleId int64) (ready, blocked int6
 // openQuestionCount 统计发往某角色的 open 问题；roleId<=0 时统计全应用。
 func (h *Host) openQuestionCount(ctx context.Context, roleId int64, taskId int64) (int64, error) {
 	q := h.DB.WithContext(ctx).Model(&model.Question{}).
-		Where(model.QuestionColumnApplicationId, h.AppId).
+		Where(model.QuestionColumnNamespaceId, dataNamespaceId(ctx, 1)).
 		Where(model.QuestionColumnStatus, model.QuestionStatusOpen).
 		Where(model.QuestionColumnIsDeleted, false)
 	if roleId > 0 {

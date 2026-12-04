@@ -26,7 +26,7 @@ export interface RequestOptions {
   skipToken?: boolean;
   /**
    * 不带数据范围头。自描述接口（profile / my-permissions / my-menu-tree）按登录态
-   * 返回，不按数据归属过滤；若携带陈旧 appCode 会被接入校验拒绝，导致启动死锁。
+   * 返回，不按数据归属过滤；若携带陈旧 namespaceCode 会被准入校验拒绝，导致启动死锁。
    */
   skipDataScope?: boolean;
 }
@@ -46,15 +46,15 @@ function extractErrorMessage(data: unknown): string {
   return '';
 }
 
-/** 当前数据范围应用 code（由 DataScopeProvider 设置，模块级避免循环依赖）。 */
+/** 当前数据范围 namespace code（由 DataScopeProvider 设置，模块级避免循环依赖）。 */
 let currentDataScopeCode = '';
-const DATA_SCOPE_STORAGE_KEY = 'data_scope_app_code';
+const DATA_SCOPE_STORAGE_KEY = 'data_scope_namespace_code';
 
 export function setRequestDataScope(code: string): void {
   currentDataScopeCode = code;
 }
 
-/** 登录/登出时清空范围：避免上一会话的 appCode 撞进新用户的接入集合。 */
+/** 登录/登出时清空范围：避免上一会话的 namespaceCode 撞进新用户的准入集合。 */
 export function clearRequestDataScope(): void {
   currentDataScopeCode = '';
   try {
@@ -79,11 +79,11 @@ export async function request<T>(endpoint: string, options: RequestOptions = {})
   const defaultHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-  // 数据范围选择信号：服务端校验 ∈ 接入集合后才作为数据归属。
-  // skipToken（登录）/ skipDataScope（自描述接口）不带，避免陈旧 appCode 撞接入集合。
+  // 数据范围信号（ADR-0010）：服务端校验 ∈ namespace 准入集合后才作为数据归属。
+  // skipToken（登录）/ skipDataScope（自描述接口）不带，避免陈旧 namespaceCode 撞准入集合。
   const scopeCode = skipToken || skipDataScope ? '' : resolveDataScopeCode();
   if (scopeCode) {
-    defaultHeaders['X-Fa-App-Code'] = scopeCode;
+    defaultHeaders['X-Fa-Namespace-Code'] = scopeCode;
   }
 
   const response = await fetch(endpoint, {

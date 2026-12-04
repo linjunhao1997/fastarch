@@ -25,6 +25,7 @@ func init() {
 		RUserRole{},
 		RRolePermission{},
 		RUserApplication{},
+		RUserNamespace{},
 		// 主表（菜单/字典模型来自 contrib，ADR 0001）
 		User{},
 		Role{},
@@ -33,6 +34,7 @@ func init() {
 		contribmodel.DictType{},
 		contribmodel.DictItem{},
 		Application{},
+		Namespace{},
 		AccessCredential{},
 	)
 }

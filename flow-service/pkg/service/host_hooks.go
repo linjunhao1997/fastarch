@@ -21,6 +21,16 @@ func fixedApplicationId(appId int64) func(context.Context) (int64, error) {
 	return func(context.Context) (int64, error) { return appId, nil }
 }
 
+// dataNamespaceId 返回业务数据隔离命名空间 id（ADR-0010）。
+// 优先取 IAM 校验后由拦截器注入 ctx 的 data namespace id；未注入（<=0）时回落到宿主默认值。
+// 注意：菜单/字典/t_work_role 等按 application_id 隔离的功能配置不走这里。
+func dataNamespaceId(ctx context.Context, fallback int64) int64 {
+	if ns := authz.GetDataNamespaceId(ctx); ns > 0 {
+		return ns
+	}
+	return fallback
+}
+
 // validateFlowPermissionCode 校验菜单展示码：格式合法且服务段属于 flow。
 func validateFlowPermissionCode(_ context.Context, _ int64, code string) error {
 	if !permissionCodePattern.MatchString(code) {

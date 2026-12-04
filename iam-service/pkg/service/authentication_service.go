@@ -119,25 +119,32 @@ func (a AuthenticationService) issueAccessToken(ctx context.Context, user model.
 		return "", 0, err
 	}
 
-	// 接入集合快照写入 JWT：运行时数据归属校验以此为准（授权来自签名，
-	// header appCode 仅是选择信号）。接入集合 = t_r_user_application 显式绑定。
+	// 控制台准入快照（ADR-0010 后仅表达可进入哪些应用，不再承担数据隔离）。
 	admittedAppIds, err := loadAdmittedAppIds(ctx, a.db, user.Id)
 	if err != nil {
 		slog.Warn("load admitted apps for jwt failed", "account_id", user.Id, "error", err)
 		return "", 0, err
 	}
-	// ADR 0008：非 admin 只需属于某应用即可登录——隐含必须至少接入一个应用。
+	// 数据准入快照写入 JWT：运行时 namespace 数据范围校验以此为准（授权来自签名，
+	// header namespaceCode 仅是选择信号）。集合 = t_r_user_namespace 显式绑定。
+	admittedNamespaceIds, err := loadAdmittedNamespaceIds(ctx, a.db, user.Id)
+	if err != nil {
+		slog.Warn("load admitted namespaces for jwt failed", "account_id", user.Id, "error", err)
+		return "", 0, err
+	}
+	// ADR-0010：非 admin 必须至少绑定一个数据命名空间才能登录（无数据可见则无意义）。
 	// 此处是唯一的登录期 fail-closed 门槛（admin 旁路）。
-	if !isAdmin && len(admittedAppIds) == 0 {
-		return "", 0, ErrApplicationAccessDenied
+	if !isAdmin && len(admittedNamespaceIds) == 0 {
+		return "", 0, ErrNamespaceAccessDenied
 	}
 	jwtStr, err := auth.GenerateJWT(auth.ClaimsParam{
-		UserId:         cast.ToString(user.Id),
-		Username:       user.Username,
-		ExpirationTime: time.Now().Add(jwtDuration),
-		IsAdmin:        isAdmin,
-		Jti:            cast.ToString(krand.NewID()),
-		AdmittedAppIds: admittedAppIds,
+		UserId:               cast.ToString(user.Id),
+		Username:             user.Username,
+		ExpirationTime:       time.Now().Add(jwtDuration),
+		IsAdmin:              isAdmin,
+		Jti:                  cast.ToString(krand.NewID()),
+		AdmittedAppIds:       admittedAppIds,
+		AdmittedNamespaceIds: admittedNamespaceIds,
 	})
 	if err != nil {
 		return "", 0, err
@@ -233,6 +240,11 @@ func (a AuthenticationService) GetMyProfile(ctx context.Context, empty *emptypb.
 		slog.Warn("load admitted applications for profile failed", "account_id", accountId, "error", err)
 		return nil, err
 	}
+	admittedNamespaces, err := loadAdmittedNamespaceSummaries(ctx, a.db, user.Id, isAdmin)
+	if err != nil {
+		slog.Warn("load admitted namespaces for profile failed", "account_id", accountId, "error", err)
+		return nil, err
+	}
 	return &iam_v1.GetMyProfileResponse{
 		Id:           cast.ToString(user.Id),
 		Username:     user.Username,
@@ -243,6 +255,7 @@ func (a AuthenticationService) GetMyProfile(ctx context.Context, empty *emptypb.
 		CreateTime:   timestamppb.New(user.CreateTime),
 		IsAdmin:      isAdmin,
 		Applications: admittedApps,
+		Namespaces:   admittedNamespaces,
 	}, nil
 }
 

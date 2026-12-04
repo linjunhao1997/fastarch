@@ -44,10 +44,11 @@ func NewHomepageService(db *gorm.DB, applicationId int64, application ...*common
 
 // GetHomepage 读取草稿 + 已发布 + 版本；无配置时回落内置默认首页。
 func (s *HomepageService) GetHomepage(ctx context.Context, _ *home_v1.GetHomepageRequest) (*home_v1.Homepage, error) {
+	namespaceId := dataNamespaceId(ctx, 1)
 	var h model.Homepage
 	err := s.db.WithContext(ctx).
 		Select(model.HomepageFields).
-		Where(model.HomepageColumnApplicationId, s.applicationId).
+		Where(model.HomepageColumnNamespaceId, namespaceId).
 		First(&h).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return s.defaultHomepage(), nil
@@ -63,13 +64,14 @@ func (s *HomepageService) SaveDraft(ctx context.Context, req *home_v1.SaveDraftR
 	if err := validateHomepageJSON(req.ContentJson); err != nil {
 		return nil, err
 	}
+	namespaceId := dataNamespaceId(ctx, 1)
 	now := time.Now()
 	operator := operatorFromContext(ctx)
 
 	var h model.Homepage
 	err := s.db.WithContext(ctx).
 		Select(model.HomepageFields).
-		Where(model.HomepageColumnApplicationId, s.applicationId).
+		Where(model.HomepageColumnNamespaceId, namespaceId).
 		First(&h).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		if req.ExpectedVersion > 0 {
@@ -77,7 +79,8 @@ func (s *HomepageService) SaveDraft(ctx context.Context, req *home_v1.SaveDraftR
 		}
 		h = model.Homepage{
 			Id:            krand.NewID(),
-			ApplicationId: s.applicationId,
+			ApplicationId: s.applicationId, // 系统标记，不参与业务隔离
+			NamespaceId:   namespaceId,
 			DraftJson:     req.ContentJson,
 			Version:       1,
 			CreatedBy:     operator,
@@ -124,13 +127,14 @@ func (s *HomepageService) SaveDraft(ctx context.Context, req *home_v1.SaveDraftR
 
 // PublishHomepage 把当前草稿复制为已发布版本，记录发布时间。
 func (s *HomepageService) PublishHomepage(ctx context.Context, req *home_v1.PublishHomepageRequest) (*home_v1.Homepage, error) {
+	namespaceId := dataNamespaceId(ctx, 1)
 	now := time.Now()
 	operator := operatorFromContext(ctx)
 
 	var h model.Homepage
 	err := s.db.WithContext(ctx).
 		Select(model.HomepageFields).
-		Where(model.HomepageColumnApplicationId, s.applicationId).
+		Where(model.HomepageColumnNamespaceId, namespaceId).
 		First(&h).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && strings.TrimSpace(h.DraftJson) == "") {
 		return nil, ErrHomepageNothingToPublish
@@ -161,7 +165,8 @@ func (s *HomepageService) PublishHomepage(ctx context.Context, req *home_v1.Publ
 			return ErrHomepageVersionConflict
 		}
 		release := model.HomepageRelease{
-			ApplicationId: s.applicationId,
+			ApplicationId: s.applicationId, // 系统标记，不参与业务隔离
+			NamespaceId:   namespaceId,
 			Version:       newVersion,
 			ContentJson:   h.DraftJson,
 			PublishedAt:   &now,
@@ -173,7 +178,7 @@ func (s *HomepageService) PublishHomepage(ctx context.Context, req *home_v1.Publ
 		if err := tx.Create(&release).Error; err != nil {
 			return err
 		}
-		return pruneHomepageReleases(tx, s.applicationId, maxHomepageReleases)
+		return pruneHomepageReleases(tx, namespaceId, maxHomepageReleases)
 	})
 	if err != nil {
 		return nil, err
@@ -190,10 +195,11 @@ func (s *HomepageService) PublishHomepage(ctx context.Context, req *home_v1.Publ
 
 // GetPublishedHomepage 只返回已发布版本；未发布返回空内容。
 func (s *HomepageService) GetPublishedHomepage(ctx context.Context, _ *home_v1.GetPublishedHomepageRequest) (*home_v1.PublishedHomepage, error) {
+	namespaceId := dataNamespaceId(ctx, 1)
 	var h model.Homepage
 	err := s.db.WithContext(ctx).
 		Select(model.HomepageFields).
-		Where(model.HomepageColumnApplicationId, s.applicationId).
+		Where(model.HomepageColumnNamespaceId, namespaceId).
 		First(&h).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return &home_v1.PublishedHomepage{}, nil
@@ -221,10 +227,11 @@ func (s *HomepageService) ListHomepageReleases(ctx context.Context, req *home_v1
 		pageSize = maxHomepageReleases
 	}
 
+	namespaceId := dataNamespaceId(ctx, 1)
 	var releases []model.HomepageRelease
 	if err := s.db.WithContext(ctx).
 		Select(model.HomepageReleaseFields).
-		Where(model.HomepageReleaseColumnApplicationId, s.applicationId).
+		Where(model.HomepageReleaseColumnNamespaceId, namespaceId).
 		Order("published_at DESC, id DESC").
 		Limit(pageSize).
 		Find(&releases).Error; err != nil {
@@ -235,7 +242,7 @@ func (s *HomepageService) ListHomepageReleases(ctx context.Context, req *home_v1
 	currentVersion := int64(0)
 	err := s.db.WithContext(ctx).
 		Select(model.HomepageColumnVersion).
-		Where(model.HomepageColumnApplicationId, s.applicationId).
+		Where(model.HomepageColumnNamespaceId, namespaceId).
 		First(&h).Error
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
@@ -269,10 +276,11 @@ func (s *HomepageService) RollbackHomepage(ctx context.Context, req *home_v1.Rol
 		return nil, ErrInvalidHomepageReleaseVersion
 	}
 
+	namespaceId := dataNamespaceId(ctx, 1)
 	var h model.Homepage
 	err := s.db.WithContext(ctx).
 		Select(model.HomepageFields).
-		Where(model.HomepageColumnApplicationId, s.applicationId).
+		Where(model.HomepageColumnNamespaceId, namespaceId).
 		First(&h).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrHomepageNotFound
@@ -284,7 +292,7 @@ func (s *HomepageService) RollbackHomepage(ctx context.Context, req *home_v1.Rol
 	var release model.HomepageRelease
 	err = s.db.WithContext(ctx).
 		Select(model.HomepageReleaseFields).
-		Where(model.HomepageReleaseColumnApplicationId, s.applicationId).
+		Where(model.HomepageReleaseColumnNamespaceId, namespaceId).
 		Where(model.HomepageReleaseColumnVersion, req.GetVersion()).
 		First(&release).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -321,7 +329,8 @@ func (s *HomepageService) RollbackHomepage(ctx context.Context, req *home_v1.Rol
 		}
 
 		snapshot := model.HomepageRelease{
-			ApplicationId: s.applicationId,
+			ApplicationId: s.applicationId, // 系统标记，不参与业务隔离
+			NamespaceId:   namespaceId,
 			Version:       newVersion,
 			ContentJson:   release.ContentJson,
 			PublishedAt:   &now,
@@ -334,7 +343,7 @@ func (s *HomepageService) RollbackHomepage(ctx context.Context, req *home_v1.Rol
 		if err := tx.Create(&snapshot).Error; err != nil {
 			return err
 		}
-		return pruneHomepageReleases(tx, s.applicationId, maxHomepageReleases)
+		return pruneHomepageReleases(tx, namespaceId, maxHomepageReleases)
 	})
 	if err != nil {
 		return nil, err
@@ -350,10 +359,10 @@ func (s *HomepageService) RollbackHomepage(ctx context.Context, req *home_v1.Rol
 }
 
 // pruneHomepageReleases 只保留最新 keep 条快照，避免发布历史无限膨胀。
-func pruneHomepageReleases(tx *gorm.DB, applicationId int64, keep int) error {
+func pruneHomepageReleases(tx *gorm.DB, namespaceId int64, keep int) error {
 	var staleIds []int64
 	if err := tx.Model(&model.HomepageRelease{}).
-		Where(model.HomepageReleaseColumnApplicationId, applicationId).
+		Where(model.HomepageReleaseColumnNamespaceId, namespaceId).
 		Order("published_at DESC, id DESC").
 		Offset(keep).
 		Limit(1000).
@@ -363,7 +372,7 @@ func pruneHomepageReleases(tx *gorm.DB, applicationId int64, keep int) error {
 	if len(staleIds) == 0 {
 		return nil
 	}
-	return tx.Where(model.HomepageReleaseColumnApplicationId, applicationId).
+	return tx.Where(model.HomepageReleaseColumnNamespaceId, namespaceId).
 		Where(model.HomepageReleaseColumnId+" IN ?", staleIds).
 		Delete(&model.HomepageRelease{}).Error
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cast"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"iam-service/pkg/auth"
 	"iam-service/pkg/constant"
@@ -64,6 +65,13 @@ func createTestUser(t *testing.T, db *gorm.DB, id int64, username string, versio
 	}
 	if err := db.Create(&user).Error; err != nil {
 		t.Fatalf("create user: %v", err)
+	}
+	// ADR-0010：模拟迁移 000022 的存量回填，测试用户默认绑定默认命名空间，
+	// 否则非 admin 登录会因无数据准入被拒绝。
+	if err := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&model.RUserNamespace{
+		UserId: id, NamespaceId: 1,
+	}).Error; err != nil {
+		t.Fatalf("create test user namespace binding: %v", err)
 	}
 	return user
 }

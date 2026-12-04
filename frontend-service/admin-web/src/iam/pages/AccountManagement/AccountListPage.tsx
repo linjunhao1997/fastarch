@@ -11,7 +11,7 @@ import { EmptyState, ErrorState } from '@/shared/components/states';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
 import { usePermissions } from '@/shared/hooks/permission-context';
 import { useTableQuery } from '@/shared/hooks/useTableQuery';
-import type { Account, AccountApplication } from '@/iam/types';
+import type { Account, AccountApplication, MyProfileNamespace } from '@/iam/types';
 import { ACTIONS, buildSuccessMessage } from '@/shared/types/copywriting';
 import { PERMISSIONS } from '@/shared/types/permissions';
 import { formatDateTime } from '@/shared/utils/datetime';
@@ -61,7 +61,7 @@ export default function AccountListPage() {
           : '—',
     },
     {
-      title: '接入应用',
+      title: '接入应用（功能）',
       dataIndex: 'applications',
       key: 'applications',
       render: (applications: AccountApplication[] | undefined) =>
@@ -69,6 +69,19 @@ export default function AccountListPage() {
           ? <Flex gap={4} wrap>{applications.map((app) => (
               <Tag key={app.id} color="geekblue">
                 {app.status === 'enabled' ? `${app.name}（${app.code}）` : `${app.name}（${app.code}·已停用）`}
+              </Tag>
+            ))}</Flex>
+          : '—',
+    },
+    {
+      title: '数据命名空间',
+      dataIndex: 'namespaces',
+      key: 'namespaces',
+      render: (spaces: MyProfileNamespace[] | undefined) =>
+        spaces && spaces.length > 0
+          ? <Flex gap={4} wrap>{spaces.map((space) => (
+              <Tag key={space.id} color="green">
+                {space.status === 'enabled' ? `${space.name}（${space.code}）` : `${space.name}（${space.code}·已停用）`}
               </Tag>
             ))}</Flex>
           : '—',
@@ -94,7 +107,7 @@ export default function AccountListPage() {
             <Button type="link" onClick={() => setBindRolesAccount(record)}>{ACTIONS.bindRoles}</Button>
           ) : null}
           {canAssignApps ? (
-            <Button type="link" onClick={() => setAssignAppsAccount(record)}>分配应用</Button>
+            <Button type="link" onClick={() => setAssignAppsAccount(record)}>分配接入维度</Button>
           ) : null}
           {canDelete ? (
             <Button
@@ -209,7 +222,7 @@ export default function AccountListPage() {
         onClose={() => setAssignAppsAccount(null)}
         onSuccess={async () => {
           await tableQuery.refresh();
-          message.success('分配应用成功');
+          message.success('分配接入维度成功');
         }}
       />
     </div>

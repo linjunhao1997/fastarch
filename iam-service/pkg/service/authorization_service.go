@@ -74,12 +74,13 @@ func loadAccountPermissionSnapshot(ctx context.Context, rdb *redis.Client, db *g
 }
 
 func (a *AuthorizationService) CheckPermission(ctx context.Context, request *iam_v1.CheckPermissionRequest) (*iam_v1.CheckPermissionResponse, error) {
-	// 数据归属应用：拦截器已校验 appCode ∈ 接入集合并注入 ctx；回传给下游服务
-	// （如 sender）作为数据隔离依据。未带 appCode 时为 0，下游按其默认应用回落。
+	// 数据归属：拦截器已校验 header ∈ 接入集合并注入 ctx；回传给下游服务作为隔离依据。
+	// dataAppId 仅用于功能配置归属展示；dataNamespaceId 是业务数据隔离键（ADR-0010）。
 	dataAppId := auth.GetDataAppId(ctx)
+	dataNamespaceId := auth.GetDataNamespaceId(ctx)
 	// 权限码是唯一授权词汇（011 裁决）：直接按码匹配快照
 	if auth.IsAdminFromContext(ctx) {
-		return &iam_v1.CheckPermissionResponse{Ok: true, DataAppId: dataAppId}, nil
+		return &iam_v1.CheckPermissionResponse{Ok: true, DataAppId: dataAppId, DataNamespaceId: dataNamespaceId}, nil
 	}
 	accountId := auth.GetAccountId(ctx)
 	permKeys, err := loadAccountPermissionSnapshot(ctx, a.rdb, a.db, accountId)
@@ -89,12 +90,12 @@ func (a *AuthorizationService) CheckPermission(ctx context.Context, request *iam
 	for _, key := range permKeys {
 		if key == request.PermissionCode {
 			return &iam_v1.CheckPermissionResponse{
-				Ok: true, DataAppId: dataAppId,
+				Ok: true, DataAppId: dataAppId, DataNamespaceId: dataNamespaceId,
 			}, nil
 		}
 	}
 	return &iam_v1.CheckPermissionResponse{
-		Ok: false, DataAppId: dataAppId,
+		Ok: false, DataAppId: dataAppId, DataNamespaceId: dataNamespaceId,
 	}, nil
 }
 

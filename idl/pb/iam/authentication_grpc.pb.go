@@ -31,9 +31,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type AuthenticationServiceClient interface {
 	// 密码认证：identifier 即登录标识（username 或 email，服务端双路径查询）。
-	// 目标应用由 gRPC metadata 的 application_code 决定（人机边界认 code）。
-	// 自有控制台登录可不带该 metadata（缺省回退 iam 应用）；外部应用（如 sender）
-	// 经内部 gRPC 调用时在出站 metadata 中携带自身 code，登录即锁定所属应用。
+	// 统一登录入口（ADR-0008/0010）：令牌不带应用上下文，登录后选控制台与数据范围。
 	PasswordAuth(ctx context.Context, in *PasswordAuthRequest, opts ...grpc.CallOption) (*PasswordAuthResponse, error)
 	// 获取当前登录用户的个人信息（基本信息）
 	// 仅凭登录态（JWT accountId）返回，不接收用户标识参数
@@ -96,9 +94,7 @@ func (c *authenticationServiceClient) Logout(ctx context.Context, in *emptypb.Em
 // for forward compatibility
 type AuthenticationServiceServer interface {
 	// 密码认证：identifier 即登录标识（username 或 email，服务端双路径查询）。
-	// 目标应用由 gRPC metadata 的 application_code 决定（人机边界认 code）。
-	// 自有控制台登录可不带该 metadata（缺省回退 iam 应用）；外部应用（如 sender）
-	// 经内部 gRPC 调用时在出站 metadata 中携带自身 code，登录即锁定所属应用。
+	// 统一登录入口（ADR-0008/0010）：令牌不带应用上下文，登录后选控制台与数据范围。
 	PasswordAuth(context.Context, *PasswordAuthRequest) (*PasswordAuthResponse, error)
 	// 获取当前登录用户的个人信息（基本信息）
 	// 仅凭登录态（JWT accountId）返回，不接收用户标识参数

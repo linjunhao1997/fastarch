@@ -15,9 +15,7 @@ import "buf/validate/validate.proto";
 // 认证服务
 service AuthenticationService {
   // 密码认证：identifier 即登录标识（username 或 email，服务端双路径查询）。
-  // 目标应用由 gRPC metadata 的 application_code 决定（人机边界认 code）。
-  // 自有控制台登录可不带该 metadata（缺省回退 iam 应用）；外部应用（如 sender）
-  // 经内部 gRPC 调用时在出站 metadata 中携带自身 code，登录即锁定所属应用。
+  // 统一登录入口（ADR-0008/0010）：令牌不带应用上下文，登录后选控制台与数据范围。
   rpc PasswordAuth(PasswordAuthRequest) returns (PasswordAuthResponse) {
     option (google.api.http) = {
       post: "/authentication/password-auth"
@@ -90,9 +88,12 @@ message GetMyProfileResponse {
   google.protobuf.Timestamp create_time = 7;  // 创建时间
   // 是否 admin 角色（只读回传，服务端派生）：前端据此决定是否放开数据边界 UI
   bool is_admin = 9;
-  // 用户可切换的数据归属应用清单（接入集合）：登录后应用选择页与左上角
-  // 数据范围下拉的唯一数据源。admin 返回全部启用应用。
+  // 用户可进入的控制台应用清单（ADR-0010 后语义收窄）：仅表达功能入口准入，
+  // 不再承担数据隔离。admin 返回全部启用应用。
   repeated common.v1.ApplicationSummary applications = 10;
+  // 用户可切换的数据归属命名空间清单（ADR-0010）：登录后数据范围下拉的唯一数据源。
+  // 来自 t_r_user_namespace 绑定；admin 返回全部启用 namespace。
+  repeated common.v1.NamespaceSummary namespaces = 11;
   reserved 8;
   reserved "home_application_id";
 }

@@ -63,7 +63,7 @@ const contextIsAdmin = "auth.is_admin"
 //   - 无标记（服务间直连 gRPC）→ 校验 "rpc:<full_method>" 键。
 // hostAppId 是宿主固定 appId（iam=1），注入 ctx 供菜单/字典与管理域隔离使用；
 // 与令牌无关，不随用户 home 或请求 appCode 变化。
-func Interceptor(rdb *redis.Client, load PermissionLoader, store *SignatureStore, resolver AppResolver, hostAppId int64) grpc.UnaryServerInterceptor {
+func Interceptor(rdb *redis.Client, load PermissionLoader, store *SignatureStore, resolver AppResolver, nsResolver NamespaceResolver, hostAppId int64) grpc.UnaryServerInterceptor {
 	return func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp any, err error) {
 		if _, ok := notAuthMethod[info.FullMethod]; ok {
 			return handler(ctx, req)
@@ -76,7 +76,7 @@ func Interceptor(rdb *redis.Client, load PermissionLoader, store *SignatureStore
 
 		// 签名验签分支（specs/009-ak-sk-auth）：请求携带 AK 头即走 AK/SK 轨道
 		if len(md.Get(MetadataAccessKey)) > 0 {
-			return authenticateBySignature(ctx, rdb, load, store, md, info, handler, req, hostAppId)
+			return authenticateBySignature(ctx, rdb, load, store, md, info, handler, req, hostAppId, nsResolver)
 		}
 
 		// JWT 轨道（既有逻辑，FR-010a 双轨之另一轨）
@@ -106,6 +106,18 @@ func Interceptor(rdb *redis.Client, load PermissionLoader, store *SignatureStore
 			newCtx = WithDataAppId(newCtx, dataAppId)
 		}
 
+		// 数据归属命名空间（ADR-0010）：请求头 namespaceCode 是选择信号，
+		// 须校验 ∈ 签名 claim 的 admittedNamespaceIds（admin 旁路）后才注入。
+		// 未带 namespaceCode 时不注入，由服务层 fail-closed。
+		namespaceCode := NamespaceCodeFromMetadata(md)
+		if namespaceCode != "" {
+			dataNamespaceId, err := resolveNamespaceCode(namespaceCode, claims, nsResolver)
+			if err != nil {
+				return nil, err
+			}
+			newCtx = WithDataNamespaceId(newCtx, dataNamespaceId)
+		}
+
 		if isAdmin {
 			return handler(newCtx, req)
 		}
@@ -125,7 +137,7 @@ func Interceptor(rdb *redis.Client, load PermissionLoader, store *SignatureStore
 }
 
 // authenticateBySignature 签名验签分支：验签通过后以绑定用户身份复用统一权限判定。
-func authenticateBySignature(ctx context.Context, rdb *redis.Client, load PermissionLoader, store *SignatureStore, md metadata.MD, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler, req any, hostAppId int64) (any, error) {
+func authenticateBySignature(ctx context.Context, rdb *redis.Client, load PermissionLoader, store *SignatureStore, md metadata.MD, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler, req any, hostAppId int64, nsResolver NamespaceResolver) (any, error) {
 	if store == nil {
 		return nil, status.Error(codes.Unauthenticated, "signature authentication is not configured")
 	}

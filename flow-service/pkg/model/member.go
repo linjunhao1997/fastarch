@@ -6,6 +6,7 @@ import "time"
 // current_role_id 是一人多角色场景下"当前正在使用的角色"。
 type Member struct {
 	Id            int64      `gorm:"column:id;primaryKey"`
+	NamespaceId   int64      `gorm:"column:namespace_id;index"`
 	AccountId     int64      `gorm:"column:account_id;uniqueIndex:uk_member_account"`
 	Name          string     `gorm:"column:name;size:64"`
 	Title         string     `gorm:"column:title;size:64"`
@@ -22,6 +23,7 @@ func (Member) TableName() string { return "t_member" }
 
 const (
 	MemberColumnId            = "id"
+	MemberColumnNamespaceId   = "namespace_id"
 	MemberColumnAccountId     = "account_id"
 	MemberColumnName          = "name"
 	MemberColumnTitle         = "title"
@@ -35,7 +37,7 @@ const (
 )
 
 var MemberFields = []string{
-	MemberColumnId, MemberColumnAccountId, MemberColumnName, MemberColumnTitle,
+	MemberColumnId, MemberColumnNamespaceId, MemberColumnAccountId, MemberColumnName, MemberColumnTitle,
 	MemberColumnCurrentRoleId, MemberColumnVersion, MemberColumnIsDeleted,
 	MemberColumnCreatedBy, MemberColumnUpdatedBy,
 	MemberColumnCreateTime, MemberColumnUpdateTime,

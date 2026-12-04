@@ -13,9 +13,14 @@ const (
 	// contextDataAppId 是当前请求的数据归属应用（从 x-fa-app-code 解析），
 	// 与 contextApplicationId（宿主固定 appId，菜单/字典用）正交。
 	contextDataAppId = "auth.data_app_id"
-	// MetadataAppCode 是请求选择数据归属应用的头（网关小写透传进 metadata）。
-	// 它只是选择信号，须经 validateAppCodeAdmitted 校验后才可用。
+	// MetadataAppCode 是请求选择功能入口应用的头（网关小写透传进 metadata，ADR-0010
+	// 后不再承担数据隔离）。
 	MetadataAppCode = "x-fa-app-code"
+	// MetadataNamespaceCode 是请求选择数据归属命名空间的头（网关小写透传进 metadata，
+	// ADR-0010）。只是选择信号，须经准入校验后才可用。
+	MetadataNamespaceCode = "x-fa-namespace-code"
+	// contextDataNamespaceId 是当前请求的数据归属命名空间 id（从 namespaceCode 解析校验后注入）。
+	contextDataNamespaceId = "auth.data_namespace_id"
 )
 
 // GetTokenJti 返回当前请求令牌唯一标识（app 上下文映射键）；无令牌上下文为空串。
@@ -48,6 +53,16 @@ func GetDataAppId(ctx context.Context) int64 {
 // WithDataAppId 注入当前请求的数据归属应用 id。
 func WithDataAppId(ctx context.Context, appId int64) context.Context {
 	return context.WithValue(ctx, contextDataAppId, appId)
+}
+
+// GetDataNamespaceId 返回当前请求的数据归属命名空间 id（ADR-0010）；未注入时为 0。
+func GetDataNamespaceId(ctx context.Context) int64 {
+	return cast.ToInt64(ctx.Value(contextDataNamespaceId))
+}
+
+// WithDataNamespaceId 注入当前请求的数据归属命名空间 id。
+func WithDataNamespaceId(ctx context.Context, namespaceId int64) context.Context {
+	return context.WithValue(ctx, contextDataNamespaceId, namespaceId)
 }
 
 func GetAccountId(ctx context.Context) int64 {

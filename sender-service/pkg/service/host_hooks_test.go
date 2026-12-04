@@ -4,12 +4,13 @@ import (
 	"context"
 	"testing"
 
+	"github.com/go-dev-frame/sponge/pkg/krand"
 	common_v1 "github.com/linjunhao1997/idl/pb/common"
 	common_dict_v1 "github.com/linjunhao1997/idl/pb/common/dict"
-	"github.com/go-dev-frame/sponge/pkg/krand"
 	"gorm.io/gorm"
 
 	contribmodel "github.com/linjunhao1997/contrib/model"
+	"github.com/linjunhao1997/contrib/pkg/authz"
 	"sender-service/pkg/model"
 )
 
@@ -58,10 +59,10 @@ func TestMenuPermissionCodeValidation(t *testing.T) {
 		wantErr bool
 	}{
 		{"sender.record.send", false},
-		{"iam.user.create", true},       // 服务段不符
-		{"sender.record", true},         // 不足三段
-		{"Sender.record.send", true},    // 大写非法
-		{"sender.record..send", true},   // 空段
+		{"iam.user.create", true},     // 服务段不符
+		{"sender.record", true},       // 不足三段
+		{"Sender.record.send", true},  // 大写非法
+		{"sender.record..send", true}, // 空段
 	}
 	for _, tc := range cases {
 		err := validateSenderPermissionCode(context.Background(), testApplicationId, tc.code)
@@ -93,6 +94,18 @@ func TestDictServiceFixedAppIsolation(t *testing.T) {
 	}
 	if resp.Page.Total != 1 || mustParseID(resp.DictTypes[0].Id) != selfType.Id {
 		t.Fatalf("dict types = %+v, want only sender's", resp.DictTypes)
+	}
+}
+
+func TestDataNamespaceId(t *testing.T) {
+	if got := dataNamespaceId(context.Background(), 1); got != 1 {
+		t.Fatalf("no injection = %d, want fallback 1", got)
+	}
+	if got := dataNamespaceId(authz.WithDataNamespaceId(context.Background(), 42), 1); got != 42 {
+		t.Fatalf("injected = %d, want 42", got)
+	}
+	if got := dataNamespaceId(authz.WithDataNamespaceId(context.Background(), 0), 1); got != 1 {
+		t.Fatalf("zero injection = %d, want fallback 1", got)
 	}
 }
 

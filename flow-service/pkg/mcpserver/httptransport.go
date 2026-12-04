@@ -260,7 +260,7 @@ func (h *mcpHTTPHandler) checkConnect(ctx context.Context, r *http.Request, toke
 		authz.MetadataAppCode, appCode,
 	)
 	ctx = metadata.NewIncomingContext(ctx, md)
-	ok, _, err := h.authz.CheckPermission(ctx, PermissionConnect)
+	ok, _, _, err := h.authz.CheckPermission(ctx, PermissionConnect)
 	if err != nil {
 		switch status.Code(err) {
 		case codes.Unauthenticated:

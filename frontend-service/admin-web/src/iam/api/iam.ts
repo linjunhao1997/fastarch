@@ -14,12 +14,14 @@ import type {
   CreateRoleRequest,
   ResetAccountPasswordRequest,
   MyProfile,
+  Namespace,
   Permission,
   PermissionKind,
   ResetAccessCredentialSecretResponse,
   Role,
   UpdateAccessCredentialRequest,
   UpdateAccountRequest,
+  UpdateAccountNamespacesRequest,
   UpdateAccountRolesRequest,
   UpdateApplicationRequest,
   UpdatePermissionRequest,
@@ -49,6 +51,11 @@ interface ListAccountsResponse {
 interface ListApplicationsResponse {
   page: Page;
   applications: Application[];
+}
+
+interface ListNamespacesResponse {
+  page: Page;
+  namespaces: Namespace[];
 }
 
 interface ListPermissionsResponse {
@@ -135,6 +142,15 @@ export const accountApi = {
       method: 'PATCH',
       body: { accountId: id, applicationIds },
     }),
+  /**
+   * ADR-0010：设置用户的数据命名空间绑定，namespace_ids 全量覆盖
+   * （空数组 = 清空绑定）。请求体字段对齐后端 snake_case 契约。
+   */
+  updateNamespaces: (id: string, namespaceIds: string[]) =>
+    request<void>(`/account/accounts/${id}/namespaces`, {
+      method: 'PATCH',
+      body: { namespace_ids: namespaceIds } satisfies UpdateAccountNamespacesRequest,
+    }),
   resetPassword: (id: string, data: ResetAccountPasswordRequest) =>
     request<void>(`/account/accounts/${id}/reset-password`, { method: 'POST', body: data }),
   delete: (id: string) => request<void>(`/account/accounts/${id}`, { method: 'DELETE' }),
@@ -153,6 +169,17 @@ export const applicationApi = {
     request<void>(`/application/applications/${id}`, { method: 'PATCH', body: data }),
   delete: (id: string) =>
     request<void>(`/application/applications/${id}`, { method: 'DELETE' }),
+};
+
+/**
+ * 数据命名空间（ADR-0010）：NamespaceService.ListNamespaces。
+ * 作用域是数据隔离维度，与 application（功能配置）正交。
+ */
+export const namespaceApi = {
+  list: (currentPage = 1, pageSize = 100, keyword = '') =>
+    request<ListNamespacesResponse>(
+      buildListUrl('/namespace/namespaces', currentPage, pageSize, keyword),
+    ),
 };
 
 export const getMyPermissions = () =>
@@ -211,9 +238,9 @@ export const accessCredentialApi = {
 };
 
 /**
- * 个人信息：当前登录用户基本信息 + 可接入应用列表。
- * skipDataScope：本接口按登录态返回接入集合，不按数据归属过滤；携带陈旧 appCode
- * 会被入站接入校验拒绝，导致「先拿接入集合再校验 appCode」的启动死锁。
+ * 个人信息：当前登录用户基本信息 + 可接入应用列表 + 可访问数据命名空间列表。
+ * skipDataScope：本接口按登录态返回接入集合，不按数据归属过滤；携带陈旧 namespaceCode
+ * 会被入站接入校验拒绝，导致「先拿接入集合再校验范围」的启动死锁。
  */
 export const profileApi = {
   get: () => request<MyProfile>('/authentication/my-profile', { skipDataScope: true }),

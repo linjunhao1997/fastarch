@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/linjunhao1997/contrib/pkg/authz"
 	common_v1 "github.com/linjunhao1997/idl/pb/common"
 	sender_v1 "github.com/linjunhao1997/idl/pb/sender"
 
@@ -50,10 +51,11 @@ func TestCreateTemplateDuplicatedCode(t *testing.T) {
 		t.Fatalf("second create err = %v, want ErrTemplateCodeDuplicated", err)
 	}
 
-	// 跨应用同 code 允许
+	// 跨数据命名空间同 code 允许
 	other := NewTemplateService(db, 999)
-	if _, err := other.CreateTemplate(operatorCtx(1), req); err != nil {
-		t.Fatalf("cross-app create with same code: %v", err)
+	otherCtx := authz.WithDataNamespaceId(context.Background(), 999)
+	if _, err := other.CreateTemplate(otherCtx, req); err != nil {
+		t.Fatalf("cross-namespace create with same code: %v", err)
 	}
 }
 
@@ -118,7 +120,7 @@ func TestDeleteTemplateSoftDeletesAndFreesCode(t *testing.T) {
 	}
 }
 
-func TestTemplateCrossAppInvisible(t *testing.T) {
+func TestTemplateCrossNamespaceInvisible(t *testing.T) {
 	db := setupMessageTestDB(t)
 	svc := NewTemplateService(db, testApplicationId)
 	created, err := svc.CreateTemplate(operatorCtx(1), &sender_v1.CreateTemplateRequest{Code: "secret", Name: "n", Content: "c"})
@@ -126,7 +128,8 @@ func TestTemplateCrossAppInvisible(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 	other := NewTemplateService(db, 999)
-	if _, err := other.GetTemplate(context.Background(), &common_v1.GetRequest{Id: mustParseID(created.Id)}); !errors.Is(err, ErrTemplateNotFound) {
-		t.Fatalf("cross-app get err = %v, want ErrTemplateNotFound", err)
+	otherCtx := authz.WithDataNamespaceId(context.Background(), 999)
+	if _, err := other.GetTemplate(otherCtx, &common_v1.GetRequest{Id: mustParseID(created.Id)}); !errors.Is(err, ErrTemplateNotFound) {
+		t.Fatalf("cross-namespace get err = %v, want ErrTemplateNotFound", err)
 	}
 }

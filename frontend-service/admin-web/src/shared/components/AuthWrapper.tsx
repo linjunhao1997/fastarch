@@ -51,12 +51,12 @@ export default function AuthWrapper({ consoleKind, children }: AuthWrapperProps)
     );
   }
 
-  // ConsoleProvider 决定菜单/字典前缀；DataScopeProvider 决定业务数据归属；
+  // ConsoleProvider 决定菜单/字典前缀；DataScopeProvider 决定业务数据归属（ADR-0010 为 namespace）；
   // PermissionProvider 决定能做什么操作。三者正交，均须挂在受保护区外层。
-  // home 控制台的数据范围默认收口到 home 应用，进入后仍可手动切换。
+  // home 控制台的 X-Fa-App-Code: home 仅为功能判权，不是数据范围，故不预设 namespace 偏好。
   return (
     <ConsoleProvider>
-      <DataScopeProvider preferredAppCode={consoleKind === 'home' ? 'home' : undefined}>
+      <DataScopeProvider>
         <PermissionProvider>{children}</PermissionProvider>
       </DataScopeProvider>
     </ConsoleProvider>

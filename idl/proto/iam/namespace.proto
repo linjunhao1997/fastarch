@@ -1,0 +1,93 @@
+syntax = "proto3";
+
+package iam.v1;
+
+option go_package = "github.com/linjunhao1997/idl/pb/iam;iam_v1";
+option java_multiple_files = true;
+option java_package = "com.iam.v1";
+
+import "common/common.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "buf/validate/validate.proto";
+
+// 数据命名空间管理服务（ADR-0010）：t_namespace 在 IAM 库，是唯一事实来源。
+// type 为纯分类标签（organization/project/customer），三种类型隔离规则一致。
+service NamespaceService {
+  rpc CreateNamespace(CreateNamespaceRequest) returns (Namespace) {
+    option (google.api.http) = {
+      post: "/namespace/namespaces"
+      body: "*"
+    };
+  }
+
+  rpc GetNamespace(common.v1.GetRequest) returns (Namespace) {
+    option (google.api.http) = {
+      get: "/namespace/namespaces/{id}"
+    };
+  }
+
+  rpc ListNamespaces(ListNamespacesRequest) returns (ListNamespacesResponse) {
+    option (google.api.http) = {
+      get: "/namespace/namespaces"
+    };
+  }
+
+  // 修改展示名/状态；code 与 type 创建后不可变
+  rpc UpdateNamespace(UpdateNamespaceRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      patch: "/namespace/namespaces/{id}"
+      body: "*"
+    };
+  }
+
+  rpc DeleteNamespace(common.v1.GetRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      delete: "/namespace/namespaces/{id}"
+    };
+  }
+}
+
+message CreateNamespaceRequest {
+  string code = 1 [(buf.validate.field).string = {min_len: 1, max_len: 64, pattern: "^[a-z][a-z0-9_]*$"}];
+  // organization / project / customer；缺省为 organization
+  string type = 2 [(buf.validate.field).string = {in: ["", "organization", "project", "customer"]}];
+  string name = 3 [(buf.validate.field).string.min_len = 1];
+  string status = 4 [(buf.validate.field).string = {in: ["", "enabled", "disabled"]}];
+}
+
+message ListNamespacesRequest {
+  int64 current_page = 1;
+  int64 page_size = 2;
+  string keyword = 3;
+  // 可选：按 type 过滤（前端分类展示）
+  string type = 4 [(buf.validate.field).string = {in: ["", "organization", "project", "customer"]}];
+}
+
+message ListNamespacesResponse {
+  common.v1.Page page = 1;
+  repeated Namespace namespaces = 2;
+}
+
+message UpdateNamespaceRequest {
+  int64 id = 1 [(buf.validate.field).required = true];
+  // 缺省（空串）= 不修改
+  string name = 2;
+  string status = 3 [(buf.validate.field).string = {in: ["", "enabled", "disabled"]}];
+  int64 version = 4 [(buf.validate.field).required = true];
+}
+
+// 数据命名空间（t_namespace 全列；审计字段只读回传，宪法 XII）
+message Namespace {
+  string id = 1;
+  string code = 2;
+  string type = 3;
+  string name = 4;
+  string status = 5;
+  int64 version = 6;
+  string created_by = 7;
+  string updated_by = 8;
+  google.protobuf.Timestamp create_time = 9;
+  google.protobuf.Timestamp update_time = 10;
+}

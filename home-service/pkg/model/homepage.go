@@ -8,6 +8,7 @@ const (
 
 	HomepageColumnId            = "id"
 	HomepageColumnApplicationId = "application_id"
+	HomepageColumnNamespaceId   = "namespace_id"
 	HomepageColumnDraftJson     = "draft_json"
 	HomepageColumnPublishedJson = "published_json"
 	HomepageColumnPublishedAt   = "published_at"
@@ -17,13 +18,14 @@ const (
 	HomepageColumnCreateTime    = "create_time"
 	HomepageColumnUpdateTime    = "update_time"
 
-	HomepageFields = "id,application_id,draft_json,published_json,published_at,version,created_by,updated_by,create_time,update_time"
+	HomepageFields = "id,application_id,namespace_id,draft_json,published_json,published_at,version,created_by,updated_by,create_time,update_time"
 )
 
 // Homepage 企业官网首页配置（单应用单行）。Draft/Published 均为首页内容 JSON。
 type Homepage struct {
 	Id            int64      `gorm:"column:id;primaryKey"`
-	ApplicationId int64      `gorm:"column:application_id"`
+	ApplicationId int64      `gorm:"column:application_id"` // 系统标记：宿主固定应用 id，不参与业务数据隔离（ADR-0010）。
+	NamespaceId   int64      `gorm:"column:namespace_id"`
 	DraftJson     string     `gorm:"column:draft_json"`
 	PublishedJson string     `gorm:"column:published_json"`
 	PublishedAt   *time.Time `gorm:"column:published_at"`

@@ -5,6 +5,7 @@ package model
 const (
 	MessageTemplateColumnId            = "id"
 	MessageTemplateColumnApplicationId = "application_id"
+	MessageTemplateColumnNamespaceId   = "namespace_id"
 	MessageTemplateColumnVersion       = "version"
 	MessageTemplateColumnIsDeleted     = "is_deleted"
 	MessageTemplateColumnCreateTime    = "create_time"

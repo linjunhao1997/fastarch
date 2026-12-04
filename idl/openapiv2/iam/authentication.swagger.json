@@ -109,7 +109,7 @@
     },
     "/authentication/password-auth": {
       "post": {
-        "summary": "密码认证：identifier 即登录标识（username 或 email，服务端双路径查询）。\n目标应用由 gRPC metadata 的 application_code 决定（人机边界认 code）。\n自有控制台登录可不带该 metadata（缺省回退 iam 应用）；外部应用（如 sender）\n经内部 gRPC 调用时在出站 metadata 中携带自身 code，登录即锁定所属应用。",
+        "summary": "密码认证：identifier 即登录标识（username 或 email，服务端双路径查询）。\n统一登录入口（ADR-0008/0010）：令牌不带应用上下文，登录后选控制台与数据范围。",
         "operationId": "AuthenticationService_PasswordAuth",
         "responses": {
           "200": {
@@ -265,9 +265,43 @@
             "type": "object",
             "$ref": "#/definitions/v1ApplicationSummary"
           },
-          "title": "用户可切换的数据归属应用清单（接入集合）：登录后应用选择页与左上角\n数据范围下拉的唯一数据源。admin 返回全部启用应用。"
+          "title": "用户可进入的控制台应用清单（ADR-0010 后语义收窄）：仅表达功能入口准入，\n不再承担数据隔离。admin 返回全部启用应用。"
+        },
+        "namespaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1NamespaceSummary"
+          },
+          "title": "用户可切换的数据归属命名空间清单（ADR-0010）：登录后数据范围下拉的唯一数据源。\n来自 t_r_user_namespace 绑定；admin 返回全部启用 namespace。"
         }
       }
+    },
+    "v1NamespaceSummary": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "t_namespace.id（string 编码，避免 JS 精度丢失）"
+        },
+        "code": {
+          "type": "string",
+          "title": "全局唯一，请求头 x-fa-namespace-code 用它定位"
+        },
+        "type": {
+          "type": "string",
+          "title": "organization / project / customer（纯分类标签，隔离规则一致）"
+        },
+        "name": {
+          "type": "string",
+          "title": "展示名"
+        },
+        "status": {
+          "type": "string",
+          "title": "enabled / disabled"
+        }
+      },
+      "title": "数据命名空间摘要（ADR-0010，跨服务通用，只读回传）。\n注意与 ApplicationSummary.code 的「服务段命名空间」语义不同：\n前者是数据归属单元（organization/project/customer），后者是权限码前缀。"
     },
     "v1PasswordAuthRequest": {
       "type": "object",

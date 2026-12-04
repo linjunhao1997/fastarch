@@ -29,3 +29,14 @@ message ApplicationSummary {
   string name = 3;    // 展示名
   string status = 4;  // enabled / disabled
 }
+
+// 数据命名空间摘要（ADR-0010，跨服务通用，只读回传）。
+// 注意与 ApplicationSummary.code 的「服务段命名空间」语义不同：
+// 前者是数据归属单元（organization/project/customer），后者是权限码前缀。
+message NamespaceSummary {
+  string id = 1;      // t_namespace.id（string 编码，避免 JS 精度丢失）
+  string code = 2;    // 全局唯一，请求头 x-fa-namespace-code 用它定位
+  string type = 3;    // organization / project / customer（纯分类标签，隔离规则一致）
+  string name = 4;    // 展示名
+  string status = 5;  // enabled / disabled
+}

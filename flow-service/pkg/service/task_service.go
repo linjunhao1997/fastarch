@@ -55,7 +55,7 @@ func (s *TaskService) ListMyTasks(ctx context.Context, req *flow_v1.ListMyTasksR
 	}
 	limit, offset := limitAndOffset(req.GetCurrentPage(), req.GetPageSize())
 	q := s.host.DB.WithContext(ctx).Model(&model.Task{}).
-		Where(model.TaskColumnApplicationId, s.host.AppId).
+		Where(model.TaskColumnNamespaceId, dataNamespaceId(ctx, 1)).
 		Where(model.TaskColumnIsDeleted, false)
 	switch scope {
 	case "created":
@@ -286,6 +286,7 @@ func (s *TaskService) CreateTask(ctx context.Context, req *flow_v1.CreateTaskReq
 
 	t := model.Task{
 		ApplicationId:         s.host.AppId,
+		NamespaceId:           dataNamespaceId(ctx, 1),
 		RoleId:                role.Id,
 		OwnerId:               accountId,
 		ParentTaskId:          parentId,
@@ -383,6 +384,7 @@ func (s *TaskService) CloseTask(ctx context.Context, req *flow_v1.CloseTaskReque
 	acceptAt := now()
 	summaryArtifact := model.Artifact{
 		ApplicationId: s.host.AppId,
+		NamespaceId:   dataNamespaceId(ctx, 1),
 		TaskId:        t.Id,
 		Type:          "acceptance_summary",
 		Title:         "验收汇总",
@@ -459,7 +461,7 @@ func (s *TaskService) DiscardTask(ctx context.Context, req *common_v1.GetRequest
 	for len(next) > 0 {
 		var children []int64
 		if err := s.host.DB.WithContext(ctx).Model(&model.Task{}).
-			Where(model.TaskColumnApplicationId, s.host.AppId).
+			Where(model.TaskColumnNamespaceId, dataNamespaceId(ctx, 1)).
 			Where(model.TaskColumnParentTaskId+" IN ?", next).
 			Where(model.TaskColumnIsDeleted, false).
 			Pluck(model.TaskColumnId, &children).Error; err != nil {
@@ -527,7 +529,7 @@ func (h *Host) taskByID(ctx context.Context, id int64) (*model.Task, error) {
 	var t model.Task
 	err := h.DB.WithContext(ctx).Select(model.TaskFields).
 		Where(model.TaskColumnId, id).
-		Where(model.TaskColumnApplicationId, h.AppId).
+		Where(model.TaskColumnNamespaceId, dataNamespaceId(ctx, 1)).
 		Where(model.TaskColumnIsDeleted, false).
 		First(&t).Error
 	if err != nil {
@@ -671,7 +673,7 @@ func (h *Host) taskTitleMapByIDs(ctx context.Context, ids []int64) (map[int64]st
 	var tasks []model.Task
 	if err := h.DB.WithContext(ctx).Select([]string{model.TaskColumnId, model.TaskColumnTitle}).
 		Where(model.TaskColumnId+" IN ?", ids).
-		Where(model.TaskColumnApplicationId, h.AppId).
+		Where(model.TaskColumnNamespaceId, dataNamespaceId(ctx, 1)).
 		Where(model.TaskColumnIsDeleted, false).
 		Find(&tasks).Error; err != nil {
 		return nil, err
@@ -697,7 +699,7 @@ func (h *Host) childStatsOf(ctx context.Context, parentIds []int64) (map[int64][
 	var rows []row
 	if err := h.DB.WithContext(ctx).Table(model.Task{}.TableName()).
 		Select("parent_task_id, COUNT(*) AS total, SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS done, SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS open", model.TaskStatusDone, model.TaskStatusOpen).
-		Where(model.TaskColumnApplicationId, h.AppId).
+		Where(model.TaskColumnNamespaceId, dataNamespaceId(ctx, 1)).
 		Where(model.TaskColumnParentTaskId+" IN ?", parentIds).
 		Where(model.TaskColumnIsDeleted, false).
 		Group(model.TaskColumnParentTaskId).

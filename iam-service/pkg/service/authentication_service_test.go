@@ -222,14 +222,27 @@ func TestPasswordAuthIgnoresCallerApplicationCode(t *testing.T) {
 		t.Fatalf("admittedAppIds = %v, want bindings (%d) + (%d)", token.AdmittedAppIds, testAppIdIam, testAppIdOrder)
 	}
 
-	// 无任何接入应用的用户：接入集合为空，登录拒绝（fail-closed）
-	createTestUserWithPassword(t, db, 2, "no-home", "password123", constant.AccountStatusEnabled)
+	// ADR-0010：登录门槛看数据命名空间绑定，不再看应用接入（应用仅表达控制台准入）。
+	// 无 namespace 绑定的用户一律拒绝登录（fail-closed），自报 code 无法绕过。
+	noNsUser := createTestUser(t, db, 2, "no-namespace", 1)
+	hash, err := bcrypt.GenerateFromPassword([]byte("password123"), bcrypt.DefaultCost)
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	noNsUser.PasswordHash = string(hash)
+	if err := db.Save(&noNsUser).Error; err != nil {
+		t.Fatalf("save user: %v", err)
+	}
+	// 移除 createTestUser 自动绑定的默认 namespace，模拟无任何数据准入
+	if err := db.Where(model.RUserNamespaceColumnUserId, noNsUser.Id).Delete(&model.RUserNamespace{}).Error; err != nil {
+		t.Fatalf("remove namespace binding: %v", err)
+	}
 	_, err = service.PasswordAuth(
 		metadata.NewIncomingContext(baseCtx, metadata.Pairs("application_code", "order")),
-		&iam_v1.PasswordAuthRequest{Identifier: "no-home", Password: "password123"},
+		&iam_v1.PasswordAuthRequest{Identifier: "no-namespace", Password: "password123"},
 	)
 	if err == nil {
-		t.Fatal("login with spoofed code to un-admitted app should fail")
+		t.Fatal("login without any namespace binding should fail")
 	}
 }
 

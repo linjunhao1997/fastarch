@@ -28,6 +28,7 @@ const (
 	AccountService_DeleteAccount_FullMethodName             = "/iam.v1.AccountService/DeleteAccount"
 	AccountService_UpdateAccountRoles_FullMethodName        = "/iam.v1.AccountService/UpdateAccountRoles"
 	AccountService_UpdateAccountApplications_FullMethodName = "/iam.v1.AccountService/UpdateAccountApplications"
+	AccountService_UpdateAccountNamespaces_FullMethodName   = "/iam.v1.AccountService/UpdateAccountNamespaces"
 	AccountService_ResetAccountPassword_FullMethodName      = "/iam.v1.AccountService/ResetAccountPassword"
 )
 
@@ -46,8 +47,11 @@ type AccountServiceClient interface {
 	UpdateAccount(ctx context.Context, in *UpdateAccountRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	DeleteAccount(ctx context.Context, in *DeleteAccountRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	UpdateAccountRoles(ctx context.Context, in *UpdateAccountRolesRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
-	// 设置用户准入应用（ADR 0008）：application_ids 全量覆盖语义，空数组 = 清空接入集合。
+	// 设置用户准入应用（ADR 0008/0010）：application_ids 全量覆盖语义，
+	// 仅表达控制台功能入口准入，不再承担数据隔离。
 	UpdateAccountApplications(ctx context.Context, in *UpdateAccountApplicationsRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// 设置用户数据命名空间准入（ADR-0010）：namespace_ids 全量覆盖，空数组 = 清空数据准入。
+	UpdateAccountNamespaces(ctx context.Context, in *UpdateAccountNamespacesRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// 管理员重置用户密码：新密码 bcrypt 落库，不要求提供旧密码
 	ResetAccountPassword(ctx context.Context, in *ResetAccountPasswordRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
@@ -123,6 +127,15 @@ func (c *accountServiceClient) UpdateAccountApplications(ctx context.Context, in
 	return out, nil
 }
 
+func (c *accountServiceClient) UpdateAccountNamespaces(ctx context.Context, in *UpdateAccountNamespacesRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, AccountService_UpdateAccountNamespaces_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *accountServiceClient) ResetAccountPassword(ctx context.Context, in *ResetAccountPasswordRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	out := new(emptypb.Empty)
 	err := c.cc.Invoke(ctx, AccountService_ResetAccountPassword_FullMethodName, in, out, opts...)
@@ -147,8 +160,11 @@ type AccountServiceServer interface {
 	UpdateAccount(context.Context, *UpdateAccountRequest) (*emptypb.Empty, error)
 	DeleteAccount(context.Context, *DeleteAccountRequest) (*emptypb.Empty, error)
 	UpdateAccountRoles(context.Context, *UpdateAccountRolesRequest) (*emptypb.Empty, error)
-	// 设置用户准入应用（ADR 0008）：application_ids 全量覆盖语义，空数组 = 清空接入集合。
+	// 设置用户准入应用（ADR 0008/0010）：application_ids 全量覆盖语义，
+	// 仅表达控制台功能入口准入，不再承担数据隔离。
 	UpdateAccountApplications(context.Context, *UpdateAccountApplicationsRequest) (*emptypb.Empty, error)
+	// 设置用户数据命名空间准入（ADR-0010）：namespace_ids 全量覆盖，空数组 = 清空数据准入。
+	UpdateAccountNamespaces(context.Context, *UpdateAccountNamespacesRequest) (*emptypb.Empty, error)
 	// 管理员重置用户密码：新密码 bcrypt 落库，不要求提供旧密码
 	ResetAccountPassword(context.Context, *ResetAccountPasswordRequest) (*emptypb.Empty, error)
 }
@@ -177,6 +193,9 @@ func (UnimplementedAccountServiceServer) UpdateAccountRoles(context.Context, *Up
 }
 func (UnimplementedAccountServiceServer) UpdateAccountApplications(context.Context, *UpdateAccountApplicationsRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method UpdateAccountApplications not implemented")
+}
+func (UnimplementedAccountServiceServer) UpdateAccountNamespaces(context.Context, *UpdateAccountNamespacesRequest) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateAccountNamespaces not implemented")
 }
 func (UnimplementedAccountServiceServer) ResetAccountPassword(context.Context, *ResetAccountPasswordRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ResetAccountPassword not implemented")
@@ -319,6 +338,24 @@ func _AccountService_UpdateAccountApplications_Handler(srv interface{}, ctx cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AccountService_UpdateAccountNamespaces_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateAccountNamespacesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AccountServiceServer).UpdateAccountNamespaces(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AccountService_UpdateAccountNamespaces_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AccountServiceServer).UpdateAccountNamespaces(ctx, req.(*UpdateAccountNamespacesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _AccountService_ResetAccountPassword_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ResetAccountPasswordRequest)
 	if err := dec(in); err != nil {
@@ -371,6 +408,10 @@ var AccountService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "UpdateAccountApplications",
 			Handler:    _AccountService_UpdateAccountApplications_Handler,
+		},
+		{
+			MethodName: "UpdateAccountNamespaces",
+			Handler:    _AccountService_UpdateAccountNamespaces_Handler,
 		},
 		{
 			MethodName: "ResetAccountPassword",

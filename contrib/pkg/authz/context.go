@@ -15,8 +15,13 @@ const (
 	// 与 contextApplicationId（宿主控制台固定值，菜单/字典用）正交。
 	contextDataAppId   = "auth.data_app_id"
 	contextDataAppCode = "auth.data_app_code"
-	// MetadataAppCode 是请求选择数据归属应用的头（网关小写透传）。
+	// contextDataNamespaceId 是 IAM 校验 namespaceCode 后回传的数据归属命名空间 id（ADR-0010）。
+	contextDataNamespaceId   = "auth.data_namespace_id"
+	contextDataNamespaceCode = "auth.data_namespace_code"
+	// MetadataAppCode 是请求选择功能入口应用的头（网关小写透传，ADR-0010 后不用于数据隔离）。
 	MetadataAppCode = "x-fa-app-code"
+	// MetadataNamespaceCode 是请求选择数据归属命名空间的头（网关小写透传，ADR-0010）。
+	MetadataNamespaceCode = "x-fa-namespace-code"
 )
 
 // WithIdentity 把校验后的身份写入 ctx。注意：这里的身份来自无验签解析的 JWT，
@@ -61,6 +66,27 @@ func WithDataAppCode(ctx context.Context, code string) context.Context {
 // GetDataAppCode 返回请求选择的归属应用 code；未注入时为空。
 func GetDataAppCode(ctx context.Context) string {
 	code, _ := ctx.Value(contextDataAppCode).(string)
+	return code
+}
+
+// WithDataNamespaceId 注入 IAM 校验后回传的数据归属命名空间 id（ADR-0010）。
+func WithDataNamespaceId(ctx context.Context, namespaceId int64) context.Context {
+	return context.WithValue(ctx, contextDataNamespaceId, namespaceId)
+}
+
+// GetDataNamespaceId 返回 IAM 校验后的数据归属命名空间 id；未注入时为 0。
+func GetDataNamespaceId(ctx context.Context) int64 {
+	return cast.ToInt64(ctx.Value(contextDataNamespaceId))
+}
+
+// WithDataNamespaceCode 注入请求选择的命名空间 code（已由 IAM 校验，仅供展示回填）。
+func WithDataNamespaceCode(ctx context.Context, code string) context.Context {
+	return context.WithValue(ctx, contextDataNamespaceCode, code)
+}
+
+// GetDataNamespaceCode 返回请求选择的命名空间 code；未注入时为空。
+func GetDataNamespaceCode(ctx context.Context) string {
+	code, _ := ctx.Value(contextDataNamespaceCode).(string)
 	return code
 }
 

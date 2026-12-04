@@ -7,6 +7,7 @@ import "time"
 type Question struct {
 	Id               int64      `gorm:"column:id;primaryKey"`
 	ApplicationId    int64      `gorm:"column:application_id;index"`
+	NamespaceId      int64      `gorm:"column:namespace_id;index"`
 	TaskId           int64      `gorm:"column:task_id;index"`
 	FromRoleId       int64      `gorm:"column:from_role_id"`
 	ToRoleId         int64      `gorm:"column:to_role_id;index"`
@@ -37,6 +38,7 @@ func (Question) TableName() string { return "t_question" }
 const (
 	QuestionColumnId               = "id"
 	QuestionColumnApplicationId    = "application_id"
+	QuestionColumnNamespaceId      = "namespace_id"
 	QuestionColumnTaskId           = "task_id"
 	QuestionColumnFromRoleId       = "from_role_id"
 	QuestionColumnToRoleId         = "to_role_id"
@@ -63,7 +65,7 @@ const (
 )
 
 var QuestionFields = []string{
-	QuestionColumnId, QuestionColumnApplicationId, QuestionColumnTaskId,
+	QuestionColumnId, QuestionColumnApplicationId, QuestionColumnNamespaceId, QuestionColumnTaskId,
 	QuestionColumnFromRoleId, QuestionColumnToRoleId, QuestionColumnAskedBy,
 	QuestionColumnBody, QuestionColumnOptions, QuestionColumnAnswer,
 	QuestionColumnPicked, QuestionColumnAnswerKind, QuestionColumnEvidence,
