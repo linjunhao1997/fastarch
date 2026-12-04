@@ -62,7 +62,7 @@
         ]
       },
       "post": {
-        "summary": "创建用户：初始密码必填（bcrypt 落库），接入应用必填（数据边界 ADR 0008），\n返回创建出的用户（含 id 与准入应用回填）",
+        "summary": "创建用户：初始密码必填（bcrypt 落库），接入应用必填（功能入口准入），\n返回创建出的用户（含 id 与准入应用回填）",
         "operationId": "AccountService_CreateAccount",
         "responses": {
           "200": {
@@ -571,7 +571,7 @@
           "items": {
             "type": "string"
           },
-          "title": "接入应用 id 集合（string 编码）：必填，至少一个且必须已启用（数据边界 ADR 0008）；\n非 admin 只能创建接入应用包含操作者数据边界应用的用户"
+          "title": "接入应用 id 集合（string 编码）：必填，至少一个且必须已启用（功能入口准入）；\n非 admin 只能创建接入应用包含操作者数据范围应用的用户（IAM 管理域边界）"
         }
       }
     },

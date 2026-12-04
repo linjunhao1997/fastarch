@@ -96,7 +96,7 @@ type CreateRoleRequest struct {
 
 	Name     string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
 	RoleCode string `protobuf:"bytes,2,opt,name=role_code,json=roleCode,proto3" json:"role_code,omitempty"`
-	// 角色归属应用（数据边界）。非 admin 必须等于自身 home，否则 fail-closed；admin 可指定。
+	// 角色归属应用（IAM 管理域数据边界）。非 admin 必须等于其数据范围应用，否则 fail-closed；admin 可指定。
 	ApplicationId int64 `protobuf:"varint,4,opt,name=application_id,json=applicationId,proto3" json:"application_id,omitempty"`
 }
 
@@ -661,7 +661,7 @@ type Permission struct {
 	CreateTime *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`  // 创建时间
 	UpdateTime *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"` // 修改时间
 	// 归属应用展示摘要（只读回传，便于列表/详情直接渲染，免二次查询）。
-	// 语义：码归属应用（管理数据边界，ADR 0006）；与全局授权词汇语义正交。
+	// 语义：码归属应用（IAM 管理域数据边界）；与全局授权词汇语义正交。
 	Application *common.ApplicationSummary `protobuf:"bytes,14,opt,name=application,proto3" json:"application,omitempty"`
 }
 
@@ -793,7 +793,7 @@ type Role struct {
 	CreateTime     *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"`  // 创建时间
 	UpdateTime     *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=update_time,json=updateTime,proto3" json:"update_time,omitempty"` // 修改时间
 	PermissionList []*PermissionSummary   `protobuf:"bytes,11,rep,name=permission_list,json=permissionList,proto3" json:"permission_list,omitempty"`
-	ApplicationId  int64                  `protobuf:"varint,13,opt,name=application_id,json=applicationId,proto3" json:"application_id,omitempty"` // 角色归属应用（数据边界，ADR 0006）
+	ApplicationId  int64                  `protobuf:"varint,13,opt,name=application_id,json=applicationId,proto3" json:"application_id,omitempty"` // 角色归属应用（IAM 管理域数据边界）
 	// 归属应用展示摘要（只读回传；与 application_id 同指一应用，供前端直接渲染）
 	Application *common.ApplicationSummary `protobuf:"bytes,14,opt,name=application,proto3" json:"application,omitempty"`
 }

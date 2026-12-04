@@ -63,7 +63,7 @@ service HomepageService {
 
 message GetHomepageRequest {}
 
-// 首页配置实体（单行，application_id 隔离）。
+// 首页配置实体（单行，按 namespace_id 隔离；application_id 仅为宿主系统标记，ADR-0010）。
 message Homepage {
   string id = 1;
   string draft_json = 2;

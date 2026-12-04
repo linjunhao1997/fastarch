@@ -198,7 +198,7 @@ pnpm install
 pnpm dev           # :5173，代理 /account /application /authorization /authentication /iam → :8080，/sender → :8081
 ```
 
-浏览器打开 http://localhost:5173/login 统一登录（`admin` / `admin123`），登录后先选控制台（IAM 或消息中心），进入后在左上角切换数据范围（appCode）。全平台只有一个登录入口，不再有 `/sender/login`（ADR-0008）。
+浏览器打开 http://localhost:5173/login 统一登录（`admin` / `admin123`），登录后先选控制台（IAM 或消息中心），进入后在左上角切换数据范围（数据命名空间）。全平台只有一个登录入口，不再有 `/sender/login`（ADR-0008）。
 
 配置文件示例（`iam-service/conf/config.yaml`，sender 见 §7.3）：
 
@@ -254,14 +254,14 @@ proto 列表请求统一带 `current_page` / `page_size`，响应统一 `common.
 
 ## 七、新增一个微服务（以 sender-service 为例）
 
-> 以 sender-service 为实战蓝本，完整对照其落地结构。sender 是平台第二个宿主（code `sender`、服务段 `sender`、应用 id 固定 `2`），验证 ADR-0001~0005、0008 的「每应用自持、多应用隔离、统一登录 + 数据范围切换」。gRPC `:9091`、网关 `:8081`、独立库 `sender_dev`、HTTP 前缀 `/sender/`。
+> 以 sender-service 为实战蓝本，完整对照其落地结构。sender 是平台第二个宿主（code `sender`、服务段 `sender`、应用 id 固定 `2`），验证 ADR-0001~0005、0008 的「每应用自持、多应用隔离、统一登录 + 数据范围切换」（均为当时的设计，数据范围语义后被 ADR-0010 修订为数据命名空间）。gRPC `:9091`、网关 `:8081`、独立库 `sender_dev`、HTTP 前缀 `/sender/`。
 
 ### 7.1 全局视角：接入一个宿主要做的四件事
 
-1. **注册应用与权限码（IAM 侧）**：应用是权限码服务段命名空间。在 IAM 迁移里登记应用与 `<service>.*` 权限码，并绑定管理员角色（见 `iam-service/pkg/migration/migrations/000010_sender.up.sql`）。**授权词汇归 IAM，业务数据归宿主自己的库**。角色归属单个应用（迁移 000013）：admin 可跨应用管理，非 admin 仅可见/可操作与自身所属应用一致的角色，越界返回 `1001064`（ADR-0006）。权限码管理同样按所属应用隔离：非 admin 的权限列表只含 home 应用的码，跨应用详情/增删改返回 `1001065`，admin 仍按当前应用上下文管理（ADR-0006）。
+1. **注册应用与权限码（IAM 侧）**：应用是权限码服务段命名空间。在 IAM 迁移里登记应用与 `<service>.*` 权限码，并绑定管理员角色（见 `iam-service/pkg/migration/migrations/000010_sender.up.sql`）。**授权词汇归 IAM，业务数据归宿主自己的库**。角色归属单个应用（迁移 000013）：admin 可跨应用管理，非 admin 仅可见/可操作与自身数据范围应用一致的角色，越界返回 `1001064`。权限码管理同样按数据范围应用隔离：非 admin 的权限列表只含其数据范围应用的码，跨应用详情/增删改返回 `1001065`，admin 按当前应用上下文管理。这里的「数据范围应用」指 IAM 管理域边界（由 `X-Fa-App-Code` 选择），不是业务数据范围——业务数据按数据命名空间隔离（ADR-0010）。
 2. **契约（idl 侧）**：新增 `<domain>.v1` proto，业务服务 + 菜单/字典服务（后者引用共享消息 `common.menu.v1`/`common.dict.v1`，service 自持），HTTP 路径统一带 `/<service>/` 前缀（ADR-0003）；buf 生成 pb/gateway/openapi，**禁止手改生成物**。
 3. **宿主服务（本服务）**：迁移建自己的库表与种子（golang-migrate）；模型 + 业务服务；由 contrib 嵌入菜单/字典能力（注入宿主钩子）；入站判权经 contrib 薄客户端透传 JWT 调 IAM `CheckPermission`（ADR-0005）；服务装配迁移 fail-fast。
-4. **前端（admin-web）**：在对应域目录加 api 与页面、挂路由子树；菜单/字典配置页走共享层，按所选 console 动态拼前缀（进入控制台后锁定，ADR-0008）；业务数据归属由左上角 appCode 决定，经 `X-Fa-App-Code` 下发，服务端在接入集合内校验。
+4. **前端（admin-web）**：在对应域目录加 api 与页面、挂路由子树；菜单/字典配置页走共享层，按所选 console 动态拼前缀（进入控制台后锁定，ADR-0008）；业务数据归属由左上角选择的数据命名空间决定，经 `X-Fa-Namespace-Code` 下发，服务端在准入集合内校验（ADR-0010）。
 
 ### 7.2 第 1 步：契约 — `idl/proto/sender/`
 
@@ -332,13 +332,13 @@ sender:
   iam_addr: "127.0.0.1:9090"        # 入站判权透传 JWT 调 CheckPermission
 ```
 
-统一登录后 sender 不再代登录，无需 IAM 服务账号 AK/SK（ADR-0008）。sender 业务数据归属优先取 IAM 校验后的 `X-Fa-App-Code`，未带时回落宿主 `application_id`。
+统一登录后 sender 不再代登录，无需 IAM 服务账号 AK/SK（ADR-0008）。sender 业务数据归属取 IAM 校验后的 `X-Fa-Namespace-Code`（数据命名空间）；`application_id` 仅为宿主系统标记（回填归属应用摘要），不参与业务数据隔离（ADR-0010）。
 
 ### 7.4 第 3 步：迁移建表与种子（非 AutoMigrate）
 
 **运行时的建表/变更/种子全部由 golang-migrate 迁移 SQL 承担，失败 fail-fast；`AutoMigrate` 只用于 sqlite 内存库测试夹具，禁止出现在启动路径。** `pkg/migration/migration.go` 用 `//go:embed migrations/*.sql` 内嵌 SQL，启动时 `m.Up()`。
 
-`sender-service/pkg/migration/migrations/000001_init.up.sql` 建：菜单/字典四表（从 contrib model 固化）、`t_message_record`、`t_message_template`，以及种子（菜单展示码、`channel`/`send_status` 字典、默认模板）。`application_id` 固定填 sender 应用 id。业务型表（记录/模板）用软删除 + 服务端审计字段；基础架构型表（菜单/字典）按 contrib 模型。
+`sender-service/pkg/migration/migrations/000001_init.up.sql` 建：菜单/字典四表（从 contrib model 固化）、`t_message_record`、`t_message_template`，以及种子（菜单展示码、`channel`/`send_status` 字典、默认模板）。`application_id` 固定填 sender 应用 id（系统标记），业务型表另带 `namespace_id` 用于数据隔离（迁移 000011 补充，ADR-0010）。业务型表（记录/模板）用软删除 + 服务端审计字段；基础架构型表（菜单/字典）按 contrib 模型。
 
 模型注册见 `pkg/model/migration.go`：`Models` 仅登记供测试夹具用的模型（contrib 菜单/字典 + 业务模型）。
 
@@ -360,7 +360,7 @@ func NewMenuService(db *gorm.DB, applicationId int64) (*menu.MenuService, error)
 // 字典同理，无 ValidatePermissionCode。
 ```
 
-关键点：`application_id` 取固定配置；token 里的 `application_id` 是登录时锁定的宿主（ADR-0007），二者在 sender 场景取值相同，但语义不同——前者是服务身份，后者是会话数据边界，不可混用（ADR-0005）；缺钩子即报错 fail-closed；菜单纯展示配置，可见性按权限码由前端过滤，服务端不做角色过滤（ADR-0004，`t_r_role_menu` 已退役）。
+关键点：`application_id` 取固定配置，是宿主系统标记；令牌已不含 `application_id` claim（ADR-0008 起移除，ADR-0010 沿用），不可再把它当数据边界——业务数据归属由请求头 `X-Fa-Namespace-Code` 选中的数据命名空间决定；缺钩子即报错 fail-closed；菜单纯展示配置，可见性按权限码由前端过滤，服务端不做角色过滤（ADR-0004，`t_r_role_menu` 已退役）。
 
 ### 7.6 第 5 步：入站判权（薄客户端，透传 JWT）
 
@@ -400,7 +400,7 @@ srv, _ := grpcserver.New(addr, grpcserver.WithDefaultInterceptors(),
 - **业务 api 与页面**：`src/sender/api/sender.ts`（`messageApi`/`templateApi`，路径 `/sender/...`）、`src/sender/types/sender.ts`、`pages/RecordListPage`（发送记录+发送表单）、`pages/TemplateManagementPage`（模板 CRUD）。
 - **路由子树**：`src/sender/router.tsx`，path 与菜单种子写死一致（`/sender/records`、`/sender/templates`）——菜单树按 `menu.path` 精确匹配路由，不能改；`handle.permission` 挂 `sender.*` 码。
 - **统一登录与控制台选择**：只有 `/login` 一个登录页（`shared/pages/LoginPage`），IAM 为唯一身份权威。登录成功跳 `/console-select`，由 `CONSOLE_REGISTRY` 选择进入哪个控制台并锁定 `app_console`（iam/sender）；控制台由路由子树确定，深链接直达也能正确设置前缀。sender 不再有登录端点与机机代登录链路（ADR-0008）。
-- **数据范围切换**：`shared/context/DataScopeContext.tsx` 从 `GetMyProfile.applications`（接入集合）渲染左上角下拉，选中 code 持久化到 `data_scope_app_code`，经请求层 `X-Fa-App-Code` 头下发；切换时 `queryClient.clear()` 防串数据。控制台（功能）与数据范围（归属）正交。
+- **数据范围切换**：`shared/context/DataScopeContext.tsx` 从 `GetMyProfile.namespaces`（准入命名空间集合）渲染左上角下拉，选中 code 持久化到 `data_scope_namespace_code`，经请求层 `X-Fa-Namespace-Code` 头下发；切换时 `queryClient.clear()` 防串数据。控制台（功能）与数据范围（业务数据归属）正交（ADR-0010）。
 - **菜单/字典配置页**：放 `shared/pages`，`shared/api/app-context.ts` 读取当前 console，`menuApi`/`dictApi` 据此拼 `/iam` 或 `/sender` 前缀；React Query 缓存键带 console 隔离，避免跨控制台串数据。
 - **Vite 代理**：`/sender/` → `:8081`；因路由 path 与 API 前缀重合，`bypass` 放过 `text/html` 导航请求给 SPA。
 
@@ -420,9 +420,9 @@ curl -X POST http://127.0.0.1:8080/authentication/password-auth \
   -d '{"identifier":"admin","password":"admin123"}'
 # 返回的 token 由前端保存；浏览器登录后到 /console-select 选「消息中心」进入 sender 控制台。
 
-# 发消息（带登录态 JWT + 数据范围 appCode，经 sender 透传 IAM 判 sender.record.send 码并校验接入集合）
+# 发消息（带登录态 JWT + 数据范围 namespaceCode，经 sender 透传 IAM 判 sender.record.send 码并校验准入集合）
 curl -X POST http://127.0.0.1:8081/sender/messages \
-  -H "Content-Type: application/json" -H "Authorization: Bearer <token>" -H "X-Fa-App-Code: sender" \
+  -H "Content-Type: application/json" -H "Authorization: Bearer <token>" -H "X-Fa-Namespace-Code: default" \
   -d '{"recipient":"a@b.com","content":"hello","channel":"email"}'
 ```
 
@@ -500,7 +500,7 @@ export const messageApi = {
 };
 ```
 
-**菜单/字典 api 例外**：`shared/api/menu-dict-api.ts` 的 `menuApi`/`dictApi` 前缀由当前 console 决定——`shared/api/app-context.ts` 的 `app_console`（iam/sender）由控制台选择页/路由子树 `setConsole` 写入，React Query 缓存键一律带 console。因此同一套菜单/字典配置页，进入 IAM 控制台读写 IAM 库，进入 sender 控制台读写 sender 库；菜单/字典跟控制台走，与左上角的数据范围（appCode）正交（ADR-0008）。
+**菜单/字典 api 例外**：`shared/api/menu-dict-api.ts` 的 `menuApi`/`dictApi` 前缀由当前 console 决定——`shared/api/app-context.ts` 的 `app_console`（iam/sender）由控制台选择页/路由子树 `setConsole` 写入，React Query 缓存键一律带 console。因此同一套菜单/字典配置页，进入 IAM 控制台读写 IAM 库，进入 sender 控制台读写 sender 库；菜单/字典跟控制台走，与左上角的数据范围（数据命名空间）正交（ADR-0010）。
 
 ### 9.2 页面模式
 

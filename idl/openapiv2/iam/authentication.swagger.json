@@ -257,7 +257,7 @@
         },
         "isAdmin": {
           "type": "boolean",
-          "title": "是否 admin 角色（只读回传，服务端派生）：前端据此决定是否放开数据边界 UI"
+          "title": "是否平台超管（只读回传，由 is_super_admin 标志派生）：前端据此决定是否放开管理 UI"
         },
         "applications": {
           "type": "array",

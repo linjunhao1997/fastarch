@@ -62,7 +62,7 @@ func (*GetHomepageRequest) Descriptor() ([]byte, []int) {
 	return file_home_homepage_proto_rawDescGZIP(), []int{0}
 }
 
-// 首页配置实体（单行，application_id 隔离）。
+// 首页配置实体（单行，按 namespace_id 隔离；application_id 仅为宿主系统标记，ADR-0010）。
 type Homepage struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache

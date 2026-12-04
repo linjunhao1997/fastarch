@@ -292,7 +292,7 @@
           "$ref": "#/definitions/v1ApplicationSummary"
         }
       },
-      "title": "首页配置实体（单行，application_id 隔离）。"
+      "title": "首页配置实体（单行，按 namespace_id 隔离；application_id 仅为宿主系统标记，ADR-0010）。"
     },
     "v1HomepageRelease": {
       "type": "object",

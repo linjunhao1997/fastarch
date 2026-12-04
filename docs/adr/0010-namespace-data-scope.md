@@ -26,6 +26,10 @@ ADR-0008 的方向（身份/数据范围/权限码/控制台四正交）是对�
 - **数据范围选择**：请求头改为 `x-fa-namespace-code`，网关 `WithMetadata` 透传为 gRPC metadata。IAM 入站拦截器把 code 解析为启用 namespace id，校验 ∈ `admittedNamespaceIds` 后才注入 `dataNamespaceId`；失败 fail-closed（拒绝，不降级）。`x-fa-app-code` 不再承担数据范围职责。
 - **数据归属键**：sender / home / flow 的业务数据表（消息模板、发送记录、首页配置、首页发布历史、任务、工件、成员等）新增 `namespace_id`，隔离查询统一按它过滤。这些表中原有的 `application_id` 是**常量**（sender=2、flow=3、home=4），仅表示「本库属于哪个业务系统」，保留但不再参与数据隔离；须在迁移注释中写明二者分工，防止重演一表多义。
 - **功能配置不动**：菜单、字典、权限码、角色、控制台仍按 `application_id` 隔离。admin 按当前应用上下文管理功能配置；非 admin 的功能可见范围仍由 application 决定，与数据命名空间无关。
+- **数据范围双轨（澄清 2026-12-05）**：本 ADR 只把**业务数据**的隔离维度换成 namespace，`t_namespace` 不承担全部数据边界。数据范围实际分两层，互不替代：
+  - **业务域**：sender / home / flow 的业务表按 `dataNamespaceId`（来自 `x-fa-namespace-code`）隔离；
+  - **IAM 管理域**：账号、角色、权限码、访问凭证仍按 `dataAppId`（来自 `x-fa-app-code`）隔离，`operatorDataScope` 继续读它，属于 ADR-0008 的未变更条款。
+  两者正交：准入应用（`t_r_user_application`）是**功能入口集合**，决定能进入哪些控制台；准入命名空间（`t_r_user_namespace`）是**业务数据集合**，决定能看哪些业务数据。不得因为本 ADR 就把 IAM 管理域也迁到 namespace——那是独立的架构改动，需另立 ADR。
 - **主表位置**：`t_namespace` 与 `t_r_user_namespace` 落在 **IAM 库**，是唯一事实来源。IAM 负责定义、绑定与 claim 签发；业务服务只存 `namespace_id`，凭 claim 校验，**不跨库查 namespace 定义**。
 - **admin 语义**：平台超管（`is_super_admin`）跨全部 namespace 旁路数据隔离，与现状一致。租户/项目级管理员（仅管本 namespace）本期不引入，留待后续 ADR 定义。
 
@@ -41,4 +45,4 @@ ADR-0008 的方向（身份/数据范围/权限码/控制台四正交）是对�
 - **术语债必须同步清理**：GLOSSARY 中旧「所属应用 = 数据边界」「准入即数据可见」定义、`authentication.proto` 中「登录锁定应用」注释、`jwt.go` 中 home 残留注释，均须随本 ADR 一并修订，否则新旧语义叠加。
 - **快照时效限制仍在**：新增 namespace 绑定须重新登录才能在下拉中看到；移除绑定在令牌到期前仍可访问。若将来要求实时吊销，需放弃无状态 JWT，本期不做。
 - **存量数据回填**：业务表新增 `namespace_id` 须给默认值（如「默认」namespace），并将现有数据整体归入，避免迁移后全部不可见。
-- **ADR-0008 其余裁决继续有效**：统一登录、令牌不含应用上下文、账号/角色/权限/凭证隔离经 `operatorDataScope`、fail-closed 等条款不变，仅隔离维度由 `application_id` 换为 `namespace_id`。
+- **ADR-0008 其余裁决继续有效**：统一登录、令牌不含应用上下文、账号/角色/权限/凭证隔离经 `operatorDataScope`、fail-closed 等条款不变。隔离维度只替换**业务数据**（application_id → namespace_id）；IAM 管理域仍按 `dataAppId` 隔离，详见上文「数据范围双轨」澄清。

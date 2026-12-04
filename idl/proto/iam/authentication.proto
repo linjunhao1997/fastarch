@@ -86,7 +86,7 @@ message GetMyProfileResponse {
   // 审计字段（只读回传，服务端注入）
   string created_by = 6;                      // 创建人（用户 id）
   google.protobuf.Timestamp create_time = 7;  // 创建时间
-  // 是否 admin 角色（只读回传，服务端派生）：前端据此决定是否放开数据边界 UI
+  // 是否平台超管（只读回传，由 is_super_admin 标志派生）：前端据此决定是否放开管理 UI
   bool is_admin = 9;
   // 用户可进入的控制台应用清单（ADR-0010 后语义收窄）：仅表达功能入口准入，
   // 不再承担数据隔离。admin 返回全部启用应用。
