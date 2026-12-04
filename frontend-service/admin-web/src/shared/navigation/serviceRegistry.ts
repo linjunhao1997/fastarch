@@ -1,4 +1,5 @@
 import { CONSOLE_REGISTRY, type ConsoleKinds } from '@/shared/api/app-context';
+import type { MyProfileApplication } from '@/shared/types';
 
 export type ServiceCode = ConsoleKinds | 'cicd';
 
@@ -33,6 +34,27 @@ export const SERVICE_REGISTRY: readonly ServiceEntry[] = [
   },
 ];
 
+/**
+ * 按当前用户的应用准入清单过滤可见服务入口。
+ *
+ * 服务端 GetMyProfile.applications 已是准入后的结果（非 admin 只含 t_r_user_application
+ * 绑定且 enabled 的应用；admin 含全部启用应用）。此处仅做展示层过滤，唯一事实源是后端，
+ * 不在此处硬编码任何「默认可见」的服务——否则会让未接入用户看到不该看的应用入口。
+ *
+ * @param applications profile 返回的准入应用；未加载完成时为 undefined，此时不展示任何入口。
+ */
+export function filterAdmittedServices(
+  applications: readonly MyProfileApplication[] | undefined,
+): readonly ServiceEntry[] {
+  if (!applications) return [];
+  const admittedCodes = new Set(
+    applications
+      .filter((app) => app.status === 'enabled')
+      .map((app) => app.code),
+  );
+  return SERVICE_REGISTRY.filter((service) => admittedCodes.has(service.code));
+}
+
 export function isConsoleCode(code: ServiceCode): code is ConsoleKinds {
   return code !== 'cicd';
 }
@@ -45,8 +67,9 @@ export function cicdUrl(withSso = true): string {
 
 /** admin-web 地址，供 CICD 反向跳回工作台。 */
 export function adminWebUrl(path = WORKSPACE_PATH): string {
-  const host = window.location.hostname || '127.0.0.1';
-  return `${window.location.protocol}//${host}:4173${path}`;
+  // 用当前页面的 origin，跟随 dev server 实际端口（4173 可能被 Windows 保留端口占用），
+  // 不再硬编码 4173。
+  return `${window.location.origin}${path}`;
 }
 
 export function openCicdConsole(): void {
