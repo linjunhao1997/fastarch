@@ -38,8 +38,8 @@ type CreateAccountRequest struct {
 	Password string `protobuf:"bytes,4,opt,name=password,proto3" json:"password,omitempty"`
 	// 初始角色 id 集合（string 编码），可选；缺省不绑定角色
 	RoleIds []string `protobuf:"bytes,5,rep,name=role_ids,json=roleIds,proto3" json:"role_ids,omitempty"`
-	// 接入应用 id 集合（string 编码）：必填，至少一个且必须已启用（数据边界 ADR 0008）；
-	// 非 admin 只能创建接入应用包含操作者数据边界应用的用户
+	// 接入应用 id 集合（string 编码）：必填，至少一个且必须已启用（功能入口准入）；
+	// 非 admin 只能创建接入应用包含操作者数据范围应用的用户（IAM 管理域边界）
 	ApplicationIds []string `protobuf:"bytes,7,rep,name=application_ids,json=applicationIds,proto3" json:"application_ids,omitempty"`
 }
 

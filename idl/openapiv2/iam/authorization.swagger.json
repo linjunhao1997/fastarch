@@ -569,7 +569,7 @@
         "applicationId": {
           "type": "string",
           "format": "int64",
-          "title": "角色归属应用（数据边界）。非 admin 必须等于自身 home，否则 fail-closed；admin 可指定。"
+          "title": "角色归属应用（IAM 管理域数据边界）。非 admin 必须等于其数据范围应用，否则 fail-closed；admin 可指定。"
         }
       }
     },
@@ -684,7 +684,7 @@
         },
         "application": {
           "$ref": "#/definitions/v1ApplicationSummary",
-          "title": "归属应用展示摘要（只读回传，便于列表/详情直接渲染，免二次查询）。\n语义：码归属应用（管理数据边界，ADR 0006）；与全局授权词汇语义正交。"
+          "title": "归属应用展示摘要（只读回传，便于列表/详情直接渲染，免二次查询）。\n语义：码归属应用（IAM 管理域数据边界）；与全局授权词汇语义正交。"
         }
       },
       "title": "权限信息。权限码（permission_code）是唯一授权词汇，\n格式为 服务.模块.操作（如 iam.user.delete）。"
@@ -760,7 +760,7 @@
         "applicationId": {
           "type": "string",
           "format": "int64",
-          "title": "角色归属应用（数据边界，ADR 0006）"
+          "title": "角色归属应用（IAM 管理域数据边界）"
         },
         "application": {
           "$ref": "#/definitions/v1ApplicationSummary",

@@ -36,7 +36,7 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type AccountServiceClient interface {
-	// 创建用户：初始密码必填（bcrypt 落库），接入应用必填（数据边界 ADR 0008），
+	// 创建用户：初始密码必填（bcrypt 落库），接入应用必填（功能入口准入），
 	// 返回创建出的用户（含 id 与准入应用回填）
 	CreateAccount(ctx context.Context, in *CreateAccountRequest, opts ...grpc.CallOption) (*Account, error)
 	// 获取用户信息
@@ -149,7 +149,7 @@ func (c *accountServiceClient) ResetAccountPassword(ctx context.Context, in *Res
 // All implementations should embed UnimplementedAccountServiceServer
 // for forward compatibility
 type AccountServiceServer interface {
-	// 创建用户：初始密码必填（bcrypt 落库），接入应用必填（数据边界 ADR 0008），
+	// 创建用户：初始密码必填（bcrypt 落库），接入应用必填（功能入口准入），
 	// 返回创建出的用户（含 id 与准入应用回填）
 	CreateAccount(context.Context, *CreateAccountRequest) (*Account, error)
 	// 获取用户信息

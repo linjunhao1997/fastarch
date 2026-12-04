@@ -15,7 +15,7 @@ import "buf/validate/validate.proto";
 // 用户管理服务（服务名保持 AccountService，HTTP 路径 /account/accounts 稳定不变；
 // 消息语义为 t_user 用户：username 唯一登录名 + email 双标识）
 service AccountService {
-  // 创建用户：初始密码必填（bcrypt 落库），接入应用必填（数据边界 ADR 0008），
+  // 创建用户：初始密码必填（bcrypt 落库），接入应用必填（功能入口准入），
   // 返回创建出的用户（含 id 与准入应用回填）
   rpc CreateAccount(CreateAccountRequest) returns (Account) {
     option (google.api.http) = {
@@ -94,8 +94,8 @@ message CreateAccountRequest {
   string password = 4 [(buf.validate.field).string.min_len = 8];
   // 初始角色 id 集合（string 编码），可选；缺省不绑定角色
   repeated string role_ids = 5;
-  // 接入应用 id 集合（string 编码）：必填，至少一个且必须已启用（数据边界 ADR 0008）；
-  // 非 admin 只能创建接入应用包含操作者数据边界应用的用户
+  // 接入应用 id 集合（string 编码）：必填，至少一个且必须已启用（功能入口准入）；
+  // 非 admin 只能创建接入应用包含操作者数据范围应用的用户（IAM 管理域边界）
   repeated string application_ids = 7;
   reserved 6;
   reserved "home_application_id";

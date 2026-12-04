@@ -264,7 +264,7 @@ type GetMyProfileResponse struct {
 	// 审计字段（只读回传，服务端注入）
 	CreatedBy  string                 `protobuf:"bytes,6,opt,name=created_by,json=createdBy,proto3" json:"created_by,omitempty"`    // 创建人（用户 id）
 	CreateTime *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=create_time,json=createTime,proto3" json:"create_time,omitempty"` // 创建时间
-	// 是否 admin 角色（只读回传，服务端派生）：前端据此决定是否放开数据边界 UI
+	// 是否平台超管（只读回传，由 is_super_admin 标志派生）：前端据此决定是否放开管理 UI
 	IsAdmin bool `protobuf:"varint,9,opt,name=is_admin,json=isAdmin,proto3" json:"is_admin,omitempty"`
 	// 用户可进入的控制台应用清单（ADR-0010 后语义收窄）：仅表达功能入口准入，
 	// 不再承担数据隔离。admin 返回全部启用应用。
