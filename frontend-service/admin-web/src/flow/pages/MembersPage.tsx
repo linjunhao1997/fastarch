@@ -114,8 +114,7 @@ export default function MembersPage() {
         <Space direction="vertical" size={6}>
           <Text strong style={{ fontSize: 16 }}>成员与角色</Text>
           <Paragraph type="secondary" style={{ margin: 0, fontSize: 12 }}>
-            工作角色决定"能看到哪些任务队列"，与 IAM 账号权限是两套东西：账号管登录与接口权限，角色管工作台里你接哪一段活。
-            老板可以给自己加角色，这样一个人也能把整条链路跑完。
+            工作角色决定你能看到和处理哪些任务。负责人可以给自己添加角色，一个人也能跑完整条流程。
           </Paragraph>
         </Space>
       </Card>

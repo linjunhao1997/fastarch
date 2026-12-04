@@ -85,7 +85,7 @@ export function AdmittedApplicationsModal({ open, account, onClose, onSuccess }:
 
   return (
     <Modal
-      title={`设置接入维度：${account?.username ?? ''}`}
+      title={`设置访问权限：${account?.username ?? ''}`}
       open={open}
       onCancel={onClose}
       onOk={handleSubmit}
@@ -96,10 +96,10 @@ export function AdmittedApplicationsModal({ open, account, onClose, onSuccess }:
     >
       <Flex vertical gap={12}>
         <div>
-          <div style={{ marginBottom: 4 }}>接入应用（功能配置：角色归属/菜单准入；可多选）</div>
+          <div style={{ marginBottom: 4 }}>可访问应用（可多选）</div>
           <Select
             mode="multiple"
-            placeholder="选择该用户可接入的应用"
+            placeholder="选择该用户可访问的应用"
             loading={applicationsQuery.isLoading}
             value={admittedIds}
             onChange={setAdmittedIds}
@@ -110,15 +110,15 @@ export function AdmittedApplicationsModal({ open, account, onClose, onSuccess }:
           <Flex gap={4} wrap style={{ marginTop: 8 }}>
             {admittedIds.length > 0
               ? admittedIds.map((id) => <Tag key={id} color="geekblue">{appNameOf(id)}</Tag>)
-              : <Tag>未接入任何应用（该用户将无法进入控制台）</Tag>}
+              : <Tag>未选择应用（该用户暂无法访问任何服务）</Tag>}
           </Flex>
         </div>
         <Divider style={{ margin: 0 }} />
         <div>
-          <div style={{ marginBottom: 4 }}>数据命名空间（ADR-0010 数据范围；可多选）</div>
+          <div style={{ marginBottom: 4 }}>数据范围（可多选）</div>
           <Select
             mode="multiple"
-            placeholder="选择该用户可访问的数据命名空间"
+            placeholder="选择该用户可访问的数据范围"
             loading={namespacesQuery.isLoading}
             value={namespaceIds}
             onChange={setNamespaceIds}
@@ -130,7 +130,7 @@ export function AdmittedApplicationsModal({ open, account, onClose, onSuccess }:
           <Flex gap={4} wrap style={{ marginTop: 8 }}>
             {namespaceIds.length > 0
               ? namespaceIds.map((id) => <Tag key={id} color="green">{namespaceNameOf(id)}</Tag>)
-              : <Tag>未绑定数据命名空间（该用户将无法选择数据范围）</Tag>}
+              : <Tag>未选择数据范围</Tag>}
           </Flex>
         </div>
       </Flex>

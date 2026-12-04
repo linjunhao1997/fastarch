@@ -61,7 +61,7 @@ export default function AccountListPage() {
           : '—',
     },
     {
-      title: '接入应用（功能）',
+      title: '可访问应用',
       dataIndex: 'applications',
       key: 'applications',
       render: (applications: AccountApplication[] | undefined) =>
@@ -107,7 +107,7 @@ export default function AccountListPage() {
             <Button type="link" onClick={() => setBindRolesAccount(record)}>{ACTIONS.bindRoles}</Button>
           ) : null}
           {canAssignApps ? (
-            <Button type="link" onClick={() => setAssignAppsAccount(record)}>分配接入维度</Button>
+            <Button type="link" onClick={() => setAssignAppsAccount(record)}>设置访问权限</Button>
           ) : null}
           {canDelete ? (
             <Button
@@ -222,7 +222,7 @@ export default function AccountListPage() {
         onClose={() => setAssignAppsAccount(null)}
         onSuccess={async () => {
           await tableQuery.refresh();
-          message.success('分配接入维度成功');
+          message.success('访问权限已更新');
         }}
       />
     </div>

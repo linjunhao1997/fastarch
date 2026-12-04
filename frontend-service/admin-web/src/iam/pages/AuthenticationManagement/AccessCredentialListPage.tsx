@@ -175,7 +175,7 @@ function CreateCredentialModal({
           label="归属应用"
           name="applicationId"
           rules={[{ required: true, message: '请选择凭证归属应用' }]}
-          extra="凭证产生的数据将归属该应用；仅限所选用户的接入范围"
+          extra="凭证产生的数据将归属该应用，且仅限所选用户可访问的应用"
         >
           <Select
             placeholder={selectedUserId ? '请选择归属应用' : '请先选择绑定用户'}
