@@ -30,8 +30,8 @@ import { profileApi } from '@/iam/api/iam';
 import { setConsole, type ConsoleKinds } from '@/shared/api/app-context';
 import { layoutTokens, themeTokens } from '@/shared/theme';
 import {
-  SERVICE_REGISTRY,
   WORKSPACE_PATH,
+  filterAdmittedServices,
   getRecentServices,
   openCicdConsole,
   recordServiceVisit,
@@ -73,32 +73,40 @@ function greeting(): string {
 /**
  * 登录后的工作台。
  *
- * 与旧「控制台选择页」不同：这里先回答“我现在要处理什么”，再提供全部应用入口。
- * 控制台选择仍然存在，但降级为应用目录；每个入口进入后仍可在顶部导航切换。
+ * 与旧「控制台选择页」不同：这里先回答“我现在要处理什么”，再提供应用入口。
+ * 入口按服务端准入清单过滤（profile.applications），未接入的应用不展示；
+ * 每个入口进入后仍可在顶部导航切换。
  */
 export default function ConsoleSelectPage() {
   const navigate = useNavigate();
 
   // 登录态由 HttpOnly Cookie 承载：profile 请求失败时 request 统一跳转登录页。
   const profileQuery = useQuery({
-    queryKey: ['workspace', 'profile'],
+    queryKey: ['profile', 'my'],
     queryFn: profileApi.get,
     retry: false,
   });
   const authenticated = profileQuery.isSuccess;
+  // 服务入口按服务端准入清单过滤（唯一事实源是 profile.applications）。
+  // 加载中 applications 缺省 → filterAdmittedServices 返回空，先不渲染入口，避免闪现未接入应用。
+  const admittedServices = filterAdmittedServices(profileQuery.data?.applications);
+  const admittedCodes = new Set(admittedServices.map((service) => service.code));
+  const hasFlowAccess = admittedCodes.has('flow');
+  const hasCicdAccess = admittedCodes.has('cicd');
+  const hasAnyTodo = hasFlowAccess || hasCicdAccess;
 
-  // Flow 的待办统计只走一次轻量读取；没有 flow 权限时静默降级，不影响工作台。
+  // Flow 的待办统计只走一次轻量读取；未接入 flow 时连请求都不发（避免越权探测）。
   const flowQuery = useQuery<Member>({
     queryKey: ['workspace', 'flow-me'],
     queryFn: () =>
       request<Member>('/flow/me', {
         headers: { 'X-Fa-App-Code': 'flow' },
       }),
-    enabled: authenticated,
+    enabled: authenticated && admittedCodes.has('flow'),
     retry: false,
   });
 
-  // CICD 通过同源 /cicd 反向代理读取 overview；未建立 CICD 会话时返回 null。
+  // CICD 通过同源 /cicd 反向代理读取 overview；未接入 CICD 时不发请求。
   const cicdQuery = useQuery<CicdOverview | null>({
     queryKey: ['workspace', 'cicd-overview'],
     queryFn: async () => {
@@ -106,7 +114,7 @@ export default function ConsoleSelectPage() {
       if (!response.ok) return null;
       return (await response.json()) as CicdOverview;
     },
-    enabled: authenticated,
+    enabled: authenticated && admittedCodes.has('cicd'),
     retry: false,
   });
 
@@ -121,7 +129,11 @@ export default function ConsoleSelectPage() {
     + (flow?.blockedTasks ?? 0)
     + pendingApprovals
     + failedRuns;
-  const recent = useMemo(() => getRecentServices(), []);
+  // 最近访问只展示仍准入的服务：切换账号/撤销准入后不残留旧入口。
+  const recent = useMemo(
+    () => getRecentServices().filter((item) => admittedCodes.has(item.code)),
+    [admittedServices],
+  );
 
   if (profileQuery.isError) return <Navigate to={LOGIN_PATH} replace />;
   if (!authenticated) {
@@ -165,95 +177,107 @@ export default function ConsoleSelectPage() {
             <Paragraph type="secondary" style={{ margin: 0, fontSize: 14 }}>
               {todoCount > 0
                 ? `今天有 ${todoCount} 项待处理，先处理最影响交付的一件事。`
-                : '今天没有紧急待办，可以从最近访问或全部应用继续。'}
+                : '今天没有紧急待办，可以从最近访问或已接入应用继续。'}
             </Paragraph>
           </div>
           <Space wrap>
-            <Button
-              icon={<HistoryOutlined />}
-              onClick={() => {
-                recordServiceVisit('iam');
-                setConsole('iam');
-                navigate('/');
-              }}
-            >
-              身份认证平台
-            </Button>
-            <Button type="primary" icon={<DeploymentUnitOutlined />} onClick={openCicdConsole}>
-              打开 CICD
-            </Button>
+            {admittedCodes.has('iam') ? (
+              <Button
+                icon={<HistoryOutlined />}
+                onClick={() => {
+                  recordServiceVisit('iam');
+                  setConsole('iam');
+                  navigate('/');
+                }}
+              >
+                身份认证平台
+              </Button>
+            ) : null}
+            {admittedCodes.has('cicd') ? (
+              <Button type="primary" icon={<DeploymentUnitOutlined />} onClick={openCicdConsole}>
+                打开 CICD
+              </Button>
+            ) : null}
           </Space>
         </Flex>
 
         <Row gutter={[16, 16]} style={{ marginTop: 28 }}>
-          <Col xs={24} lg={16}>
-            <Card
-              title="待我处理"
-              extra={<Text type="secondary" style={{ fontSize: 12 }}>按影响交付的顺序排列</Text>}
-              styles={{ body: { padding: 16 } }}
-            >
-              <Row gutter={[12, 12]}>
-                <Col xs={24} sm={12} xl={6}>
-                  <Card size="small" hoverable onClick={() => openFlow('focus=ready')}>
-                    <Statistic
-                      title="Flow 可开工"
-                      value={flow?.readyTasks ?? 0}
-                      valueStyle={{ color: themeTokens.colorSuccess, fontSize: 26 }}
-                    />
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      {flow ? `${flow.currentRole?.name || '当前角色'} 名下` : '进入任务工作台'}
-                    </Text>
-                  </Card>
-                </Col>
-                <Col xs={24} sm={12} xl={6}>
-                  <Card size="small" hoverable onClick={openQuestions}>
-                    <Statistic
-                      title="待我回答"
-                      value={flow?.openQuestions ?? 0}
-                      valueStyle={{ color: themeTokens.colorWarning, fontSize: 26 }}
-                    />
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      共 {flow?.blockedTasks ?? 0} 个任务被卡住
-                    </Text>
-                  </Card>
-                </Col>
-                <Col xs={24} sm={12} xl={6}>
-                  <Card size="small" hoverable onClick={() => openFlow('focus=blocked')}>
-                    <Statistic
-                      title="Flow 被阻塞"
-                      value={flow?.blockedTasks ?? 0}
-                      valueStyle={{ color: '#d46b08', fontSize: 26 }}
-                    />
-                    <Text type="secondary" style={{ fontSize: 12 }}>先闭环问题，再开工</Text>
-                  </Card>
-                </Col>
-                <Col xs={24} sm={12} xl={6}>
-                  <Card size="small" hoverable onClick={openCicdConsole}>
-                    <Statistic
-                      title="CICD 待审批"
-                      value={pendingApprovals}
-                      valueStyle={{ color: '#b45309', fontSize: 26 }}
-                    />
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      {failedRuns > 0 ? `${failedRuns} 次失败运行待查看` : '生产发布门禁'}
-                    </Text>
-                  </Card>
-                </Col>
-              </Row>
+          {hasAnyTodo ? (
+            <Col xs={24} lg={16}>
+              <Card
+                title="待我处理"
+                extra={<Text type="secondary" style={{ fontSize: 12 }}>按影响交付的顺序排列</Text>}
+                styles={{ body: { padding: 16 } }}
+              >
+                <Row gutter={[12, 12]}>
+                  {hasFlowAccess ? (
+                    <>
+                      <Col xs={24} sm={12} xl={6}>
+                        <Card size="small" hoverable onClick={() => openFlow('focus=ready')}>
+                          <Statistic
+                            title="Flow 可开工"
+                            value={flow?.readyTasks ?? 0}
+                            valueStyle={{ color: themeTokens.colorSuccess, fontSize: 26 }}
+                          />
+                          <Text type="secondary" style={{ fontSize: 12 }}>
+                            {flow ? `${flow.currentRole?.name || '当前角色'} 名下` : '进入任务工作台'}
+                          </Text>
+                        </Card>
+                      </Col>
+                      <Col xs={24} sm={12} xl={6}>
+                        <Card size="small" hoverable onClick={openQuestions}>
+                          <Statistic
+                            title="待我回答"
+                            value={flow?.openQuestions ?? 0}
+                            valueStyle={{ color: themeTokens.colorWarning, fontSize: 26 }}
+                          />
+                          <Text type="secondary" style={{ fontSize: 12 }}>
+                            共 {flow?.blockedTasks ?? 0} 个任务被卡住
+                          </Text>
+                        </Card>
+                      </Col>
+                      <Col xs={24} sm={12} xl={6}>
+                        <Card size="small" hoverable onClick={() => openFlow('focus=blocked')}>
+                          <Statistic
+                            title="Flow 被阻塞"
+                            value={flow?.blockedTasks ?? 0}
+                            valueStyle={{ color: '#d46b08', fontSize: 26 }}
+                          />
+                          <Text type="secondary" style={{ fontSize: 12 }}>先闭环问题，再开工</Text>
+                        </Card>
+                      </Col>
+                    </>
+                  ) : null}
+                  {hasCicdAccess ? (
+                    <Col xs={24} sm={12} xl={6}>
+                      <Card size="small" hoverable onClick={openCicdConsole}>
+                        <Statistic
+                          title="CICD 待审批"
+                          value={pendingApprovals}
+                          valueStyle={{ color: '#b45309', fontSize: 26 }}
+                        />
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          {failedRuns > 0 ? `${failedRuns} 次失败运行待查看` : '生产发布门禁'}
+                        </Text>
+                      </Card>
+                    </Col>
+                  ) : null}
+                </Row>
 
-              {flowQuery.isError && !cicd ? (
-                <Alert
-                  type="info"
-                  showIcon
-                  style={{ marginTop: 14 }}
-                  message="跨服务待办暂时不可用"
-                  description="仍可从下方应用入口进入各控制台；这不影响已有权限和登录态。"
-                />
-              ) : null}
-            </Card>
-          </Col>
+                {flowQuery.isError && hasCicdAccess && !cicd ? (
+                  <Alert
+                    type="info"
+                    showIcon
+                    style={{ marginTop: 14 }}
+                    message="跨服务待办暂时不可用"
+                    description="仍可从下方应用入口进入各控制台；这不影响已有权限和登录态。"
+                  />
+                ) : null}
+              </Card>
+            </Col>
+          ) : null}
 
-          <Col xs={24} lg={8}>
+          <Col xs={24} lg={hasAnyTodo ? 8 : 24}>
             <Card
               title="最近访问"
               extra={<Text type="secondary" style={{ fontSize: 12 }}>本机记录</Text>}
@@ -267,7 +291,7 @@ export default function ConsoleSelectPage() {
               ) : (
                 <Space direction="vertical" size={0} style={{ width: '100%' }}>
                   {recent.map((item) => {
-                    const service = SERVICE_REGISTRY.find((entry) => entry.code === item.code);
+                    const service = admittedServices.find((entry) => entry.code === item.code);
                     if (!service) return null;
                     return (
                       <Button
@@ -296,13 +320,17 @@ export default function ConsoleSelectPage() {
         </Row>
 
         <Card
-          title="全部应用"
-          extra={<Text type="secondary" style={{ fontSize: 12 }}>内部服务在同一导航内切换，CICD 独立部署</Text>}
+          title="我的应用"
+          extra={<Text type="secondary" style={{ fontSize: 12 }}>仅展示当前账号已接入的应用</Text>}
           style={{ marginTop: 16 }}
           styles={{ body: { padding: 16 } }}
         >
           <Row gutter={[12, 12]}>
-            {SERVICE_REGISTRY.map((service) => (
+            {admittedServices.length === 0 ? (
+              <Col span={24}>
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前账号尚未接入任何应用" />
+              </Col>
+            ) : admittedServices.map((service) => (
               <Col key={service.code} xs={24} sm={12} lg={8} xl={service.code === 'cicd' ? 8 : 4}>
                 <Card
                   size="small"

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Flex, Grid, Space } from 'antd';
 import {
   AppstoreOutlined,
@@ -12,9 +13,10 @@ import {
 import { useNavigate } from 'react-router-dom';
 import { setConsole, type ConsoleKinds } from '@/shared/api/app-context';
 import { useConsole } from '@/shared/context/console-context';
+import { profileApi } from '@/iam/api/iam';
 import {
-  SERVICE_REGISTRY,
   WORKSPACE_PATH,
+  filterAdmittedServices,
   isConsoleCode,
   openCicdConsole,
   recordServiceVisit,
@@ -40,6 +42,9 @@ export default function ServiceNav() {
   const navigate = useNavigate();
   const { console: currentConsole } = useConsole();
   const screens = Grid.useBreakpoint();
+  // 顶部导航只展示已接入应用；与工作台共用 ['profile','my'] 缓存，不额外发请求。
+  const profileQuery = useQuery({ queryKey: ['profile', 'my'], queryFn: profileApi.get });
+  const admittedServices = filterAdmittedServices(profileQuery.data?.applications);
 
   const goWorkspace = () => navigate(WORKSPACE_PATH);
 
@@ -54,7 +59,8 @@ export default function ServiceNav() {
     navigate(service.path);
   };
 
-  const internalItems = SERVICE_REGISTRY.filter((service) => service.kind === 'internal');
+  const internalItems = admittedServices.filter((service) => service.kind === 'internal');
+  const cicdEntry = admittedServices.find((service) => service.code === 'cicd');
   const activeStyle = {
     background: 'rgba(37, 99, 235, 0.10)',
     color: '#1d4ed8',
@@ -69,7 +75,7 @@ export default function ServiceNav() {
         label: '工作台',
         onClick: goWorkspace,
       },
-      ...SERVICE_REGISTRY.map((service) => ({
+      ...admittedServices.map((service) => ({
         key: service.code,
         icon: ICONS[service.code],
         label: service.label,
@@ -111,15 +117,17 @@ export default function ServiceNav() {
             {service.label}
           </Button>
         ))}
-        <Button
-          type="text"
-          size="small"
-          icon={ICONS.cicd}
-          onClick={() => goService(SERVICE_REGISTRY.find((item) => item.code === 'cicd')!)}
-          style={{ whiteSpace: 'nowrap' }}
-        >
-          CICD
-        </Button>
+        {cicdEntry ? (
+          <Button
+            type="text"
+            size="small"
+            icon={ICONS.cicd}
+            onClick={() => goService(cicdEntry)}
+            style={{ whiteSpace: 'nowrap' }}
+          >
+            CICD
+          </Button>
+        ) : null}
       </Space>
     </Flex>
   );
