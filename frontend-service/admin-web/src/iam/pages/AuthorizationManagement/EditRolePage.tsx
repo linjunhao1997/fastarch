@@ -103,7 +103,7 @@ export default function EditRolePage() {
 
         <Form.Item
           label="所属应用"
-          extra="角色归属在数据边界上创建时锁定，不可修改（ADR 0006）"
+          extra="角色所属应用在创建时确定，不可修改"
         >
           <span>{roleAppLabel || '—'}</span>
         </Form.Item>

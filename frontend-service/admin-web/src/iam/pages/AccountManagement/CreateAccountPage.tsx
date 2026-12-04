@@ -101,14 +101,14 @@ export default function CreateAccountPage() {
           </Form.Item>
 
           <Form.Item
-            label="接入应用（功能配置）"
+            label="可访问应用"
             name="applicationIds"
-            rules={[{ required: true, type: 'array', min: 1, message: "请至少选择一个接入应用" }]}
-            extra="接入应用决定角色归属/菜单准入（功能配置维度），不决定数据范围；可多选、至少一项"
+            rules={[{ required: true, type: 'array', min: 1, message: "请至少选择一个应用" }]}
+            extra="选择该用户可以使用的应用，可多选、至少一项"
           >
             <Select
               mode="multiple"
-              placeholder="选择接入应用（至少一项）"
+              placeholder="选择可访问的应用（至少一项）"
               loading={appsLoading}
               options={appOptions}
               optionFilterProp="label"
@@ -116,13 +116,13 @@ export default function CreateAccountPage() {
           </Form.Item>
 
           <Form.Item
-            label="数据命名空间（数据范围）"
+            label="数据范围"
             name="namespaceIds"
-            extra="ADR-0010：数据命名空间决定该用户可访问的数据范围，与接入应用正交；可留空，后续在分配弹窗中调整"
+            extra="选择该用户可访问的数据范围，可留空，后续可再调整"
           >
             <Select
               mode="multiple"
-              placeholder="选择数据命名空间（可选）"
+              placeholder="选择数据范围（可选）"
               loading={namespacesLoading}
               options={namespaceOptions}
               optionFilterProp="label"

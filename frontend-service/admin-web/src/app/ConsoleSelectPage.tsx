@@ -177,7 +177,7 @@ export default function ConsoleSelectPage() {
             <Paragraph type="secondary" style={{ margin: 0, fontSize: 14 }}>
               {todoCount > 0
                 ? `今天有 ${todoCount} 项待处理，先处理最影响交付的一件事。`
-                : '今天没有紧急待办，可以从最近访问或已接入应用继续。'}
+                : '今天没有紧急待办，可以从最近访问或继续浏览应用。'}
             </Paragraph>
           </div>
           <Space wrap>
@@ -321,14 +321,14 @@ export default function ConsoleSelectPage() {
 
         <Card
           title="我的应用"
-          extra={<Text type="secondary" style={{ fontSize: 12 }}>仅展示当前账号已接入的应用</Text>}
+          extra={<Text type="secondary" style={{ fontSize: 12 }}>点击进入对应服务</Text>}
           style={{ marginTop: 16 }}
           styles={{ body: { padding: 16 } }}
         >
           <Row gutter={[12, 12]}>
             {admittedServices.length === 0 ? (
               <Col span={24}>
-                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前账号尚未接入任何应用" />
+                <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可访问的应用" />
               </Col>
             ) : admittedServices.map((service) => (
               <Col key={service.code} xs={24} sm={12} lg={8} xl={service.code === 'cicd' ? 8 : 4}>
@@ -362,7 +362,7 @@ export default function ConsoleSelectPage() {
 
         <Flex justify="space-between" align="center" wrap="wrap" gap={8} style={{ marginTop: 20 }}>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            统一登录 · 同一主机 Cookie SSO · 顶部导航可直接切换服务
+            点击应用即可进入，顶部导航可随时切换
           </Text>
           <Button type="link" onClick={() => navigate(WORKSPACE_PATH)}>
             刷新工作台

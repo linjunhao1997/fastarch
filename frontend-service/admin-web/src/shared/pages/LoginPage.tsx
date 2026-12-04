@@ -109,7 +109,7 @@ export default function LoginPage() {
             <span>今天的工作台</span>
             <span className="login-preview__status">
               <CheckCircleFilled />
-              统一登录已就绪
+              服务运行正常
             </span>
           </div>
           <div className="login-preview__metrics">
