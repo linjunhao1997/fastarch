@@ -239,6 +239,7 @@ func (h *Host) appendEvent(ctx context.Context, tx *gorm.DB, actor int64, action
 	}
 	return tx.WithContext(ctx).Create(&model.Event{
 		ApplicationId:  h.AppId,
+		NamespaceId:    dataNamespaceId(ctx, 1),
 		ActorAccountId: actor,
 		Action:         action,
 		Entity:         entity,

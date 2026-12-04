@@ -2,7 +2,8 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Flex, Spin } from 'antd';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { LOGIN_PATH } from '@/app/routes';
-import { getStoredToken, clearRequestDataScope } from '@/shared/api/request';
+import { clearRequestDataScope } from '@/shared/api/request';
+import { profileApi } from '@/iam/api/iam';
 import { setConsole } from '@/shared/api/app-context';
 import { ConsoleProvider } from '@/shared/context/ConsoleContext';
 import { DataScopeProvider } from '@/shared/context/DataScopeContext';
@@ -24,15 +25,22 @@ export default function AuthWrapper({ consoleKind, children }: AuthWrapperProps)
   setConsole(consoleKind);
 
   useEffect(() => {
-    const token = getStoredToken();
-    if (!token || token.trim().length === 0) {
-      // 统一登录：所有控制台共用 IAM 登录页。
-      clearRequestDataScope();
-      const redirectPath = encodeURIComponent(window.location.pathname + window.location.search);
-      navigate(`${LOGIN_PATH}?redirect=${redirectPath}`);
-    } else {
-      setChecking(false);
-    }
+    let cancelled = false;
+    // 登录态由 HttpOnly Cookie 承载：用自描述接口探测，避免 JS 持有 token。
+    profileApi.get()
+      .then(() => {
+        if (!cancelled) setChecking(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        // 统一登录：所有控制台共用 IAM 登录页。
+        clearRequestDataScope();
+        const redirectPath = encodeURIComponent(window.location.pathname + window.location.search);
+        navigate(`${LOGIN_PATH}?redirect=${redirectPath}`);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [navigate, location.pathname, location.search]);
 
   if (checking) {
@@ -43,12 +51,12 @@ export default function AuthWrapper({ consoleKind, children }: AuthWrapperProps)
     );
   }
 
-  // ConsoleProvider 决定菜单/字典前缀；DataScopeProvider 决定业务数据归属；
+  // ConsoleProvider 决定菜单/字典前缀；DataScopeProvider 决定业务数据归属（ADR-0010 为 namespace）；
   // PermissionProvider 决定能做什么操作。三者正交，均须挂在受保护区外层。
-  // home 控制台的数据范围默认收口到 home 应用，进入后仍可手动切换。
+  // home 控制台的 X-Fa-App-Code: home 仅为功能判权，不是数据范围，故不预设 namespace 偏好。
   return (
     <ConsoleProvider>
-      <DataScopeProvider preferredAppCode={consoleKind === 'home' ? 'home' : undefined}>
+      <DataScopeProvider>
         <PermissionProvider>{children}</PermissionProvider>
       </DataScopeProvider>
     </ConsoleProvider>

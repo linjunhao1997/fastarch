@@ -3,7 +3,7 @@
  *
  * 统一登录后由「控制台选择页」或受保护路由子树锁定 console（iam/sender），
  * 控制台内不再切换。菜单/字典 API 前缀由此决定：iam 走 /iam/...，sender 走
- * /sender/...。数据范围（appCode）与控制台正交，见 DataScopeContext。
+ * /sender/...。数据范围（ADR-0010 为 namespace）与控制台正交，见 DataScopeContext。
  */
 export type ConsoleKinds = 'iam' | 'sender' | 'flow' | 'home';
 

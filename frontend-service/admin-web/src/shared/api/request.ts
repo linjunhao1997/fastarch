@@ -19,22 +19,22 @@ export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   headers?: Record<string, string>;
+  /**
+   * 兼容保留：token 已统一走 HttpOnly Cookie，浏览器自动携带，前端不再控制。
+   * 保留字段避免调用方改动；登录接口仍传 true 以表达语义。
+   */
   skipToken?: boolean;
   /**
    * 不带数据范围头。自描述接口（profile / my-permissions / my-menu-tree）按登录态
-   * 返回，不按数据归属过滤；若携带陈旧 appCode 会被接入校验拒绝，导致启动死锁。
+   * 返回，不按数据归属过滤；若携带陈旧 namespaceCode 会被准入校验拒绝，导致启动死锁。
    */
   skipDataScope?: boolean;
 }
 
 /**
- * 登录态 token 解析：本地仅保留 bearer token 供 Authorization 头使用。
- * IAM 同时下发 HttpOnly authorization Cookie，浏览器 JS 不可读；
- * CICD 等信赖方通过同主机 Cookie 做 SSO，不走前端 token 透传。
+ * 登录态 token 由 IAM 以 HttpOnly authorization Cookie 下发，浏览器自动携带；
+ * 前端 JS 不再持有 bearer token，消除 XSS 窃取令牌的风险。
  */
-export function getStoredToken(): string | null {
-  return localStorage.getItem('access_token');
-}
 
 function extractErrorMessage(data: unknown): string {
   if (data && typeof data === 'object') {
@@ -46,15 +46,15 @@ function extractErrorMessage(data: unknown): string {
   return '';
 }
 
-/** 当前数据范围应用 code（由 DataScopeProvider 设置，模块级避免循环依赖）。 */
+/** 当前数据范围 namespace code（由 DataScopeProvider 设置，模块级避免循环依赖）。 */
 let currentDataScopeCode = '';
-const DATA_SCOPE_STORAGE_KEY = 'data_scope_app_code';
+const DATA_SCOPE_STORAGE_KEY = 'data_scope_namespace_code';
 
 export function setRequestDataScope(code: string): void {
   currentDataScopeCode = code;
 }
 
-/** 登录/登出时清空范围：避免上一会话的 appCode 撞进新用户的接入集合。 */
+/** 登录/登出时清空范围：避免上一会话的 namespaceCode 撞进新用户的准入集合。 */
 export function clearRequestDataScope(): void {
   currentDataScopeCode = '';
   try {
@@ -76,20 +76,14 @@ function resolveDataScopeCode(): string {
 export async function request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, headers = {}, skipToken = false, skipDataScope = false } = options;
 
-  const token = getStoredToken();
-
   const defaultHeaders: Record<string, string> = {
     'Content-Type': 'application/json',
   };
-
-  if (!skipToken && token && typeof token === 'string' && token.trim().length > 0) {
-    defaultHeaders['Authorization'] = `Bearer ${token}`;
-  }
-  // 数据范围选择信号：服务端校验 ∈ 接入集合后才作为数据归属。
-  // skipToken（登录）/ skipDataScope（自描述接口）不带，避免陈旧 appCode 撞接入集合。
+  // 数据范围信号（ADR-0010）：服务端校验 ∈ namespace 准入集合后才作为数据归属。
+  // skipToken（登录）/ skipDataScope（自描述接口）不带，避免陈旧 namespaceCode 撞准入集合。
   const scopeCode = skipToken || skipDataScope ? '' : resolveDataScopeCode();
   if (scopeCode) {
-    defaultHeaders['X-Fa-App-Code'] = scopeCode;
+    defaultHeaders['X-Fa-Namespace-Code'] = scopeCode;
   }
 
   const response = await fetch(endpoint, {

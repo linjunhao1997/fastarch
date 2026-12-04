@@ -23,6 +23,7 @@ const (
 	AuthenticationService_PasswordAuth_FullMethodName   = "/iam.v1.AuthenticationService/PasswordAuth"
 	AuthenticationService_GetMyProfile_FullMethodName   = "/iam.v1.AuthenticationService/GetMyProfile"
 	AuthenticationService_CredentialAuth_FullMethodName = "/iam.v1.AuthenticationService/CredentialAuth"
+	AuthenticationService_Logout_FullMethodName         = "/iam.v1.AuthenticationService/Logout"
 )
 
 // AuthenticationServiceClient is the client API for AuthenticationService service.
@@ -30,9 +31,7 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type AuthenticationServiceClient interface {
 	// 密码认证：identifier 即登录标识（username 或 email，服务端双路径查询）。
-	// 目标应用由 gRPC metadata 的 application_code 决定（人机边界认 code）。
-	// 自有控制台登录可不带该 metadata（缺省回退 iam 应用）；外部应用（如 sender）
-	// 经内部 gRPC 调用时在出站 metadata 中携带自身 code，登录即锁定所属应用。
+	// 统一登录入口（ADR-0008/0010）：令牌不带应用上下文，登录后选控制台与数据范围。
 	PasswordAuth(ctx context.Context, in *PasswordAuthRequest, opts ...grpc.CallOption) (*PasswordAuthResponse, error)
 	// 获取当前登录用户的个人信息（基本信息）
 	// 仅凭登录态（JWT accountId）返回，不接收用户标识参数
@@ -41,6 +40,9 @@ type AuthenticationServiceClient interface {
 	// 与 PasswordAuth 的区别：不校验密码、不写登录 Cookie，供 agent / CI 等长期持证调用。
 	// 凭证本身不授予任何权限：签发出的 token 仍以绑定用户的 RBAC 快照判权。
 	CredentialAuth(ctx context.Context, in *CredentialAuthRequest, opts ...grpc.CallOption) (*CredentialAuthResponse, error)
+	// 登出：清除服务端下发的 HttpOnly authorization Cookie。
+	// 需要登录态（authOnly），调用方前端据此清除本地 localStorage token。
+	Logout(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
 type authenticationServiceClient struct {
@@ -78,14 +80,21 @@ func (c *authenticationServiceClient) CredentialAuth(ctx context.Context, in *Cr
 	return out, nil
 }
 
+func (c *authenticationServiceClient) Logout(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, AuthenticationService_Logout_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AuthenticationServiceServer is the server API for AuthenticationService service.
 // All implementations should embed UnimplementedAuthenticationServiceServer
 // for forward compatibility
 type AuthenticationServiceServer interface {
 	// 密码认证：identifier 即登录标识（username 或 email，服务端双路径查询）。
-	// 目标应用由 gRPC metadata 的 application_code 决定（人机边界认 code）。
-	// 自有控制台登录可不带该 metadata（缺省回退 iam 应用）；外部应用（如 sender）
-	// 经内部 gRPC 调用时在出站 metadata 中携带自身 code，登录即锁定所属应用。
+	// 统一登录入口（ADR-0008/0010）：令牌不带应用上下文，登录后选控制台与数据范围。
 	PasswordAuth(context.Context, *PasswordAuthRequest) (*PasswordAuthResponse, error)
 	// 获取当前登录用户的个人信息（基本信息）
 	// 仅凭登录态（JWT accountId）返回，不接收用户标识参数
@@ -94,6 +103,9 @@ type AuthenticationServiceServer interface {
 	// 与 PasswordAuth 的区别：不校验密码、不写登录 Cookie，供 agent / CI 等长期持证调用。
 	// 凭证本身不授予任何权限：签发出的 token 仍以绑定用户的 RBAC 快照判权。
 	CredentialAuth(context.Context, *CredentialAuthRequest) (*CredentialAuthResponse, error)
+	// 登出：清除服务端下发的 HttpOnly authorization Cookie。
+	// 需要登录态（authOnly），调用方前端据此清除本地 localStorage token。
+	Logout(context.Context, *emptypb.Empty) (*emptypb.Empty, error)
 }
 
 // UnimplementedAuthenticationServiceServer should be embedded to have forward compatible implementations.
@@ -108,6 +120,9 @@ func (UnimplementedAuthenticationServiceServer) GetMyProfile(context.Context, *e
 }
 func (UnimplementedAuthenticationServiceServer) CredentialAuth(context.Context, *CredentialAuthRequest) (*CredentialAuthResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CredentialAuth not implemented")
+}
+func (UnimplementedAuthenticationServiceServer) Logout(context.Context, *emptypb.Empty) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method Logout not implemented")
 }
 
 // UnsafeAuthenticationServiceServer may be embedded to opt out of forward compatibility for this service.
@@ -175,6 +190,24 @@ func _AuthenticationService_CredentialAuth_Handler(srv interface{}, ctx context.
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AuthenticationService_Logout_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AuthenticationServiceServer).Logout(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AuthenticationService_Logout_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AuthenticationServiceServer).Logout(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AuthenticationService_ServiceDesc is the grpc.ServiceDesc for AuthenticationService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -193,6 +226,10 @@ var AuthenticationService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CredentialAuth",
 			Handler:    _AuthenticationService_CredentialAuth_Handler,
+		},
+		{
+			MethodName: "Logout",
+			Handler:    _AuthenticationService_Logout_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

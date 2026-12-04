@@ -21,6 +21,21 @@ func fixedApplicationId(appId int64) func(context.Context) (int64, error) {
 	return func(context.Context) (int64, error) { return appId, nil }
 }
 
+// dataNamespaceId 返回业务数据隔离命名空间 id（ADR-0010）。
+// 优先使用拦截器注入的 IAM 校验结果；机机/内部调用未注入时回落到 fallback（默认 1），
+// 与既有单命名空间数据保持兼容。
+// 注意：这与 NewMenuService/NewDictService 使用的固定 application id 不同——
+// 后者是功能配置归属，不参与业务数据隔离。
+func dataNamespaceId(ctx context.Context, fallback int64) int64 {
+	if namespaceId := authz.GetDataNamespaceId(ctx); namespaceId > 0 {
+		return namespaceId
+	}
+	if fallback > 0 {
+		return fallback
+	}
+	return 1
+}
+
 // validateHomePermissionCode 校验菜单展示码：格式合法且服务段属于 home。
 // 权限码是唯一授权词汇（GLOSSARY），菜单码是前端展示门槛（ADR 0002），
 // 授权词汇规则归宿主（home），故在此校验服务段隔离。

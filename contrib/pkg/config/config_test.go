@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -84,5 +85,51 @@ func TestLoadMissingFile(t *testing.T) {
 func TestGRpcAddrWithPort(t *testing.T) {
 	if got := (GRpc{Addr: "0.0.0.0", Port: 80}).AddrWithPort(); got != "0.0.0.0:80" {
 		t.Fatalf("AddrWithPort = %q", got)
+	}
+}
+
+func TestLoadDSNPlaceholderRequiresEnv(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte(`
+database:
+  dsn: "root:${TEST_MYSQL_PW}@tcp(127.0.0.1:3306)/dev"
+`), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	t.Setenv(MySQLPasswordEnv, "")
+	t.Setenv("TEST_MYSQL_PW", "")
+	t.Setenv(DatabaseDSNEnv, "")
+	_, err := Load[testConfig]("whatever", path)
+	if err == nil {
+		t.Fatal("expected error when DSN placeholder env var is unset")
+	}
+	if !strings.Contains(err.Error(), "TEST_MYSQL_PW") {
+		t.Fatalf("error should name the missing variable, got: %v", err)
+	}
+}
+
+func TestLoadDSNPlaceholderExpanded(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte(`
+database:
+  dsn: "root:${TEST_MYSQL_PW}@tcp(127.0.0.1:3306)/dev"
+`), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	t.Setenv(DatabaseDSNEnv, "")
+	t.Setenv("TEST_MYSQL_PW", "s3cret")
+	type cfgWithDB struct {
+		Database Database `mapstructure:"database"`
+	}
+	cfg, err := Load[cfgWithDB]("whatever", path)
+	if err != nil {
+		t.Fatalf("Load failed: %v", err)
+	}
+	if cfg.Database.DSN != "root:s3cret@tcp(127.0.0.1:3306)/dev" {
+		t.Fatalf("unexpected DSN: %q", cfg.Database.DSN)
 	}
 }

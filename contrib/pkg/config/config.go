@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/viper"
 )
@@ -89,6 +90,31 @@ func WithSearchPaths(paths ...string) Option {
 	}
 }
 
+// DatabaseDSNEnv 是数据库连接串的环境变量名，覆盖所有服务的 database.dsn。
+// 生产环境必须通过环境变量注入，禁止在 config.yaml 中入库明文口令。
+const DatabaseDSNEnv = "DATABASE_DSN"
+
+// MySQLPasswordEnv 是 DSN 模板中 ${MYSQL_PASSWORD} 占位符的环境变量名。
+const MySQLPasswordEnv = "MYSQL_PASSWORD"
+
+// expandEnvStrict 展开字符串中的 ${VAR} / $VAR 占位符。
+// 与 os.ExpandEnv 不同：任一变量缺失或为空时直接报错，避免静默生成
+// 形如 "root:@tcp(...)" 的空口令 DSN 后在 GORM 连接阶段才暴露含糊错误。
+func expandEnvStrict(s string) (string, error) {
+	var missing []string
+	expanded := os.Expand(s, func(key string) string {
+		if value := os.Getenv(key); value != "" {
+			return value
+		}
+		missing = append(missing, key)
+		return ""
+	})
+	if len(missing) > 0 {
+		return "", fmt.Errorf("unset environment variable(s): %s", strings.Join(missing, ", "))
+	}
+	return expanded, nil
+}
+
 // Load 从 path 读取 yaml 配置并反序列化到 T。
 //
 // 路径解析按以下顺序取第一个存在的文件（都不存在时仍使用 path，由 viper 报错）：
@@ -96,6 +122,8 @@ func WithSearchPaths(paths ...string) Option {
 //  2. <serviceName>/conf/config.yaml：在 monorepo 根目录启动（如 IDE 默认工作目录）
 //  3. WithSearchPaths 指定的额外路径
 //  4. 可执行文件同目录的 conf/config.yaml：部署时二进制旁放置配置
+//
+// 敏感项（DATABASE_DSN）优先从环境变量注入，覆盖 yaml 中的值。
 func Load[T any](serviceName, path string, opts ...Option) (*T, error) {
 	o := &options{}
 	for _, opt := range opts {
@@ -105,12 +133,25 @@ func Load[T any](serviceName, path string, opts ...Option) (*T, error) {
 	v := viper.New()
 	v.SetConfigType("yaml")
 	v.SetConfigFile(resolvePath(serviceName, path, o.searchPaths))
+	v.AutomaticEnv()
 	for key, val := range o.defaults {
 		v.SetDefault(key, val)
 	}
 
 	if err := v.ReadInConfig(); err != nil {
 		return nil, fmt.Errorf("failed to read config file: %w", err)
+	}
+
+	// Unmarshal 不读取 AutomaticEnv，敏感项需显式 Set。
+	// DATABASE_DSN 完整覆盖优先；否则展开 DSN 中的 ${VAR} 占位符。
+	if dsn := os.Getenv(DatabaseDSNEnv); dsn != "" {
+		v.Set("database.dsn", dsn)
+	} else if raw := v.GetString("database.dsn"); strings.Contains(raw, "${") {
+		expanded, err := expandEnvStrict(raw)
+		if err != nil {
+			return nil, fmt.Errorf("database.dsn: %w", err)
+		}
+		v.Set("database.dsn", expanded)
 	}
 
 	cfg := new(T)

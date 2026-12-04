@@ -117,6 +117,12 @@ func (service *AccountService) GetAccount(ctx context.Context, request *common_v
 		return nil, err
 	}
 	account.Applications = applicationsToPb(appsByUser[res.Id])
+	// 数据命名空间清单（ADR-0010）：详情/列表统一批量回填（禁 N+1）
+	nsByUser, err := loadUsersNamespaces(ctx, service.db, []model.User{res})
+	if err != nil {
+		return nil, err
+	}
+	account.Namespaces = nsByUser[res.Id]
 	return account, nil
 }
 
@@ -306,10 +312,16 @@ func (service *AccountService) ListAccounts(ctx context.Context, request *iam_v1
 	if err != nil {
 		return nil, err
 	}
+	// 数据命名空间清单批量回填（ADR-0010，禁 N+1）
+	nsByUser, err := loadUsersNamespaces(ctx, service.db, res)
+	if err != nil {
+		return nil, err
+	}
 	users := make([]*iam_v1.Account, 0, len(res))
 	for _, v := range res {
 		account := accountToPb(v)
 		account.Applications = applicationsToPb(appsByUser[v.Id])
+		account.Namespaces = nsByUser[v.Id]
 		users = append(users, account)
 	}
 	return &iam_v1.ListAccountsResponse{

@@ -6,6 +6,7 @@ import "time"
 type Artifact struct {
 	Id            int64      `gorm:"column:id;primaryKey"`
 	ApplicationId int64      `gorm:"column:application_id;index"`
+	NamespaceId   int64      `gorm:"column:namespace_id;index"`
 	TaskId        int64      `gorm:"column:task_id;index"`
 	Type          string     `gorm:"column:type;size:64;index"`
 	Title         string     `gorm:"column:title;size:255"`
@@ -27,6 +28,7 @@ func (Artifact) TableName() string { return "t_artifact" }
 const (
 	ArtifactColumnId            = "id"
 	ArtifactColumnApplicationId = "application_id"
+	ArtifactColumnNamespaceId   = "namespace_id"
 	ArtifactColumnTaskId        = "task_id"
 	ArtifactColumnType          = "type"
 	ArtifactColumnTitle         = "title"
@@ -44,7 +46,7 @@ const (
 )
 
 var ArtifactFields = []string{
-	ArtifactColumnId, ArtifactColumnApplicationId, ArtifactColumnTaskId, ArtifactColumnType,
+	ArtifactColumnId, ArtifactColumnApplicationId, ArtifactColumnNamespaceId, ArtifactColumnTaskId, ArtifactColumnType,
 	ArtifactColumnTitle, ArtifactColumnContentMd, ArtifactColumnVersion, ArtifactColumnStatus,
 	ArtifactColumnHash, ArtifactColumnCreatedBy, ArtifactColumnCreatedRoleId,
 	ArtifactColumnAcceptedBy, ArtifactColumnAcceptedAt, ArtifactColumnIsDeleted,

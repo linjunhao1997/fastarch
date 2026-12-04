@@ -32,7 +32,7 @@ func (s *QuestionService) ListMyQuestions(ctx context.Context, req *flow_v1.List
 
 	limit, offset := limitAndOffset(req.GetCurrentPage(), req.GetPageSize())
 	q := s.host.DB.WithContext(ctx).Model(&model.Question{}).
-		Where(model.QuestionColumnApplicationId, s.host.AppId).
+		Where(model.QuestionColumnNamespaceId, dataNamespaceId(ctx, 1)).
 		Where(model.QuestionColumnIsDeleted, false)
 	if req.GetScope() == "raised" {
 		q = q.Where(model.QuestionColumnAskedBy, accountId)
@@ -140,6 +140,7 @@ func (s *QuestionService) RaiseQuestion(ctx context.Context, req *flow_v1.RaiseQ
 	ts := now()
 	q := model.Question{
 		ApplicationId:    s.host.AppId,
+		NamespaceId:      dataNamespaceId(ctx, 1),
 		TaskId:           t.Id,
 		FromRoleId:       role.Id,
 		ToRoleId:         toRole.Id,
@@ -231,6 +232,7 @@ func (s *QuestionService) EscalateQuestion(ctx context.Context, req *flow_v1.Esc
 	t := now()
 	child := model.Question{
 		ApplicationId:    s.host.AppId,
+		NamespaceId:      dataNamespaceId(ctx, 1),
 		TaskId:           parent.TaskId,
 		FromRoleId:       role.Id,
 		ToRoleId:         toRole.Id,
@@ -646,7 +648,7 @@ func (h *Host) questionByID(ctx context.Context, id int64) (*model.Question, err
 	var q model.Question
 	err := h.DB.WithContext(ctx).Select(model.QuestionFields).
 		Where(model.QuestionColumnId, id).
-		Where(model.QuestionColumnApplicationId, h.AppId).
+		Where(model.QuestionColumnNamespaceId, dataNamespaceId(ctx, 1)).
 		Where(model.QuestionColumnIsDeleted, false).
 		First(&q).Error
 	if err != nil {
@@ -675,7 +677,7 @@ func (h *Host) taskTitleMap(ctx context.Context, qs []model.Question) (map[int64
 	var tasks []model.Task
 	if err := h.DB.WithContext(ctx).Select(model.TaskColumnId, model.TaskColumnTitle).
 		Where(model.TaskColumnId+" IN ?", ids).
-		Where(model.TaskColumnApplicationId, h.AppId).
+		Where(model.TaskColumnNamespaceId, dataNamespaceId(ctx, 1)).
 		Where(model.TaskColumnIsDeleted, false).
 		Find(&tasks).Error; err != nil {
 		return nil, err

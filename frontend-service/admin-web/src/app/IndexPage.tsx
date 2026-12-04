@@ -12,7 +12,7 @@ import {
   routes,
 } from '@/app/router';
 import { usePermissions } from '@/shared/hooks/permission-context';
-import { profileApi } from '@/iam/api/iam';
+import { authApi, profileApi } from '@/iam/api/iam';
 import { menuApi } from '@/shared/api/menu-dict-api';
 import { clearRequestDataScope } from '@/shared/api/request';
 import { clearConsole, getConsole } from '@/shared/api/app-context';
@@ -26,12 +26,19 @@ function clearCookie(name: string): void {
   document.cookie = `${name}=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;`;
 }
 
-function handleLogout(navigate: ReturnType<typeof useNavigate>) {
-  clearCookie('access_token');
-  localStorage.removeItem('access_token');
-  clearConsole();
-  clearRequestDataScope();
-  navigate('/login');
+async function handleLogout(navigate: ReturnType<typeof useNavigate>) {
+  try {
+    // 服务端清除 HttpOnly authorization Cookie；失败也要清理本地状态。
+    await authApi.logout();
+  } catch {
+    // 登出接口失败不阻断本地清理。
+  } finally {
+    clearCookie('access_token');
+    localStorage.removeItem('access_token');
+    clearConsole();
+    clearRequestDataScope();
+    navigate('/login');
+  }
 }
 
 // 路由直访守卫（重构 #4：权限码是唯一授权词汇）：未持有 handle.permission
@@ -82,13 +89,20 @@ export default function IndexPage() {
   const navigate = useNavigate();
   const { label: consoleLabel } = useConsole();
   const { permissionCodes } = usePermissions();
-  const { appCode, current, applications, isAdmin, loading: scopeLoading, setAppCode } = useDataScope();
+  const {
+    namespaceCode,
+    currentNamespace,
+    namespaces,
+    isAdmin,
+    loading: scopeLoading,
+    setNamespaceCode,
+  } = useDataScope();
   // 右上角显示当前登录用户的昵称（缺失时回落用户名），与登录缓存同源。
   const { data: profile } = useQuery({ queryKey: ['profile', 'my'], queryFn: profileApi.get });
   const displayName = profile?.nickname || profile?.username || '用户';
   const enabledScopes = useMemo(
-    () => applications.filter((app) => app.status === 'enabled'),
-    [applications],
+    () => namespaces.filter((space) => space.status === 'enabled'),
+    [namespaces],
   );
 
   // 菜单树：服务端按宿主固定 appId 返回全量启用菜单（纯码门槛裁决）；
@@ -203,9 +217,10 @@ export default function IndexPage() {
         >
           {collapsed ? 'FA' : consoleLabel}
         </div>
-        {/* 数据范围切换：与控制台正交。选中项作为 X-Fa-App-Code 下发，决定列表/详情过滤哪个应用的数据。
-            超管（ADR-0009）旁路数据范围，不展示切换器、也不发范围头——后端 resolveAppCode
-            在 isAdmin 旁路前执行，admin 带陈旧 appCode 会被接入校验误拒。 */}
+        {/* 数据范围切换（ADR-0010）：与控制台正交。选中项作为 X-Fa-Namespace-Code 下发，
+            决定列表/详情过滤哪个 namespace 的数据；application 仅决定功能配置。
+            超管（ADR-0009）旁路数据范围，不展示切换器、也不发范围头——后端解析范围头
+            在 isAdmin 旁路前执行，admin 带陈旧 code 会被准入校验误拒。 */}
         {!isAdmin && (
           <div
             style={{
@@ -218,15 +233,15 @@ export default function IndexPage() {
                 trigger={['click']}
                 placement="bottomLeft"
                 menu={{
-                  selectedKeys: appCode ? [appCode] : [],
-                  items: enabledScopes.map((app) => ({
-                    key: app.code,
-                    label: app.name,
-                    onClick: () => setAppCode(app.code),
+                  selectedKeys: namespaceCode ? [namespaceCode] : [],
+                  items: enabledScopes.map((space) => ({
+                    key: space.code,
+                    label: space.name,
+                    onClick: () => setNamespaceCode(space.code),
                   })),
                 }}
               >
-                <Tooltip title={`数据范围：${current?.name ?? '未选择'}`} placement="right">
+                <Tooltip title={`数据范围：${currentNamespace?.name ?? '未选择'}`} placement="right">
                   <Button type="text" icon={<AppstoreOutlined />} block />
                 </Tooltip>
               </Dropdown>
@@ -236,12 +251,12 @@ export default function IndexPage() {
                   数据范围
                 </div>
                 <Select
-                  value={appCode || undefined}
-                  onChange={setAppCode}
+                  value={namespaceCode || undefined}
+                  onChange={setNamespaceCode}
                   loading={scopeLoading}
                   placeholder="请选择数据范围"
                   style={{ width: '100%' }}
-                  options={enabledScopes.map((app) => ({ value: app.code, label: app.name }))}
+                  options={enabledScopes.map((space) => ({ value: space.code, label: space.name }))}
                 />
               </>
             )}

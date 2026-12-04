@@ -1,5 +1,5 @@
 /** 用户（t_user 语义；username 为唯一登录名，email 可空唯一） */
-import type { MyProfileApplication } from '@/shared/types';
+import type { MyProfileApplication, MyProfileNamespace } from '@/shared/types';
 
 /** 准入应用摘要（后端回填展示字段，前端直接渲染） */
 export interface AccountApplication {
@@ -22,8 +22,10 @@ export interface Account {
   roleCodeList: string[];
   /** 已绑角色 id（与 roleCodeList 同源同序，按数据范围过滤；绑定接口按 id 承载） */
   roleIds: string[];
-  /** 可接入的应用清单（后端回填展示字段，前端直接渲染） */
+  /** 可接入的应用清单（后端回填展示字段，前端直接渲染；仅功能配置维度） */
   applications: AccountApplication[];
+  /** 已绑定的数据命名空间清单（后端回填展示字段，ADR-0010 数据隔离维度） */
+  namespaces: MyProfileNamespace[];
   version: number;
   createdBy: string;
   updatedBy: string;
@@ -59,7 +61,7 @@ export interface ResetAccountPasswordRequest {
   newPassword: string;
 }
 
-export type { MyProfileApplication } from '@/shared/types';
+export type { MyProfileApplication, MyProfileNamespace } from '@/shared/types';
 
 export interface MyProfile {
   id: string;
@@ -69,7 +71,10 @@ export interface MyProfile {
   status: string;
   createdBy: string;
   createTime: string;
+  /** 控制台功能准入应用（角色归属/菜单维度，非数据范围） */
   applications: MyProfileApplication[];
+  /** 可访问的数据命名空间（ADR-0010 数据范围唯一来源） */
+  namespaces: MyProfileNamespace[];
   /** 是否 admin 角色（服务端派生） */
   isAdmin: boolean;
 }
@@ -77,4 +82,9 @@ export interface MyProfile {
 export interface UpdateAccountRolesRequest {
   addedRoleIds: string[];
   removedRoleIds: string[];
+}
+
+/** PATCH /account/accounts/{account_id}/namespaces 请求体（全量覆盖，字段对齐后端 snake_case） */
+export interface UpdateAccountNamespacesRequest {
+  namespace_ids: string[];
 }

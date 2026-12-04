@@ -7,6 +7,7 @@ import "time"
 type Event struct {
 	Id             int64      `gorm:"column:id;primaryKey"`
 	ApplicationId  int64      `gorm:"column:application_id;index"`
+	NamespaceId    int64      `gorm:"column:namespace_id;index"`
 	ActorAccountId int64      `gorm:"column:actor_account_id;index"`
 	Action         string     `gorm:"column:action;size:64"`
 	Entity         string     `gorm:"column:entity;size:32"`
@@ -20,6 +21,7 @@ func (Event) TableName() string { return "t_event" }
 const (
 	EventColumnId             = "id"
 	EventColumnApplicationId  = "application_id"
+	EventColumnNamespaceId    = "namespace_id"
 	EventColumnActorAccountId = "actor_account_id"
 	EventColumnAction         = "action"
 	EventColumnEntity         = "entity"
@@ -29,7 +31,7 @@ const (
 )
 
 var EventFields = []string{
-	EventColumnId, EventColumnApplicationId, EventColumnActorAccountId,
+	EventColumnId, EventColumnApplicationId, EventColumnNamespaceId, EventColumnActorAccountId,
 	EventColumnAction, EventColumnEntity, EventColumnEntityId,
 	EventColumnDetail, EventColumnCreateTime,
 }

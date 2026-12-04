@@ -18,7 +18,7 @@
   "paths": {
     "/authentication/credential-auth": {
       "post": {
-        "summary": "凭证认证：用个人 AK/SK 换取短期 access token（AK/SK 机机入口，specs/009-ak-sk-auth）。\r\n与 PasswordAuth 的区别：不校验密码、不写登录 Cookie，供 agent / CI 等长期持证调用。\r\n凭证本身不授予任何权限：签发出的 token 仍以绑定用户的 RBAC 快照判权。",
+        "summary": "凭证认证：用个人 AK/SK 换取短期 access token（AK/SK 机机入口，specs/009-ak-sk-auth）。\n与 PasswordAuth 的区别：不校验密码、不写登录 Cookie，供 agent / CI 等长期持证调用。\n凭证本身不授予任何权限：签发出的 token 仍以绑定用户的 RBAC 快照判权。",
         "operationId": "AuthenticationService_CredentialAuth",
         "responses": {
           "200": {
@@ -49,9 +49,44 @@
         ]
       }
     },
+    "/authentication/logout": {
+      "post": {
+        "summary": "登出：清除服务端下发的 HttpOnly authorization Cookie。\n需要登录态（authOnly），调用方前端据此清除本地 localStorage token。",
+        "operationId": "AuthenticationService_Logout",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {}
+            }
+          }
+        ],
+        "tags": [
+          "AuthenticationService"
+        ]
+      }
+    },
     "/authentication/my-profile": {
       "get": {
-        "summary": "获取当前登录用户的个人信息（基本信息）\r\n仅凭登录态（JWT accountId）返回，不接收用户标识参数",
+        "summary": "获取当前登录用户的个人信息（基本信息）\n仅凭登录态（JWT accountId）返回，不接收用户标识参数",
         "operationId": "AuthenticationService_GetMyProfile",
         "responses": {
           "200": {
@@ -74,7 +109,7 @@
     },
     "/authentication/password-auth": {
       "post": {
-        "summary": "密码认证：identifier 即登录标识（username 或 email，服务端双路径查询）。\r\n目标应用由 gRPC metadata 的 application_code 决定（人机边界认 code）。\r\n自有控制台登录可不带该 metadata（缺省回退 iam 应用）；外部应用（如 sender）\r\n经内部 gRPC 调用时在出站 metadata 中携带自身 code，登录即锁定所属应用。",
+        "summary": "密码认证：identifier 即登录标识（username 或 email，服务端双路径查询）。\n统一登录入口（ADR-0008/0010）：令牌不带应用上下文，登录后选控制台与数据范围。",
         "operationId": "AuthenticationService_PasswordAuth",
         "responses": {
           "200": {
@@ -230,9 +265,43 @@
             "type": "object",
             "$ref": "#/definitions/v1ApplicationSummary"
           },
-          "title": "用户可切换的数据归属应用清单（接入集合）：登录后应用选择页与左上角\r\n数据范围下拉的唯一数据源。admin 返回全部启用应用。"
+          "title": "用户可进入的控制台应用清单（ADR-0010 后语义收窄）：仅表达功能入口准入，\n不再承担数据隔离。admin 返回全部启用应用。"
+        },
+        "namespaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1NamespaceSummary"
+          },
+          "title": "用户可切换的数据归属命名空间清单（ADR-0010）：登录后数据范围下拉的唯一数据源。\n来自 t_r_user_namespace 绑定；admin 返回全部启用 namespace。"
         }
       }
+    },
+    "v1NamespaceSummary": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "t_namespace.id（string 编码，避免 JS 精度丢失）"
+        },
+        "code": {
+          "type": "string",
+          "title": "全局唯一，请求头 x-fa-namespace-code 用它定位"
+        },
+        "type": {
+          "type": "string",
+          "title": "organization / project / customer（纯分类标签，隔离规则一致）"
+        },
+        "name": {
+          "type": "string",
+          "title": "展示名"
+        },
+        "status": {
+          "type": "string",
+          "title": "enabled / disabled"
+        }
+      },
+      "title": "数据命名空间摘要（ADR-0010，跨服务通用，只读回传）。\n注意与 ApplicationSummary.code 的「服务段命名空间」语义不同：\n前者是数据归属单元（organization/project/customer），后者是权限码前缀。"
     },
     "v1PasswordAuthRequest": {
       "type": "object",

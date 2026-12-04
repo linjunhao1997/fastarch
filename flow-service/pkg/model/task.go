@@ -9,6 +9,7 @@ import "time"
 type Task struct {
 	Id                    int64      `gorm:"column:id;primaryKey"`
 	ApplicationId         int64      `gorm:"column:application_id;index"`
+	NamespaceId           int64      `gorm:"column:namespace_id;index"`
 	RoleId                int64      `gorm:"column:role_id;index"`
 	OwnerId               int64      `gorm:"column:owner_id;index"`
 	ParentTaskId          int64      `gorm:"column:parent_task_id;index"`
@@ -34,6 +35,7 @@ func (Task) TableName() string { return "t_task" }
 const (
 	TaskColumnId                    = "id"
 	TaskColumnApplicationId         = "application_id"
+	TaskColumnNamespaceId           = "namespace_id"
 	TaskColumnRoleId                = "role_id"
 	TaskColumnOwnerId               = "owner_id"
 	TaskColumnParentTaskId          = "parent_task_id"
@@ -55,7 +57,7 @@ const (
 )
 
 var TaskFields = []string{
-	TaskColumnId, TaskColumnApplicationId, TaskColumnRoleId, TaskColumnOwnerId,
+	TaskColumnId, TaskColumnApplicationId, TaskColumnNamespaceId, TaskColumnRoleId, TaskColumnOwnerId,
 	TaskColumnParentTaskId, TaskColumnTitle, TaskColumnBrief, TaskColumnRequiredArtifactTypes,
 	TaskColumnStatus, TaskColumnStartedAt, TaskColumnSubmittedAt, TaskColumnContextHash, TaskColumnContextJson,
 	TaskColumnVersion, TaskColumnIsDeleted,

@@ -5,7 +5,6 @@ import { useNavigate } from 'react-router';
 import { applicationApi, profileApi, roleApi } from '@/iam/api/iam';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
 import { useSubmitLock } from '@/shared/hooks/useSubmitLock';
-import { useDataScope } from '@/shared/context/data-scope-context';
 import { ACTIONS } from '@/shared/types/copywriting';
 
 export default function CreateRolePage() {
@@ -14,16 +13,20 @@ export default function CreateRolePage() {
   const queryClient = useQueryClient();
   const { isSubmitting, run } = useSubmitLock();
   const showNotification = useApiErrorNotification();
-  const { current: currentScope } = useDataScope();
 
-  // 角色归属应用 = 数据边界：非 admin 锁定为当前数据范围应用（服务端亦强制校验）
+  /**
+   * ADR-0010：角色仍按 application 隔离（功能配置维度），与 namespace 数据范围无关。
+   * 归属应用从 profile.applications（控制台功能准入清单）派生，而非数据范围 namespace；
+   * 非 admin 锁定到自己的准入应用（取第一个启用项），admin 可全选。
+   * 服务段校验仍按 application code 执行。
+   */
   const { data: profile } = useQuery({ queryKey: ['profile', 'my'], queryFn: profileApi.get });
   const { data: appsData, isLoading: appsLoading } = useQuery({
     queryKey: ['applications', 'create-role-options'],
     queryFn: () => applicationApi.list(1, 100),
   });
   const isAdmin = profile?.isAdmin ?? false;
-  const lockedAppId = currentScope?.id ?? '';
+  const lockedAppId = profile?.applications?.find((app) => app.status === 'enabled')?.id ?? '';
   const appLocked = !isAdmin;
   const cannotCreate = appLocked && !lockedAppId;
 
@@ -49,7 +52,7 @@ export default function CreateRolePage() {
     <div>
       <Card title="创建角色">
         {cannotCreate ? (
-          <Alert type="warning" showIcon message="当前未选定数据范围应用，请联系管理员后再创建角色" />
+          <Alert type="warning" showIcon message="未获取到可用的归属应用，请联系管理员后再创建角色" />
         ) : null}
         <Form form={form} layout="vertical" onFinish={onFinish}>
           <Form.Item label="角色名称" name="name" rules={[{ required: true, message: '请输入角色名称' }]}>
@@ -67,7 +70,7 @@ export default function CreateRolePage() {
             label="所属应用"
             name="applicationId"
             rules={[{ required: true, message: '请选择所属应用' }]}
-            extra={appLocked ? '非 admin 只能创建归属当前数据范围应用的角色' : undefined}
+            extra={appLocked ? '非 admin 只能创建归属自己准入应用的角色（与数据范围无关）' : undefined}
           >
             <Select
               options={appOptions}

@@ -59,10 +59,19 @@ service AccountService {
     };
   }
 
-  // 设置用户准入应用（ADR 0008）：application_ids 全量覆盖语义，空数组 = 清空接入集合。
+  // 设置用户准入应用（ADR 0008/0010）：application_ids 全量覆盖语义，
+  // 仅表达控制台功能入口准入，不再承担数据隔离。
   rpc UpdateAccountApplications(UpdateAccountApplicationsRequest) returns (google.protobuf.Empty) {
     option (google.api.http) = {
       patch: "/account/accounts/{account_id}/applications"
+      body: "*"
+    };
+  }
+
+  // 设置用户数据命名空间准入（ADR-0010）：namespace_ids 全量覆盖，空数组 = 清空数据准入。
+  rpc UpdateAccountNamespaces(UpdateAccountNamespacesRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      patch: "/account/accounts/{account_id}/namespaces"
       body: "*"
     };
   }
@@ -133,6 +142,12 @@ message UpdateAccountApplicationsRequest {
   reserved "home_application_id";
 }
 
+message UpdateAccountNamespacesRequest {
+  int64 account_id = 1 [(buf.validate.field).required = true];
+  // 目标 namespace id 集合（string 编码）：全量覆盖语义，空数组 = 清空数据准入
+  repeated string namespace_ids = 2;
+}
+
 message ResetAccountPasswordRequest {
   int64 id = 1 [(buf.validate.field).required = true];
   // 新密码（管理员重置，无需旧密码）
@@ -160,9 +175,11 @@ message Account {
   string updated_by = 9;                      // 修改人（用户 id）
   google.protobuf.Timestamp create_time = 10; // 创建时间
   google.protobuf.Timestamp update_time = 11; // 修改时间
-  // 可接入的应用清单（只读回传；GetAccount 与 ListAccounts 均回填，含展示字段，
-  // 前端直接渲染，无需二次查询应用目录）
+  // 可接入的控制台应用清单（只读回传；GetAccount 与 ListAccounts 均回填，含展示字段，
+  // 前端直接渲染，无需二次查询应用目录）。ADR-0010 后仅表达功能入口准入。
   repeated AccountApplication applications = 13;
+  // 可访问的数据命名空间清单（只读回传；ADR-0010）。
+  repeated common.v1.NamespaceSummary namespaces = 17;
   // 已绑角色 id（t_role.id，string 编码，只读回传）：与 role_code_list 同源且
   // 同序，按操作者数据范围过滤（ADR-0009）。绑定接口按 id 承载，前端据此回填
   // 已选角色，避免跨应用同名码无法反查唯一 id。

@@ -1,5 +1,6 @@
 database:
-  dsn: "root:mysql12345678@tcp(127.0.0.1:3306)/flow_dev?charset=utf8mb4&parseTime=True&loc=Local"
+  # 口令由环境变量 MYSQL_PASSWORD 注入；也可用 DATABASE_DSN 提供完整连接串。
+  dsn: "root:${MYSQL_PASSWORD}@tcp(127.0.0.1:3306)/flow_dev?charset=utf8mb4&parseTime=True&loc=Local"
 
 redis:
   addr: "localhost:6379"

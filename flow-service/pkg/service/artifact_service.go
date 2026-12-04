@@ -107,7 +107,7 @@ func (s *TaskService) StartTask(ctx context.Context, req *common_v1.GetRequest) 
 		return nil, ErrTaskBlocked
 	}
 	if t.StartedAt != nil {
-		return s.workPackageFromSnapshot(t)
+		return s.workPackageFromSnapshot(ctx, t)
 	}
 
 	arts, missing, err := s.workArtifacts(ctx, t, role.Code)
@@ -239,7 +239,8 @@ func (s *TaskService) SubmitTask(ctx context.Context, req *flow_v1.SubmitTaskReq
 		return nil, err
 	}
 	art := model.Artifact{
-		ApplicationId: s.host.AppId, TaskId: t.Id, Type: artType, Title: title,
+		ApplicationId: s.host.AppId, NamespaceId: dataNamespaceId(ctx, 1),
+		TaskId: t.Id, Type: artType, Title: title,
 		ContentMd: content, Version: maxVersion + 1, Status: model.ArtifactStatusSubmitted,
 		Hash: hash, CreatedBy: accountId, CreatedRoleId: role.Id,
 		CreateTime: now(), UpdateTime: now(),
@@ -397,7 +398,8 @@ func (s *TaskService) FinishTask(ctx context.Context, req *flow_v1.FinishTaskReq
 		title = t.Title
 	}
 	art := model.Artifact{
-		ApplicationId: s.host.AppId, TaskId: t.Id, Type: artType, Title: title,
+		ApplicationId: s.host.AppId, NamespaceId: dataNamespaceId(ctx, 1),
+		TaskId: t.Id, Type: artType, Title: title,
 		ContentMd: content, Version: 1, Status: model.ArtifactStatusAccepted,
 		Hash: hashText(content), CreatedBy: accountId, CreatedRoleId: role.Id,
 		AcceptedBy: accountId, CreateTime: now(), UpdateTime: now(),
@@ -459,7 +461,7 @@ func (s *TaskService) GetWorkPackage(ctx context.Context, req *common_v1.GetRequ
 		return nil, ErrTaskOwnerMismatch
 	}
 	if t.StartedAt != nil && strings.TrimSpace(t.ContextJson) != "" {
-		return s.workPackageFromSnapshot(t)
+		return s.workPackageFromSnapshot(ctx, t)
 	}
 	arts, missing, err := s.workArtifacts(ctx, t, role.Code)
 	if err != nil {
@@ -480,7 +482,7 @@ func (s *TaskService) ListTaskArtifacts(ctx context.Context, req *common_v1.GetR
 	}
 	var arts []model.Artifact
 	if err := s.host.DB.WithContext(ctx).Select(model.ArtifactFields).
-		Where(model.ArtifactColumnApplicationId, s.host.AppId).
+		Where(model.ArtifactColumnNamespaceId, dataNamespaceId(ctx, 1)).
 		Where(model.ArtifactColumnTaskId, cast.ToInt64(req.GetId())).
 		Where(model.ArtifactColumnIsDeleted, false).
 		Order(model.ArtifactColumnId + " DESC").Find(&arts).Error; err != nil {
@@ -510,7 +512,7 @@ func (s *TaskService) workArtifacts(ctx context.Context, t *model.Task, roleCode
 	for _, taskId := range chain {
 		var arts []model.Artifact
 		if err := s.host.DB.WithContext(ctx).Select(model.ArtifactFields).
-			Where(model.ArtifactColumnApplicationId, s.host.AppId).
+			Where(model.ArtifactColumnNamespaceId, dataNamespaceId(ctx, 1)).
 			Where(model.ArtifactColumnTaskId, taskId).
 			Where(model.ArtifactColumnStatus+" IN ?", []string{model.ArtifactStatusSubmitted, model.ArtifactStatusAccepted}).
 			Where(model.ArtifactColumnIsDeleted, false).
@@ -544,7 +546,7 @@ func (s *TaskService) workArtifacts(ctx context.Context, t *model.Task, roleCode
 	return out, missing, nil
 }
 
-func (s *TaskService) workPackageFromSnapshot(t *model.Task) (*flow_v1.WorkPackage, error) {
+func (s *TaskService) workPackageFromSnapshot(ctx context.Context, t *model.Task) (*flow_v1.WorkPackage, error) {
 	var snap workPackageSnapshot
 	if strings.TrimSpace(t.ContextJson) == "" || json.Unmarshal([]byte(t.ContextJson), &snap) != nil {
 		return nil, ErrTaskStateInvalid
@@ -560,8 +562,8 @@ func (s *TaskService) workPackageFromSnapshot(t *model.Task) (*flow_v1.WorkPacka
 	byID := make(map[int64]model.Artifact, len(ids))
 	if len(ids) > 0 {
 		var stored []model.Artifact
-		if err := s.host.DB.WithContext(context.Background()).Select(model.ArtifactFields).
-			Where(model.ArtifactColumnApplicationId, s.host.AppId).
+		if err := s.host.DB.WithContext(ctx).Select(model.ArtifactFields).
+			Where(model.ArtifactColumnNamespaceId, dataNamespaceId(ctx, 1)).
 			Where(model.ArtifactColumnId+" IN ?", ids).
 			Where(model.ArtifactColumnIsDeleted, false).
 			Find(&stored).Error; err != nil {

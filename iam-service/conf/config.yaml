@@ -1,5 +1,6 @@
 database:
-  dsn: "root:mysql12345678@tcp(127.0.0.1:3306)/fastarch_dev?charset=utf8mb4&parseTime=True&loc=Local"
+  # 口令由环境变量 MYSQL_PASSWORD 注入；也可用 DATABASE_DSN 提供完整连接串。
+  dsn: "root:${MYSQL_PASSWORD}@tcp(127.0.0.1:3306)/fastarch_dev?charset=utf8mb4&parseTime=True&loc=Local"
 
 redis:
   addr: "localhost:6379"
@@ -14,7 +15,8 @@ http:
   endpoint: "127.0.0.1:9090"
 
 jwt:
-  secret: "your-secret-key"
+  # 签名密钥不写入配置：必须由 FA_JWT_SECRET 环境变量注入（至少 32 字节）。
+  secret: ""
   expiration_hours: 24
 
 app:

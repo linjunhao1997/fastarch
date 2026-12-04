@@ -118,3 +118,12 @@ func TestWithMetadataNoAppCodeWhenAbsent(t *testing.T) {
 		t.Fatalf("unexpected app code: %v", got)
 	}
 }
+
+func TestWithMetadataPassthroughAuthorizationCookie(t *testing.T) {
+	req := httptest.NewRequest(http.MethodGet, "/authentication/my-profile", nil)
+	req.AddCookie(&http.Cookie{Name: "authorization", Value: "jwt-token-value"})
+	md := WithMetadata(context.Background(), req)
+	if got := md.Get(HeaderCookieKeyAuthorization); len(got) != 1 || got[0] != "jwt-token-value" {
+		t.Fatalf("authorization cookie not passed through: %v", got)
+	}
+}

@@ -16,7 +16,12 @@ import (
 )
 
 func main() {
-	dsn := flag.String("dsn", "root:mysql12345678@tcp(127.0.0.1:3306)/fastarch_dev?charset=utf8mb4&parseTime=true", "带库名的 DSN")
+	defaultDSN := os.Getenv("DATABASE_DSN")
+	if defaultDSN == "" {
+		password := os.Getenv("MYSQL_PASSWORD")
+		defaultDSN = "root:" + password + "@tcp(127.0.0.1:3306)/fastarch_dev?charset=utf8mb4&parseTime=true"
+	}
+	dsn := flag.String("dsn", defaultDSN, "带库名的 DSN（也可由 DATABASE_DSN 环境变量提供）")
 	dbName := flag.String("db", "", "覆盖库名（建库用）")
 	create := flag.String("create", "", "要创建的库名")
 	query := flag.String("query", "", "要执行的查询 SQL")

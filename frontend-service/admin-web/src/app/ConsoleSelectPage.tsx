@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   Alert,
@@ -7,6 +7,7 @@ import {
   Col,
   Empty,
   Flex,
+  Spin,
   Row,
   Space,
   Statistic,
@@ -24,7 +25,7 @@ import {
 } from '@ant-design/icons';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { LOGIN_PATH } from '@/app/routes';
-import { getStoredToken, request } from '@/shared/api/request';
+import { request } from '@/shared/api/request';
 import { profileApi } from '@/iam/api/iam';
 import { setConsole, type ConsoleKinds } from '@/shared/api/app-context';
 import { layoutTokens, themeTokens } from '@/shared/theme';
@@ -77,20 +78,14 @@ function greeting(): string {
  */
 export default function ConsoleSelectPage() {
   const navigate = useNavigate();
-  const token = getStoredToken();
 
-  useEffect(() => {
-    if (!token || token.trim().length === 0) {
-      navigate(LOGIN_PATH, { replace: true });
-    }
-  }, [navigate, token]);
-
+  // 登录态由 HttpOnly Cookie 承载：profile 请求失败时 request 统一跳转登录页。
   const profileQuery = useQuery({
     queryKey: ['workspace', 'profile'],
     queryFn: profileApi.get,
-    enabled: Boolean(token),
     retry: false,
   });
+  const authenticated = profileQuery.isSuccess;
 
   // Flow 的待办统计只走一次轻量读取；没有 flow 权限时静默降级，不影响工作台。
   const flowQuery = useQuery<Member>({
@@ -99,7 +94,7 @@ export default function ConsoleSelectPage() {
       request<Member>('/flow/me', {
         headers: { 'X-Fa-App-Code': 'flow' },
       }),
-    enabled: Boolean(token),
+    enabled: authenticated,
     retry: false,
   });
 
@@ -111,7 +106,7 @@ export default function ConsoleSelectPage() {
       if (!response.ok) return null;
       return (await response.json()) as CicdOverview;
     },
-    enabled: Boolean(token),
+    enabled: authenticated,
     retry: false,
   });
 
@@ -128,7 +123,14 @@ export default function ConsoleSelectPage() {
     + failedRuns;
   const recent = useMemo(() => getRecentServices(), []);
 
-  if (!token) return <Navigate to={LOGIN_PATH} replace />;
+  if (profileQuery.isError) return <Navigate to={LOGIN_PATH} replace />;
+  if (!authenticated) {
+    return (
+      <Flex justify="center" align="center" style={{ height: '100vh' }}>
+        <Spin size="large" tip="加载中..." />
+      </Flex>
+    );
+  }
 
   const goService = (code: ConsoleKinds, path: string, focus?: string) => {
     recordServiceVisit(code);

@@ -533,7 +533,12 @@
         "dataAppId": {
           "type": "string",
           "format": "int64",
-          "title": "data_app_id 是本次请求经拦截器校验后的数据归属应用 id（来自 appCode 或凭证归属）。\n供下游服务（如 sender）据此隔离数据，无需自持应用目录或信任未验签 claim。"
+          "title": "data_app_id 是本次请求经拦截器校验后的数据归属应用 id（来自 appCode 或凭证归属）。\nADR-0010 后仅用于功能配置归属展示，业务数据隔离改用 data_namespace_id。"
+        },
+        "dataNamespaceId": {
+          "type": "string",
+          "format": "int64",
+          "title": "data_namespace_id 是本次请求经拦截器校验后的数据归属命名空间 id（来自\nx-fa-namespace-code 或凭证归属）。供下游服务据此隔离业务数据，\n无需跨库查 namespace 定义或信任未验签 claim（ADR-0010）。"
         }
       }
     },

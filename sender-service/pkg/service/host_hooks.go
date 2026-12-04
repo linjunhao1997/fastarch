@@ -5,10 +5,10 @@ import (
 	"regexp"
 	"strings"
 
-	common_v1 "github.com/linjunhao1997/idl/pb/common"
 	"github.com/linjunhao1997/contrib/pkg/authz"
 	"github.com/linjunhao1997/contrib/pkg/dict"
 	"github.com/linjunhao1997/contrib/pkg/menu"
+	common_v1 "github.com/linjunhao1997/idl/pb/common"
 	"github.com/spf13/cast"
 	"gorm.io/gorm"
 )
@@ -29,6 +29,16 @@ func fixedApplicationId(appId int64) func(context.Context) (int64, error) {
 // 机机调用沿凭证归属由 IAM 注入，历史/内部调用用 sender 默认）。
 func dataApplicationId(ctx context.Context, fallback int64) int64 {
 	if id := authz.GetDataAppId(ctx); id > 0 {
+		return id
+	}
+	return fallback
+}
+
+// dataNamespaceId 返回当前请求的数据归属命名空间 id（ADR-0010）：业务数据按
+// namespace 隔离，优先取 IAM 校验 namespaceCode 后回传的 dataNamespaceId；
+// 未注入时回落到 fallback（默认 1 = 默认命名空间），兼容 AK/SK 机机调用与内部调用。
+func dataNamespaceId(ctx context.Context, fallback int64) int64 {
+	if id := authz.GetDataNamespaceId(ctx); id > 0 {
 		return id
 	}
 	return fallback

@@ -7,13 +7,14 @@ import { usePermissions } from '@/shared/hooks/permission-context';
 
 vi.mock('@/iam/api/iam', () => ({
   getMyPermissions: vi.fn().mockResolvedValue({ permissionCodeList: [] }),
-  // AuthWrapper 现在挂载 DataScopeProvider，首屏会拉取接入应用清单。
+  // AuthWrapper 挂载 DataScopeProvider（ADR-0010），首屏拉取 profile.namespaces 作为数据范围。
   profileApi: {
     get: vi.fn().mockResolvedValue({
       id: '1',
       username: 'tester',
       isAdmin: false,
       applications: [{ id: '2', code: 'sender', name: '消息中心', status: 'enabled' }],
+      namespaces: [{ id: '10', code: 'org_a', type: 'organization', name: '组织A', status: 'enabled' }],
     }),
   },
 }));

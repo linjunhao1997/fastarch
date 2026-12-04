@@ -62,7 +62,7 @@
         ]
       },
       "post": {
-        "summary": "创建用户：初始密码必填（bcrypt 落库），接入应用必填（数据边界 ADR 0008），\r\n返回创建出的用户（含 id 与准入应用回填）",
+        "summary": "创建用户：初始密码必填（bcrypt 落库），接入应用必填（数据边界 ADR 0008），\n返回创建出的用户（含 id 与准入应用回填）",
         "operationId": "AccountService_CreateAccount",
         "responses": {
           "200": {
@@ -95,7 +95,7 @@
     },
     "/account/accounts/{accountId}/applications": {
       "patch": {
-        "summary": "设置用户准入应用（ADR 0008）：application_ids 全量覆盖语义，空数组 = 清空接入集合。",
+        "summary": "设置用户准入应用（ADR 0008/0010）：application_ids 全量覆盖语义，\n仅表达控制台功能入口准入，不再承担数据隔离。",
         "operationId": "AccountService_UpdateAccountApplications",
         "responses": {
           "200": {
@@ -133,6 +133,56 @@
                     "type": "string"
                   },
                   "title": "目标应用 id 集合（string 编码）：全量覆盖语义，空数组 = 清空接入集合"
+                }
+              }
+            }
+          }
+        ],
+        "tags": [
+          "AccountService"
+        ]
+      }
+    },
+    "/account/accounts/{accountId}/namespaces": {
+      "patch": {
+        "summary": "设置用户数据命名空间准入（ADR-0010）：namespace_ids 全量覆盖，空数组 = 清空数据准入。",
+        "operationId": "AccountService_UpdateAccountNamespaces",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "accountId",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "namespaceIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "目标 namespace id 集合（string 编码）：全量覆盖语义，空数组 = 清空数据准入"
                 }
               }
             }
@@ -181,7 +231,7 @@
                   "items": {
                     "type": "string"
                   },
-                  "title": "待绑定/解绑的角色 id（t_role.id，全局唯一）；按 id 承载以消解跨应用同名码歧义，\r\n超管可跨应用分配，非 admin 由服务端按 dataAppId 校验归属（ADR-0009）。"
+                  "title": "待绑定/解绑的角色 id（t_role.id，全局唯一）；按 id 承载以消解跨应用同名码歧义，\n超管可跨应用分配，非 admin 由服务端按 dataAppId 校验归属（ADR-0009）。"
                 },
                 "removedRoleIds": {
                   "type": "array",
@@ -452,14 +502,22 @@
             "type": "object",
             "$ref": "#/definitions/v1AccountApplication"
           },
-          "title": "可接入的应用清单（只读回传；GetAccount 与 ListAccounts 均回填，含展示字段，\r\n前端直接渲染，无需二次查询应用目录）"
+          "title": "可接入的控制台应用清单（只读回传；GetAccount 与 ListAccounts 均回填，含展示字段，\n前端直接渲染，无需二次查询应用目录）。ADR-0010 后仅表达功能入口准入。"
+        },
+        "namespaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1NamespaceSummary"
+          },
+          "title": "可访问的数据命名空间清单（只读回传；ADR-0010）。"
         },
         "roleIds": {
           "type": "array",
           "items": {
             "type": "string"
           },
-          "title": "已绑角色 id（t_role.id，string 编码，只读回传）：与 role_code_list 同源且\r\n同序，按操作者数据范围过滤（ADR-0009）。绑定接口按 id 承载，前端据此回填\r\n已选角色，避免跨应用同名码无法反查唯一 id。"
+          "title": "已绑角色 id（t_role.id，string 编码，只读回传）：与 role_code_list 同源且\n同序，按操作者数据范围过滤（ADR-0009）。绑定接口按 id 承载，前端据此回填\n已选角色，避免跨应用同名码无法反查唯一 id。"
         }
       },
       "title": "用户信息（t_user 语义；不含密码摘要等敏感字段，宪法 XII）"
@@ -513,7 +571,7 @@
           "items": {
             "type": "string"
           },
-          "title": "接入应用 id 集合（string 编码）：必填，至少一个且必须已启用（数据边界 ADR 0008）；\r\n非 admin 只能创建接入应用包含操作者数据边界应用的用户"
+          "title": "接入应用 id 集合（string 编码）：必填，至少一个且必须已启用（数据边界 ADR 0008）；\n非 admin 只能创建接入应用包含操作者数据边界应用的用户"
         }
       }
     },
@@ -531,6 +589,32 @@
           }
         }
       }
+    },
+    "v1NamespaceSummary": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "title": "t_namespace.id（string 编码，避免 JS 精度丢失）"
+        },
+        "code": {
+          "type": "string",
+          "title": "全局唯一，请求头 x-fa-namespace-code 用它定位"
+        },
+        "type": {
+          "type": "string",
+          "title": "organization / project / customer（纯分类标签，隔离规则一致）"
+        },
+        "name": {
+          "type": "string",
+          "title": "展示名"
+        },
+        "status": {
+          "type": "string",
+          "title": "enabled / disabled"
+        }
+      },
+      "title": "数据命名空间摘要（ADR-0010，跨服务通用，只读回传）。\n注意与 ApplicationSummary.code 的「服务段命名空间」语义不同：\n前者是数据归属单元（organization/project/customer），后者是权限码前缀。"
     },
     "v1Page": {
       "type": "object",

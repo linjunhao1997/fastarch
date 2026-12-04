@@ -13,7 +13,10 @@ import (
 )
 
 const (
-	HeaderCookieKeyAuthorization = "Authorization"
+	// HeaderCookieKeyAuthorization 是 IAM 登录写入的 HttpOnly Cookie 名。
+	// http.Request.Cookie 按名称精确匹配，必须与 iam-service/pkg/auth.Authorization
+	// 保持一致的小写 "authorization"，否则网关永远读不到该 Cookie。
+	HeaderCookieKeyAuthorization = "authorization"
 	// HeaderGatewayOrigin 标记请求经 grpc-gateway 转发（网关 → gRPC 方向），
 	// 鉴权拦截器据此区分 HTTP 接口域与服务间 gRPC 域（specs/005-typed-permission-model D3）。
 	HeaderGatewayOrigin = "x-gateway-origin"
@@ -32,9 +35,12 @@ const (
 	MetadataOriginalQuery = "x-fa-original-query"
 	// MetadataBodyDigest 透传请求体 SHA-256 小写十六进制摘要（网关侧计算）。
 	MetadataBodyDigest = "x-fa-body-digest"
-	// MetadataAppCode 透传请求选择的数据归属应用 code（网关 → gRPC）。
-	// 它只是选择信号，服务端拦截器校验 ∈ 用户接入集合后才作为数据归属。
+	// MetadataAppCode 透传请求选择的功能入口应用 code（网关 → gRPC，ADR-0010 后
+	// 仅用于控制台/功能配置归属，不再承担业务数据隔离）。
 	MetadataAppCode = "x-fa-app-code"
+	// MetadataNamespaceCode 透传请求选择的数据归属命名空间 code（网关 → gRPC，ADR-0010）。
+	// 它只是选择信号，服务端拦截器校验 ∈ admittedNamespaceIds 后才作为数据归属。
+	MetadataNamespaceCode = "x-fa-namespace-code"
 )
 
 // SignatureHeaders 是 AK/SK 签名鉴权请求头（specs/009-ak-sk-auth
@@ -59,9 +65,13 @@ func WithMetadata(ctx context.Context, req *http.Request) metadata.MD {
 			md.Append(strings.ToLower(header), values[0])
 		}
 	}
-	// 数据归属应用选择头：透传给 IAM/sender 拦截器做接入集合校验。
+	// 功能入口应用选择头（ADR-0010 后不再承担数据隔离）。
 	if values := req.Header.Values("X-Fa-App-Code"); len(values) > 0 {
 		md.Append(MetadataAppCode, values[0])
+	}
+	// 数据归属命名空间选择头：透传给 IAM/业务服务拦截器做准入校验。
+	if values := req.Header.Values("X-Fa-Namespace-Code"); len(values) > 0 {
+		md.Append(MetadataNamespaceCode, values[0])
 	}
 	if len(req.Header.Values("X-Fa-Access-Key")) > 0 {
 		// 签名请求：网关计算原始 HTTP 要素与请求体摘要供服务端重算规范化串
