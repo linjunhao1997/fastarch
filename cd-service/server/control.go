@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/linjunhao1997/contrib/pkg/authz"
 	"github.com/linjunhao1997/contrib/pkg/server/grpcserver"
@@ -18,6 +19,7 @@ import (
 
 	"cd-service/conf"
 	"cd-service/pkg/control"
+	"cd-service/pkg/gitprovider"
 	"cd-service/pkg/release"
 	"cd-service/pkg/runtime/docker"
 	"cd-service/pkg/runtime/k8s"
@@ -65,7 +67,14 @@ func RunControlGrpcServer(ctx context.Context, cp *ControlPlane) error {
 	cd_v1.RegisterContainerServiceServer(srv.Grpc(), control.NewContainerService(cp.Docker, cp.Config.Server.WorkDir))
 	cd_v1.RegisterClusterServiceServer(srv.Grpc(), control.NewClusterService(cp.Clusters))
 	if cp.Release != nil {
-		cd_v1.RegisterReleaseServiceServer(srv.Grpc(), control.NewReleaseService(cp.Release, cp.DB))
+		gitSvc := gitprovider.NewService(
+			cp.Config.Source.Provider,
+			cp.Config.Source.APIBase,
+			cp.Config.Source.Token,
+			cp.Config.Source.GitBin,
+			time.Duration(cp.Config.Source.APITimeoutSeconds)*time.Second,
+		)
+		cd_v1.RegisterReleaseServiceServer(srv.Grpc(), control.NewReleaseService(cp.Release, cp.DB, gitSvc))
 	}
 
 	menuSvc, err := control.NewMenuService(cp.DB, appID)

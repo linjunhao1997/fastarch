@@ -91,11 +91,17 @@ type ServerConfig struct {
 	WorkDir string `yaml:"work_dir"`
 }
 
-// SourceConfig 是 Git 源码获取配置；Token 留空时读环境变量 CD_GIT_TOKEN。
+// SourceConfig 是 Git 源码获取与仓库查询配置；Token 留空时读环境变量 CD_GIT_TOKEN。
 type SourceConfig struct {
-	GitBin string `yaml:"git_bin"`
-	Depth  int    `yaml:"depth"`
-	Token  string `yaml:"token"`
+	// Provider 决定仓库列表来源：github 或 generic（仅支持分支查询）。
+	Provider string `yaml:"provider"`
+	// APIBase 是 GitHub REST API 地址，GitHub Enterprise 填 https://host/api/v3。
+	APIBase string `yaml:"api_base"`
+	// APITimeoutSeconds 限制仓库/分支查询的远端请求时间。
+	APITimeoutSeconds int    `yaml:"api_timeout_seconds"`
+	GitBin            string `yaml:"git_bin"`
+	Depth             int    `yaml:"depth"`
+	Token             string `yaml:"token"`
 }
 
 type RuntimeConfig struct {
@@ -141,6 +147,15 @@ func Load(path string) (*Config, error) {
 	}
 	if c.Runtime.CommandTimeoutSeconds <= 0 {
 		c.Runtime.CommandTimeoutSeconds = 300
+	}
+	if c.Source.Provider == "" {
+		c.Source.Provider = "github"
+	}
+	if c.Source.APIBase == "" {
+		c.Source.APIBase = "https://api.github.com"
+	}
+	if c.Source.APITimeoutSeconds <= 0 {
+		c.Source.APITimeoutSeconds = 20
 	}
 	if c.Source.GitBin == "" {
 		c.Source.GitBin = "git"

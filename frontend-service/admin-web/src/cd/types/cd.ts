@@ -325,6 +325,40 @@ export interface ListPipelinesResponse {
   items: Pipeline[];
 }
 
+// ===== Git 仓库/分支选择 =====
+
+export interface GitRepo {
+  fullName: string;
+  name: string;
+  cloneUrl: string;
+  webUrl: string;
+  defaultBranch: string;
+  private: boolean;
+  description: string;
+}
+
+export interface ListGitReposResponse {
+  items: GitRepo[];
+  provider: string;
+  configured: boolean;
+  hasMore: boolean;
+  message: string;
+}
+
+export interface GitBranch {
+  name: string;
+  commitSha: string;
+  protected: boolean;
+  isDefault: boolean;
+}
+
+export interface ListGitBranchesResponse {
+  items: GitBranch[];
+  defaultBranch: string;
+  provider: string;
+  message: string;
+}
+
 export interface ListEnvironmentsResponse {
   items: Environment[];
 }

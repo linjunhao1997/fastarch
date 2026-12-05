@@ -33,6 +33,8 @@ const (
 	ReleaseService_Rollback_FullMethodName           = "/cd.v1.ReleaseService/Rollback"
 	ReleaseService_ListWebhookEvents_FullMethodName  = "/cd.v1.ReleaseService/ListWebhookEvents"
 	ReleaseService_GetReleaseOverview_FullMethodName = "/cd.v1.ReleaseService/GetReleaseOverview"
+	ReleaseService_ListGitRepos_FullMethodName       = "/cd.v1.ReleaseService/ListGitRepos"
+	ReleaseService_ListGitBranches_FullMethodName    = "/cd.v1.ReleaseService/ListGitBranches"
 )
 
 // ReleaseServiceClient is the client API for ReleaseService service.
@@ -58,6 +60,10 @@ type ReleaseServiceClient interface {
 	ListWebhookEvents(ctx context.Context, in *ListWebhookEventsRequest, opts ...grpc.CallOption) (*ListWebhookEventsResponse, error)
 	// 发布总览：流水线/环境计数与待审批数，供控制台首屏卡片。
 	GetReleaseOverview(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ReleaseOverview, error)
+	// 列出当前 Git 连接可见的仓库（GitHub Token 决定可见范围）。
+	ListGitRepos(ctx context.Context, in *ListGitReposRequest, opts ...grpc.CallOption) (*ListGitReposResponse, error)
+	// 列出指定仓库的分支；GitHub 走 API，其它地址回退到 git ls-remote。
+	ListGitBranches(ctx context.Context, in *ListGitBranchesRequest, opts ...grpc.CallOption) (*ListGitBranchesResponse, error)
 }
 
 type releaseServiceClient struct {
@@ -185,6 +191,24 @@ func (c *releaseServiceClient) GetReleaseOverview(ctx context.Context, in *empty
 	return out, nil
 }
 
+func (c *releaseServiceClient) ListGitRepos(ctx context.Context, in *ListGitReposRequest, opts ...grpc.CallOption) (*ListGitReposResponse, error) {
+	out := new(ListGitReposResponse)
+	err := c.cc.Invoke(ctx, ReleaseService_ListGitRepos_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *releaseServiceClient) ListGitBranches(ctx context.Context, in *ListGitBranchesRequest, opts ...grpc.CallOption) (*ListGitBranchesResponse, error) {
+	out := new(ListGitBranchesResponse)
+	err := c.cc.Invoke(ctx, ReleaseService_ListGitBranches_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ReleaseServiceServer is the server API for ReleaseService service.
 // All implementations should embed UnimplementedReleaseServiceServer
 // for forward compatibility
@@ -208,6 +232,10 @@ type ReleaseServiceServer interface {
 	ListWebhookEvents(context.Context, *ListWebhookEventsRequest) (*ListWebhookEventsResponse, error)
 	// 发布总览：流水线/环境计数与待审批数，供控制台首屏卡片。
 	GetReleaseOverview(context.Context, *emptypb.Empty) (*ReleaseOverview, error)
+	// 列出当前 Git 连接可见的仓库（GitHub Token 决定可见范围）。
+	ListGitRepos(context.Context, *ListGitReposRequest) (*ListGitReposResponse, error)
+	// 列出指定仓库的分支；GitHub 走 API，其它地址回退到 git ls-remote。
+	ListGitBranches(context.Context, *ListGitBranchesRequest) (*ListGitBranchesResponse, error)
 }
 
 // UnimplementedReleaseServiceServer should be embedded to have forward compatible implementations.
@@ -252,6 +280,12 @@ func (UnimplementedReleaseServiceServer) ListWebhookEvents(context.Context, *Lis
 }
 func (UnimplementedReleaseServiceServer) GetReleaseOverview(context.Context, *emptypb.Empty) (*ReleaseOverview, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetReleaseOverview not implemented")
+}
+func (UnimplementedReleaseServiceServer) ListGitRepos(context.Context, *ListGitReposRequest) (*ListGitReposResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListGitRepos not implemented")
+}
+func (UnimplementedReleaseServiceServer) ListGitBranches(context.Context, *ListGitBranchesRequest) (*ListGitBranchesResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListGitBranches not implemented")
 }
 
 // UnsafeReleaseServiceServer may be embedded to opt out of forward compatibility for this service.
@@ -499,6 +533,42 @@ func _ReleaseService_GetReleaseOverview_Handler(srv interface{}, ctx context.Con
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ReleaseService_ListGitRepos_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListGitReposRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).ListGitRepos(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_ListGitRepos_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).ListGitRepos(ctx, req.(*ListGitReposRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReleaseService_ListGitBranches_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListGitBranchesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).ListGitBranches(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_ListGitBranches_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).ListGitBranches(ctx, req.(*ListGitBranchesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // ReleaseService_ServiceDesc is the grpc.ServiceDesc for ReleaseService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -557,6 +627,14 @@ var ReleaseService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetReleaseOverview",
 			Handler:    _ReleaseService_GetReleaseOverview_Handler,
+		},
+		{
+			MethodName: "ListGitRepos",
+			Handler:    _ReleaseService_ListGitRepos_Handler,
+		},
+		{
+			MethodName: "ListGitBranches",
+			Handler:    _ReleaseService_ListGitBranches_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

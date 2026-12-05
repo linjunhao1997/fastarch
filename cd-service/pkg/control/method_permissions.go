@@ -53,6 +53,8 @@ var methodPermissions = map[string][]string{
 	"/cd.v1.ReleaseService/Rollback":           {"cd.release.rollback"},
 	"/cd.v1.ReleaseService/ListWebhookEvents":  {"cd.webhook.list"},
 	"/cd.v1.ReleaseService/GetReleaseOverview": {"cd.release.list"},
+	"/cd.v1.ReleaseService/ListGitRepos":       {"cd.pipeline.manage"},
+	"/cd.v1.ReleaseService/ListGitBranches":    {"cd.pipeline.manage"},
 
 	"/cd.v1.DictService/CreateDictItem": {"cd.dict.create"},
 	"/cd.v1.DictService/UpdateDictItem": {"cd.dict.update"},

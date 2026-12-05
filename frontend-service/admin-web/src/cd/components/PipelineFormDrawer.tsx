@@ -2,11 +2,13 @@
  * 流水线编辑抽屉：M0 只覆盖构建/运行所需的基础配置。
  * code 创建后不可改；webhook_secret 留空表示保留原密钥。
  */
-import { useEffect } from 'react';
-import { App, Button, Drawer, Form, Input, InputNumber, Select, Space, Switch } from 'antd';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  App, AutoComplete, Button, Drawer, Form, Input, InputNumber, Select, Space, Spin, Switch,
+} from 'antd';
 import { useMutation } from '@tanstack/react-query';
 import { releaseApi } from '@/cd/api/cd';
-import type { Pipeline, PipelineInput } from '@/cd/types/cd';
+import type { GitBranch, GitRepo, Pipeline, PipelineInput } from '@/cd/types/cd';
 
 interface Props {
   open: boolean;
@@ -34,6 +36,16 @@ const defaults: PipelineInput = {
 export default function PipelineFormDrawer({ open, initial, onClose, onSaved }: Props) {
   const { message } = App.useApp();
   const [form] = Form.useForm<PipelineInput>();
+  const [repoOptions, setRepoOptions] = useState<GitRepo[]>([]);
+  const [repoLoading, setRepoLoading] = useState(false);
+  const [repoLoaded, setRepoLoaded] = useState(false);
+  const [repoMessage, setRepoMessage] = useState('');
+  const [repoHasMore, setRepoHasMore] = useState(false);
+  const [branchOptions, setBranchOptions] = useState<GitBranch[]>([]);
+  const [branchLoading, setBranchLoading] = useState(false);
+  const [branchMessage, setBranchMessage] = useState('');
+  const repoSeq = useRef(0);
+  const branchSeq = useRef(0);
 
   useEffect(() => {
     if (!open) return;
@@ -54,7 +66,74 @@ export default function PipelineFormDrawer({ open, initial, onClose, onSaved }: 
     } : defaults);
     form.resetFields();
     if (initial) form.setFieldsValue({ ...initial, webhookSecret: '' });
+    setRepoOptions([]);
+    setRepoLoading(false);
+    setRepoLoaded(false);
+    setRepoMessage('');
+    setRepoHasMore(false);
+    setBranchOptions([]);
+    setBranchLoading(false);
+    setBranchMessage('');
   }, [open, initial, form]);
+
+  const loadRepos = async () => {
+    if (repoLoaded || repoLoading) return;
+    const seq = ++repoSeq.current;
+    setRepoLoading(true);
+    setRepoMessage('');
+    try {
+      const res = await releaseApi.gitRepos('', 500);
+      if (seq !== repoSeq.current) return;
+      setRepoOptions(res.items ?? []);
+      setRepoHasMore(!!res.hasMore);
+      setRepoMessage(res.message ?? '');
+      setRepoLoaded(true);
+    } catch (e) {
+      if (seq !== repoSeq.current) return;
+      setRepoMessage(e instanceof Error ? e.message : '仓库列表查询失败');
+      setRepoLoaded(true);
+    } finally {
+      if (seq === repoSeq.current) setRepoLoading(false);
+    }
+  };
+
+  const loadBranches = async (repo: string) => {
+    const repository = repo.trim();
+    if (!repository) {
+      setBranchOptions([]);
+      setBranchMessage('');
+      return;
+    }
+    const seq = ++branchSeq.current;
+    setBranchLoading(true);
+    setBranchMessage('');
+    try {
+      const res = await releaseApi.gitBranches(repository, '', 500);
+      if (seq !== branchSeq.current) return;
+      setBranchOptions(res.items ?? []);
+      setBranchMessage(res.message ?? '');
+    } catch (e) {
+      if (seq !== branchSeq.current) return;
+      setBranchOptions([]);
+      setBranchMessage(e instanceof Error ? e.message : '分支查询失败，可直接输入分支名');
+    } finally {
+      if (seq === branchSeq.current) setBranchLoading(false);
+    }
+  };
+
+  const repoSelectOptions = useMemo(() => repoOptions.map((r) => ({
+    value: r.cloneUrl,
+    label: `${r.fullName}${r.private ? ' · 私有' : ''}${r.defaultBranch ? ` · ${r.defaultBranch}` : ''}`,
+  })), [repoOptions]);
+
+  const branchSelectOptions = useMemo(() => branchOptions.map((b) => ({
+    value: b.name,
+    label: `${b.name}${b.isDefault ? ' · 默认' : ''}${b.protected ? ' · 保护' : ''}`,
+  })), [branchOptions]);
+
+  const repoHint = repoMessage
+    || (repoHasMore ? '仓库较多，仅返回最近更新的一批；可直接粘贴仓库地址' : '')
+    || '可选择当前 Git 连接可见的仓库，也可直接粘贴地址';
 
   const save = useMutation({
     mutationFn: (values: PipelineInput) =>
@@ -103,14 +182,51 @@ export default function PipelineFormDrawer({ open, initial, onClose, onSaved }: 
         </Form.Item>
         <Form.Item
           name="repoUrl"
-          label="Git 仓库地址"
-          extra="每次运行前由平台 clone 到 work_dir/builds，构建该提交；支持 HTTPS/SSH"
-          rules={[{ required: true, message: '请输入 Git 仓库地址' }]}
+          label="Git 仓库"
+          extra={repoHint}
+          rules={[{ required: true, message: '请选择或输入 Git 仓库地址' }]}
         >
-          <Input placeholder="https://git.example.com/group/repo.git" />
+          <AutoComplete
+            options={repoSelectOptions}
+            onFocus={() => void loadRepos()}
+            onSelect={(value: string) => {
+              const repo = repoOptions.find((r) => r.cloneUrl === value);
+              if (repo && !form.getFieldValue('branchFilter')) {
+                form.setFieldsValue({ branchFilter: repo.defaultBranch });
+              }
+              void loadBranches(value);
+            }}
+            onChange={() => {
+              setBranchOptions([]);
+              setBranchMessage('');
+            }}
+            filterOption={(input, option) => {
+              const key = input.toLowerCase();
+              return String(option?.value ?? '').toLowerCase().includes(key)
+                || String(option?.label ?? '').toLowerCase().includes(key);
+            }}
+            notFoundContent={repoLoading ? <Spin size="small" /> : (repoMessage || '未找到仓库，可直接粘贴 Git 地址')}
+            placeholder="选择仓库或粘贴 https://git.example.com/group/repo.git"
+          />
         </Form.Item>
-        <Form.Item name="branchFilter" label="分支过滤">
-          <Input placeholder="main（留空则使用仓库默认分支；支持逗号与 *）" />
+        <Form.Item
+          name="branchFilter"
+          label="分支"
+          extra="留空使用仓库默认分支；可选择、输入分支名，或填 main,dev / *"
+        >
+          <AutoComplete
+            options={branchSelectOptions}
+            onFocus={() => {
+              const repo = String(form.getFieldValue('repoUrl') ?? '').trim();
+              if (repo && branchOptions.length === 0 && !branchLoading) void loadBranches(repo);
+            }}
+            notFoundContent={
+              branchLoading
+                ? <Spin size="small" />
+                : (branchMessage || (form.getFieldValue('repoUrl') ? '暂无分支，可直接输入分支名' : '请先选择仓库'))
+            }
+            placeholder="main（留空则使用默认分支）"
+          />
         </Form.Item>
         <Form.Item
           name="buildContext"

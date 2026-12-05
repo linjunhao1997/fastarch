@@ -17,6 +17,8 @@ import type {
   ListClustersResponse,
   ListContainersResponse,
   ListEnvironmentsResponse,
+  ListGitBranchesResponse,
+  ListGitReposResponse,
   ListImagesResponse,
   ListPipelinesResponse,
   ListPodsResponse,
@@ -348,4 +350,10 @@ export const releaseApi = {
   webhookEvents: (limit = 20) =>
     request<ListWebhookEventsResponse>(query('/cd/webhook-events', { limit })),
   overview: () => request<ReleaseOverview>('/cd/release-overview'),
+  gitRepos: (keyword = '', limit = 200) =>
+    request<ListGitReposResponse>(query('/cd/git/repos', { query: keyword, limit })),
+  gitBranches: (repository: string, keyword = '', limit = 200) =>
+    request<ListGitBranchesResponse>(
+      query('/cd/git/branches', { repository, query: keyword, limit }),
+    ),
 };

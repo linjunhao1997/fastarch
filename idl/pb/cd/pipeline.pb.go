@@ -229,6 +229,447 @@ func (x *ListPipelinesResponse) GetItems() []*Pipeline {
 	return nil
 }
 
+// GitRepo 是 Git 托管平台返回的可选仓库；clone_url 是流水线最终保存的地址。
+type GitRepo struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	FullName      string `protobuf:"bytes,1,opt,name=full_name,json=fullName,proto3" json:"full_name,omitempty"`
+	Name          string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	CloneUrl      string `protobuf:"bytes,3,opt,name=clone_url,json=cloneUrl,proto3" json:"clone_url,omitempty"`
+	WebUrl        string `protobuf:"bytes,4,opt,name=web_url,json=webUrl,proto3" json:"web_url,omitempty"`
+	DefaultBranch string `protobuf:"bytes,5,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`
+	Private       bool   `protobuf:"varint,6,opt,name=private,proto3" json:"private,omitempty"`
+	Description   string `protobuf:"bytes,7,opt,name=description,proto3" json:"description,omitempty"`
+}
+
+func (x *GitRepo) Reset() {
+	*x = GitRepo{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_cd_pipeline_proto_msgTypes[2]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *GitRepo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitRepo) ProtoMessage() {}
+
+func (x *GitRepo) ProtoReflect() protoreflect.Message {
+	mi := &file_cd_pipeline_proto_msgTypes[2]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitRepo.ProtoReflect.Descriptor instead.
+func (*GitRepo) Descriptor() ([]byte, []int) {
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *GitRepo) GetFullName() string {
+	if x != nil {
+		return x.FullName
+	}
+	return ""
+}
+
+func (x *GitRepo) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *GitRepo) GetCloneUrl() string {
+	if x != nil {
+		return x.CloneUrl
+	}
+	return ""
+}
+
+func (x *GitRepo) GetWebUrl() string {
+	if x != nil {
+		return x.WebUrl
+	}
+	return ""
+}
+
+func (x *GitRepo) GetDefaultBranch() string {
+	if x != nil {
+		return x.DefaultBranch
+	}
+	return ""
+}
+
+func (x *GitRepo) GetPrivate() bool {
+	if x != nil {
+		return x.Private
+	}
+	return false
+}
+
+func (x *GitRepo) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+type ListGitReposRequest struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	// 按 full_name/name/description 过滤，空表示不过滤。
+	Query string `protobuf:"bytes,1,opt,name=query,proto3" json:"query,omitempty"`
+	// 最多返回多少仓库，0 用服务端默认（200），上限 500。
+	Limit int32 `protobuf:"varint,2,opt,name=limit,proto3" json:"limit,omitempty"`
+}
+
+func (x *ListGitReposRequest) Reset() {
+	*x = ListGitReposRequest{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_cd_pipeline_proto_msgTypes[3]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *ListGitReposRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListGitReposRequest) ProtoMessage() {}
+
+func (x *ListGitReposRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cd_pipeline_proto_msgTypes[3]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListGitReposRequest.ProtoReflect.Descriptor instead.
+func (*ListGitReposRequest) Descriptor() ([]byte, []int) {
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ListGitReposRequest) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+func (x *ListGitReposRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type ListGitReposResponse struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	Items []*GitRepo `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	// github / generic
+	Provider string `protobuf:"bytes,2,opt,name=provider,proto3" json:"provider,omitempty"`
+	// 未配置 Token 时为 false，前端应提示直接粘贴仓库地址。
+	Configured bool   `protobuf:"varint,3,opt,name=configured,proto3" json:"configured,omitempty"`
+	HasMore    bool   `protobuf:"varint,4,opt,name=has_more,json=hasMore,proto3" json:"has_more,omitempty"`
+	Message    string `protobuf:"bytes,5,opt,name=message,proto3" json:"message,omitempty"`
+}
+
+func (x *ListGitReposResponse) Reset() {
+	*x = ListGitReposResponse{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_cd_pipeline_proto_msgTypes[4]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *ListGitReposResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListGitReposResponse) ProtoMessage() {}
+
+func (x *ListGitReposResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cd_pipeline_proto_msgTypes[4]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListGitReposResponse.ProtoReflect.Descriptor instead.
+func (*ListGitReposResponse) Descriptor() ([]byte, []int) {
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ListGitReposResponse) GetItems() []*GitRepo {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListGitReposResponse) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *ListGitReposResponse) GetConfigured() bool {
+	if x != nil {
+		return x.Configured
+	}
+	return false
+}
+
+func (x *ListGitReposResponse) GetHasMore() bool {
+	if x != nil {
+		return x.HasMore
+	}
+	return false
+}
+
+func (x *ListGitReposResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
+// GitBranch 是仓库分支；default 分支用于表单默认选中。
+type GitBranch struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	Name      string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	CommitSha string `protobuf:"bytes,2,opt,name=commit_sha,json=commitSha,proto3" json:"commit_sha,omitempty"`
+	Protected bool   `protobuf:"varint,3,opt,name=protected,proto3" json:"protected,omitempty"`
+	IsDefault bool   `protobuf:"varint,4,opt,name=is_default,json=isDefault,proto3" json:"is_default,omitempty"`
+}
+
+func (x *GitBranch) Reset() {
+	*x = GitBranch{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_cd_pipeline_proto_msgTypes[5]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *GitBranch) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GitBranch) ProtoMessage() {}
+
+func (x *GitBranch) ProtoReflect() protoreflect.Message {
+	mi := &file_cd_pipeline_proto_msgTypes[5]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GitBranch.ProtoReflect.Descriptor instead.
+func (*GitBranch) Descriptor() ([]byte, []int) {
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *GitBranch) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *GitBranch) GetCommitSha() string {
+	if x != nil {
+		return x.CommitSha
+	}
+	return ""
+}
+
+func (x *GitBranch) GetProtected() bool {
+	if x != nil {
+		return x.Protected
+	}
+	return false
+}
+
+func (x *GitBranch) GetIsDefault() bool {
+	if x != nil {
+		return x.IsDefault
+	}
+	return false
+}
+
+type ListGitBranchesRequest struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	Repository string `protobuf:"bytes,1,opt,name=repository,proto3" json:"repository,omitempty"`
+	Query      string `protobuf:"bytes,2,opt,name=query,proto3" json:"query,omitempty"`
+	Limit      int32  `protobuf:"varint,3,opt,name=limit,proto3" json:"limit,omitempty"`
+}
+
+func (x *ListGitBranchesRequest) Reset() {
+	*x = ListGitBranchesRequest{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_cd_pipeline_proto_msgTypes[6]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *ListGitBranchesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListGitBranchesRequest) ProtoMessage() {}
+
+func (x *ListGitBranchesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_cd_pipeline_proto_msgTypes[6]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListGitBranchesRequest.ProtoReflect.Descriptor instead.
+func (*ListGitBranchesRequest) Descriptor() ([]byte, []int) {
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *ListGitBranchesRequest) GetRepository() string {
+	if x != nil {
+		return x.Repository
+	}
+	return ""
+}
+
+func (x *ListGitBranchesRequest) GetQuery() string {
+	if x != nil {
+		return x.Query
+	}
+	return ""
+}
+
+func (x *ListGitBranchesRequest) GetLimit() int32 {
+	if x != nil {
+		return x.Limit
+	}
+	return 0
+}
+
+type ListGitBranchesResponse struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	Items         []*GitBranch `protobuf:"bytes,1,rep,name=items,proto3" json:"items,omitempty"`
+	DefaultBranch string       `protobuf:"bytes,2,opt,name=default_branch,json=defaultBranch,proto3" json:"default_branch,omitempty"`
+	// github-api / git-ls-remote / generic
+	Provider string `protobuf:"bytes,3,opt,name=provider,proto3" json:"provider,omitempty"`
+	Message  string `protobuf:"bytes,4,opt,name=message,proto3" json:"message,omitempty"`
+}
+
+func (x *ListGitBranchesResponse) Reset() {
+	*x = ListGitBranchesResponse{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_cd_pipeline_proto_msgTypes[7]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *ListGitBranchesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListGitBranchesResponse) ProtoMessage() {}
+
+func (x *ListGitBranchesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_cd_pipeline_proto_msgTypes[7]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListGitBranchesResponse.ProtoReflect.Descriptor instead.
+func (*ListGitBranchesResponse) Descriptor() ([]byte, []int) {
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *ListGitBranchesResponse) GetItems() []*GitBranch {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+func (x *ListGitBranchesResponse) GetDefaultBranch() string {
+	if x != nil {
+		return x.DefaultBranch
+	}
+	return ""
+}
+
+func (x *ListGitBranchesResponse) GetProvider() string {
+	if x != nil {
+		return x.Provider
+	}
+	return ""
+}
+
+func (x *ListGitBranchesResponse) GetMessage() string {
+	if x != nil {
+		return x.Message
+	}
+	return ""
+}
+
 type PipelineInput struct {
 	state         protoimpl.MessageState
 	sizeCache     protoimpl.SizeCache
@@ -253,7 +694,7 @@ type PipelineInput struct {
 func (x *PipelineInput) Reset() {
 	*x = PipelineInput{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[2]
+		mi := &file_cd_pipeline_proto_msgTypes[8]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -266,7 +707,7 @@ func (x *PipelineInput) String() string {
 func (*PipelineInput) ProtoMessage() {}
 
 func (x *PipelineInput) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[2]
+	mi := &file_cd_pipeline_proto_msgTypes[8]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -279,7 +720,7 @@ func (x *PipelineInput) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PipelineInput.ProtoReflect.Descriptor instead.
 func (*PipelineInput) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{2}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *PipelineInput) GetCode() string {
@@ -385,7 +826,7 @@ type UpdatePipelineRequest struct {
 func (x *UpdatePipelineRequest) Reset() {
 	*x = UpdatePipelineRequest{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[3]
+		mi := &file_cd_pipeline_proto_msgTypes[9]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -398,7 +839,7 @@ func (x *UpdatePipelineRequest) String() string {
 func (*UpdatePipelineRequest) ProtoMessage() {}
 
 func (x *UpdatePipelineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[3]
+	mi := &file_cd_pipeline_proto_msgTypes[9]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -411,7 +852,7 @@ func (x *UpdatePipelineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdatePipelineRequest.ProtoReflect.Descriptor instead.
 func (*UpdatePipelineRequest) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{3}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *UpdatePipelineRequest) GetCode() string {
@@ -439,7 +880,7 @@ type DisablePipelineRequest struct {
 func (x *DisablePipelineRequest) Reset() {
 	*x = DisablePipelineRequest{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[4]
+		mi := &file_cd_pipeline_proto_msgTypes[10]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -452,7 +893,7 @@ func (x *DisablePipelineRequest) String() string {
 func (*DisablePipelineRequest) ProtoMessage() {}
 
 func (x *DisablePipelineRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[4]
+	mi := &file_cd_pipeline_proto_msgTypes[10]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -465,7 +906,7 @@ func (x *DisablePipelineRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisablePipelineRequest.ProtoReflect.Descriptor instead.
 func (*DisablePipelineRequest) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{4}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *DisablePipelineRequest) GetCode() string {
@@ -494,7 +935,7 @@ type Environment struct {
 func (x *Environment) Reset() {
 	*x = Environment{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[5]
+		mi := &file_cd_pipeline_proto_msgTypes[11]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -507,7 +948,7 @@ func (x *Environment) String() string {
 func (*Environment) ProtoMessage() {}
 
 func (x *Environment) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[5]
+	mi := &file_cd_pipeline_proto_msgTypes[11]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -520,7 +961,7 @@ func (x *Environment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Environment.ProtoReflect.Descriptor instead.
 func (*Environment) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{5}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *Environment) GetCode() string {
@@ -597,7 +1038,7 @@ type ListEnvironmentsResponse struct {
 func (x *ListEnvironmentsResponse) Reset() {
 	*x = ListEnvironmentsResponse{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[6]
+		mi := &file_cd_pipeline_proto_msgTypes[12]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -610,7 +1051,7 @@ func (x *ListEnvironmentsResponse) String() string {
 func (*ListEnvironmentsResponse) ProtoMessage() {}
 
 func (x *ListEnvironmentsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[6]
+	mi := &file_cd_pipeline_proto_msgTypes[12]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -623,7 +1064,7 @@ func (x *ListEnvironmentsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListEnvironmentsResponse.ProtoReflect.Descriptor instead.
 func (*ListEnvironmentsResponse) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{6}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *ListEnvironmentsResponse) GetItems() []*Environment {
@@ -660,7 +1101,7 @@ type Run struct {
 func (x *Run) Reset() {
 	*x = Run{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[7]
+		mi := &file_cd_pipeline_proto_msgTypes[13]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -673,7 +1114,7 @@ func (x *Run) String() string {
 func (*Run) ProtoMessage() {}
 
 func (x *Run) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[7]
+	mi := &file_cd_pipeline_proto_msgTypes[13]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -686,7 +1127,7 @@ func (x *Run) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Run.ProtoReflect.Descriptor instead.
 func (*Run) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{7}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *Run) GetId() int64 {
@@ -808,7 +1249,7 @@ type Approval struct {
 func (x *Approval) Reset() {
 	*x = Approval{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[8]
+		mi := &file_cd_pipeline_proto_msgTypes[14]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -821,7 +1262,7 @@ func (x *Approval) String() string {
 func (*Approval) ProtoMessage() {}
 
 func (x *Approval) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[8]
+	mi := &file_cd_pipeline_proto_msgTypes[14]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -834,7 +1275,7 @@ func (x *Approval) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Approval.ProtoReflect.Descriptor instead.
 func (*Approval) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{8}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *Approval) GetStatus() string {
@@ -882,7 +1323,7 @@ type RunDetail struct {
 func (x *RunDetail) Reset() {
 	*x = RunDetail{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[9]
+		mi := &file_cd_pipeline_proto_msgTypes[15]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -895,7 +1336,7 @@ func (x *RunDetail) String() string {
 func (*RunDetail) ProtoMessage() {}
 
 func (x *RunDetail) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[9]
+	mi := &file_cd_pipeline_proto_msgTypes[15]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -908,7 +1349,7 @@ func (x *RunDetail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunDetail.ProtoReflect.Descriptor instead.
 func (*RunDetail) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{9}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *RunDetail) GetRun() *Run {
@@ -978,7 +1419,7 @@ type RunStage struct {
 func (x *RunStage) Reset() {
 	*x = RunStage{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[10]
+		mi := &file_cd_pipeline_proto_msgTypes[16]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -991,7 +1432,7 @@ func (x *RunStage) String() string {
 func (*RunStage) ProtoMessage() {}
 
 func (x *RunStage) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[10]
+	mi := &file_cd_pipeline_proto_msgTypes[16]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1004,7 +1445,7 @@ func (x *RunStage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RunStage.ProtoReflect.Descriptor instead.
 func (*RunStage) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{10}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RunStage) GetId() int64 {
@@ -1068,7 +1509,7 @@ type ListRunsRequest struct {
 func (x *ListRunsRequest) Reset() {
 	*x = ListRunsRequest{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[11]
+		mi := &file_cd_pipeline_proto_msgTypes[17]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -1081,7 +1522,7 @@ func (x *ListRunsRequest) String() string {
 func (*ListRunsRequest) ProtoMessage() {}
 
 func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[11]
+	mi := &file_cd_pipeline_proto_msgTypes[17]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1094,7 +1535,7 @@ func (x *ListRunsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsRequest.ProtoReflect.Descriptor instead.
 func (*ListRunsRequest) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{11}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ListRunsRequest) GetLimit() int32 {
@@ -1115,7 +1556,7 @@ type ListRunsResponse struct {
 func (x *ListRunsResponse) Reset() {
 	*x = ListRunsResponse{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[12]
+		mi := &file_cd_pipeline_proto_msgTypes[18]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -1128,7 +1569,7 @@ func (x *ListRunsResponse) String() string {
 func (*ListRunsResponse) ProtoMessage() {}
 
 func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[12]
+	mi := &file_cd_pipeline_proto_msgTypes[18]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1141,7 +1582,7 @@ func (x *ListRunsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRunsResponse.ProtoReflect.Descriptor instead.
 func (*ListRunsResponse) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{12}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ListRunsResponse) GetItems() []*Run {
@@ -1164,7 +1605,7 @@ type CreateRunRequest struct {
 func (x *CreateRunRequest) Reset() {
 	*x = CreateRunRequest{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[13]
+		mi := &file_cd_pipeline_proto_msgTypes[19]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -1177,7 +1618,7 @@ func (x *CreateRunRequest) String() string {
 func (*CreateRunRequest) ProtoMessage() {}
 
 func (x *CreateRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[13]
+	mi := &file_cd_pipeline_proto_msgTypes[19]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1190,7 +1631,7 @@ func (x *CreateRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRunRequest.ProtoReflect.Descriptor instead.
 func (*CreateRunRequest) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{13}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *CreateRunRequest) GetPipeline() string {
@@ -1225,7 +1666,7 @@ type GetRunRequest struct {
 func (x *GetRunRequest) Reset() {
 	*x = GetRunRequest{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[14]
+		mi := &file_cd_pipeline_proto_msgTypes[20]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -1238,7 +1679,7 @@ func (x *GetRunRequest) String() string {
 func (*GetRunRequest) ProtoMessage() {}
 
 func (x *GetRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[14]
+	mi := &file_cd_pipeline_proto_msgTypes[20]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1251,7 +1692,7 @@ func (x *GetRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetRunRequest.ProtoReflect.Descriptor instead.
 func (*GetRunRequest) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{14}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetRunRequest) GetId() int64 {
@@ -1273,7 +1714,7 @@ type ApproveRunRequest struct {
 func (x *ApproveRunRequest) Reset() {
 	*x = ApproveRunRequest{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[15]
+		mi := &file_cd_pipeline_proto_msgTypes[21]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -1286,7 +1727,7 @@ func (x *ApproveRunRequest) String() string {
 func (*ApproveRunRequest) ProtoMessage() {}
 
 func (x *ApproveRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[15]
+	mi := &file_cd_pipeline_proto_msgTypes[21]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1299,7 +1740,7 @@ func (x *ApproveRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ApproveRunRequest.ProtoReflect.Descriptor instead.
 func (*ApproveRunRequest) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{15}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ApproveRunRequest) GetId() int64 {
@@ -1328,7 +1769,7 @@ type RejectRunRequest struct {
 func (x *RejectRunRequest) Reset() {
 	*x = RejectRunRequest{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[16]
+		mi := &file_cd_pipeline_proto_msgTypes[22]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -1341,7 +1782,7 @@ func (x *RejectRunRequest) String() string {
 func (*RejectRunRequest) ProtoMessage() {}
 
 func (x *RejectRunRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[16]
+	mi := &file_cd_pipeline_proto_msgTypes[22]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1354,7 +1795,7 @@ func (x *RejectRunRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RejectRunRequest.ProtoReflect.Descriptor instead.
 func (*RejectRunRequest) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{16}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *RejectRunRequest) GetId() int64 {
@@ -1383,7 +1824,7 @@ type RollbackRequest struct {
 func (x *RollbackRequest) Reset() {
 	*x = RollbackRequest{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[17]
+		mi := &file_cd_pipeline_proto_msgTypes[23]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -1396,7 +1837,7 @@ func (x *RollbackRequest) String() string {
 func (*RollbackRequest) ProtoMessage() {}
 
 func (x *RollbackRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[17]
+	mi := &file_cd_pipeline_proto_msgTypes[23]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1409,7 +1850,7 @@ func (x *RollbackRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RollbackRequest.ProtoReflect.Descriptor instead.
 func (*RollbackRequest) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{17}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *RollbackRequest) GetEnvironment() string {
@@ -1450,7 +1891,7 @@ type WebhookEvent struct {
 func (x *WebhookEvent) Reset() {
 	*x = WebhookEvent{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[18]
+		mi := &file_cd_pipeline_proto_msgTypes[24]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -1463,7 +1904,7 @@ func (x *WebhookEvent) String() string {
 func (*WebhookEvent) ProtoMessage() {}
 
 func (x *WebhookEvent) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[18]
+	mi := &file_cd_pipeline_proto_msgTypes[24]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1476,7 +1917,7 @@ func (x *WebhookEvent) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WebhookEvent.ProtoReflect.Descriptor instead.
 func (*WebhookEvent) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{18}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *WebhookEvent) GetId() int64 {
@@ -1588,7 +2029,7 @@ type ListWebhookEventsRequest struct {
 func (x *ListWebhookEventsRequest) Reset() {
 	*x = ListWebhookEventsRequest{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[19]
+		mi := &file_cd_pipeline_proto_msgTypes[25]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -1601,7 +2042,7 @@ func (x *ListWebhookEventsRequest) String() string {
 func (*ListWebhookEventsRequest) ProtoMessage() {}
 
 func (x *ListWebhookEventsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[19]
+	mi := &file_cd_pipeline_proto_msgTypes[25]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1614,7 +2055,7 @@ func (x *ListWebhookEventsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWebhookEventsRequest.ProtoReflect.Descriptor instead.
 func (*ListWebhookEventsRequest) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{19}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ListWebhookEventsRequest) GetLimit() int32 {
@@ -1635,7 +2076,7 @@ type ListWebhookEventsResponse struct {
 func (x *ListWebhookEventsResponse) Reset() {
 	*x = ListWebhookEventsResponse{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[20]
+		mi := &file_cd_pipeline_proto_msgTypes[26]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -1648,7 +2089,7 @@ func (x *ListWebhookEventsResponse) String() string {
 func (*ListWebhookEventsResponse) ProtoMessage() {}
 
 func (x *ListWebhookEventsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[20]
+	mi := &file_cd_pipeline_proto_msgTypes[26]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1661,7 +2102,7 @@ func (x *ListWebhookEventsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListWebhookEventsResponse.ProtoReflect.Descriptor instead.
 func (*ListWebhookEventsResponse) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{20}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *ListWebhookEventsResponse) GetItems() []*WebhookEvent {
@@ -1685,7 +2126,7 @@ type ReleaseOverview struct {
 func (x *ReleaseOverview) Reset() {
 	*x = ReleaseOverview{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_cd_pipeline_proto_msgTypes[21]
+		mi := &file_cd_pipeline_proto_msgTypes[27]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -1698,7 +2139,7 @@ func (x *ReleaseOverview) String() string {
 func (*ReleaseOverview) ProtoMessage() {}
 
 func (x *ReleaseOverview) ProtoReflect() protoreflect.Message {
-	mi := &file_cd_pipeline_proto_msgTypes[21]
+	mi := &file_cd_pipeline_proto_msgTypes[27]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1711,7 +2152,7 @@ func (x *ReleaseOverview) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReleaseOverview.ProtoReflect.Descriptor instead.
 func (*ReleaseOverview) Descriptor() ([]byte, []int) {
-	return file_cd_pipeline_proto_rawDescGZIP(), []int{21}
+	return file_cd_pipeline_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *ReleaseOverview) GetPipelines() int32 {
@@ -1787,7 +2228,63 @@ var file_cd_pipeline_proto_rawDesc = []byte{
 	0x6e, 0x65, 0x73, 0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x12, 0x25, 0x0a, 0x05, 0x69,
 	0x74, 0x65, 0x6d, 0x73, 0x18, 0x01, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x0f, 0x2e, 0x63, 0x64, 0x2e,
 	0x76, 0x31, 0x2e, 0x50, 0x69, 0x70, 0x65, 0x6c, 0x69, 0x6e, 0x65, 0x52, 0x05, 0x69, 0x74, 0x65,
-	0x6d, 0x73, 0x22, 0xb7, 0x04, 0x0a, 0x0d, 0x50, 0x69, 0x70, 0x65, 0x6c, 0x69, 0x6e, 0x65, 0x49,
+	0x6d, 0x73, 0x22, 0xd3, 0x01, 0x0a, 0x07, 0x47, 0x69, 0x74, 0x52, 0x65, 0x70, 0x6f, 0x12, 0x1b,
+	0x0a, 0x09, 0x66, 0x75, 0x6c, 0x6c, 0x5f, 0x6e, 0x61, 0x6d, 0x65, 0x18, 0x01, 0x20, 0x01, 0x28,
+	0x09, 0x52, 0x08, 0x66, 0x75, 0x6c, 0x6c, 0x4e, 0x61, 0x6d, 0x65, 0x12, 0x12, 0x0a, 0x04, 0x6e,
+	0x61, 0x6d, 0x65, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x52, 0x04, 0x6e, 0x61, 0x6d, 0x65, 0x12,
+	0x1b, 0x0a, 0x09, 0x63, 0x6c, 0x6f, 0x6e, 0x65, 0x5f, 0x75, 0x72, 0x6c, 0x18, 0x03, 0x20, 0x01,
+	0x28, 0x09, 0x52, 0x08, 0x63, 0x6c, 0x6f, 0x6e, 0x65, 0x55, 0x72, 0x6c, 0x12, 0x17, 0x0a, 0x07,
+	0x77, 0x65, 0x62, 0x5f, 0x75, 0x72, 0x6c, 0x18, 0x04, 0x20, 0x01, 0x28, 0x09, 0x52, 0x06, 0x77,
+	0x65, 0x62, 0x55, 0x72, 0x6c, 0x12, 0x25, 0x0a, 0x0e, 0x64, 0x65, 0x66, 0x61, 0x75, 0x6c, 0x74,
+	0x5f, 0x62, 0x72, 0x61, 0x6e, 0x63, 0x68, 0x18, 0x05, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0d, 0x64,
+	0x65, 0x66, 0x61, 0x75, 0x6c, 0x74, 0x42, 0x72, 0x61, 0x6e, 0x63, 0x68, 0x12, 0x18, 0x0a, 0x07,
+	0x70, 0x72, 0x69, 0x76, 0x61, 0x74, 0x65, 0x18, 0x06, 0x20, 0x01, 0x28, 0x08, 0x52, 0x07, 0x70,
+	0x72, 0x69, 0x76, 0x61, 0x74, 0x65, 0x12, 0x20, 0x0a, 0x0b, 0x64, 0x65, 0x73, 0x63, 0x72, 0x69,
+	0x70, 0x74, 0x69, 0x6f, 0x6e, 0x18, 0x07, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0b, 0x64, 0x65, 0x73,
+	0x63, 0x72, 0x69, 0x70, 0x74, 0x69, 0x6f, 0x6e, 0x22, 0x54, 0x0a, 0x13, 0x4c, 0x69, 0x73, 0x74,
+	0x47, 0x69, 0x74, 0x52, 0x65, 0x70, 0x6f, 0x73, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x12,
+	0x1d, 0x0a, 0x05, 0x71, 0x75, 0x65, 0x72, 0x79, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x42, 0x07,
+	0xba, 0x48, 0x04, 0x72, 0x02, 0x18, 0x64, 0x52, 0x05, 0x71, 0x75, 0x65, 0x72, 0x79, 0x12, 0x1e,
+	0x0a, 0x05, 0x6c, 0x69, 0x6d, 0x69, 0x74, 0x18, 0x02, 0x20, 0x01, 0x28, 0x05, 0x42, 0x08, 0xba,
+	0x48, 0x05, 0x1a, 0x03, 0x18, 0xf4, 0x03, 0x52, 0x05, 0x6c, 0x69, 0x6d, 0x69, 0x74, 0x22, 0xad,
+	0x01, 0x0a, 0x14, 0x4c, 0x69, 0x73, 0x74, 0x47, 0x69, 0x74, 0x52, 0x65, 0x70, 0x6f, 0x73, 0x52,
+	0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x12, 0x24, 0x0a, 0x05, 0x69, 0x74, 0x65, 0x6d, 0x73,
+	0x18, 0x01, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x0e, 0x2e, 0x63, 0x64, 0x2e, 0x76, 0x31, 0x2e, 0x47,
+	0x69, 0x74, 0x52, 0x65, 0x70, 0x6f, 0x52, 0x05, 0x69, 0x74, 0x65, 0x6d, 0x73, 0x12, 0x1a, 0x0a,
+	0x08, 0x70, 0x72, 0x6f, 0x76, 0x69, 0x64, 0x65, 0x72, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x52,
+	0x08, 0x70, 0x72, 0x6f, 0x76, 0x69, 0x64, 0x65, 0x72, 0x12, 0x1e, 0x0a, 0x0a, 0x63, 0x6f, 0x6e,
+	0x66, 0x69, 0x67, 0x75, 0x72, 0x65, 0x64, 0x18, 0x03, 0x20, 0x01, 0x28, 0x08, 0x52, 0x0a, 0x63,
+	0x6f, 0x6e, 0x66, 0x69, 0x67, 0x75, 0x72, 0x65, 0x64, 0x12, 0x19, 0x0a, 0x08, 0x68, 0x61, 0x73,
+	0x5f, 0x6d, 0x6f, 0x72, 0x65, 0x18, 0x04, 0x20, 0x01, 0x28, 0x08, 0x52, 0x07, 0x68, 0x61, 0x73,
+	0x4d, 0x6f, 0x72, 0x65, 0x12, 0x18, 0x0a, 0x07, 0x6d, 0x65, 0x73, 0x73, 0x61, 0x67, 0x65, 0x18,
+	0x05, 0x20, 0x01, 0x28, 0x09, 0x52, 0x07, 0x6d, 0x65, 0x73, 0x73, 0x61, 0x67, 0x65, 0x22, 0x7b,
+	0x0a, 0x09, 0x47, 0x69, 0x74, 0x42, 0x72, 0x61, 0x6e, 0x63, 0x68, 0x12, 0x12, 0x0a, 0x04, 0x6e,
+	0x61, 0x6d, 0x65, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x04, 0x6e, 0x61, 0x6d, 0x65, 0x12,
+	0x1d, 0x0a, 0x0a, 0x63, 0x6f, 0x6d, 0x6d, 0x69, 0x74, 0x5f, 0x73, 0x68, 0x61, 0x18, 0x02, 0x20,
+	0x01, 0x28, 0x09, 0x52, 0x09, 0x63, 0x6f, 0x6d, 0x6d, 0x69, 0x74, 0x53, 0x68, 0x61, 0x12, 0x1c,
+	0x0a, 0x09, 0x70, 0x72, 0x6f, 0x74, 0x65, 0x63, 0x74, 0x65, 0x64, 0x18, 0x03, 0x20, 0x01, 0x28,
+	0x08, 0x52, 0x09, 0x70, 0x72, 0x6f, 0x74, 0x65, 0x63, 0x74, 0x65, 0x64, 0x12, 0x1d, 0x0a, 0x0a,
+	0x69, 0x73, 0x5f, 0x64, 0x65, 0x66, 0x61, 0x75, 0x6c, 0x74, 0x18, 0x04, 0x20, 0x01, 0x28, 0x08,
+	0x52, 0x09, 0x69, 0x73, 0x44, 0x65, 0x66, 0x61, 0x75, 0x6c, 0x74, 0x22, 0x83, 0x01, 0x0a, 0x16,
+	0x4c, 0x69, 0x73, 0x74, 0x47, 0x69, 0x74, 0x42, 0x72, 0x61, 0x6e, 0x63, 0x68, 0x65, 0x73, 0x52,
+	0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x12, 0x2a, 0x0a, 0x0a, 0x72, 0x65, 0x70, 0x6f, 0x73, 0x69,
+	0x74, 0x6f, 0x72, 0x79, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x42, 0x0a, 0xba, 0x48, 0x07, 0x72,
+	0x05, 0x10, 0x01, 0x18, 0xff, 0x01, 0x52, 0x0a, 0x72, 0x65, 0x70, 0x6f, 0x73, 0x69, 0x74, 0x6f,
+	0x72, 0x79, 0x12, 0x1d, 0x0a, 0x05, 0x71, 0x75, 0x65, 0x72, 0x79, 0x18, 0x02, 0x20, 0x01, 0x28,
+	0x09, 0x42, 0x07, 0xba, 0x48, 0x04, 0x72, 0x02, 0x18, 0x64, 0x52, 0x05, 0x71, 0x75, 0x65, 0x72,
+	0x79, 0x12, 0x1e, 0x0a, 0x05, 0x6c, 0x69, 0x6d, 0x69, 0x74, 0x18, 0x03, 0x20, 0x01, 0x28, 0x05,
+	0x42, 0x08, 0xba, 0x48, 0x05, 0x1a, 0x03, 0x18, 0xf4, 0x03, 0x52, 0x05, 0x6c, 0x69, 0x6d, 0x69,
+	0x74, 0x22, 0x9e, 0x01, 0x0a, 0x17, 0x4c, 0x69, 0x73, 0x74, 0x47, 0x69, 0x74, 0x42, 0x72, 0x61,
+	0x6e, 0x63, 0x68, 0x65, 0x73, 0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x12, 0x26, 0x0a,
+	0x05, 0x69, 0x74, 0x65, 0x6d, 0x73, 0x18, 0x01, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x10, 0x2e, 0x63,
+	0x64, 0x2e, 0x76, 0x31, 0x2e, 0x47, 0x69, 0x74, 0x42, 0x72, 0x61, 0x6e, 0x63, 0x68, 0x52, 0x05,
+	0x69, 0x74, 0x65, 0x6d, 0x73, 0x12, 0x25, 0x0a, 0x0e, 0x64, 0x65, 0x66, 0x61, 0x75, 0x6c, 0x74,
+	0x5f, 0x62, 0x72, 0x61, 0x6e, 0x63, 0x68, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x52, 0x0d, 0x64,
+	0x65, 0x66, 0x61, 0x75, 0x6c, 0x74, 0x42, 0x72, 0x61, 0x6e, 0x63, 0x68, 0x12, 0x1a, 0x0a, 0x08,
+	0x70, 0x72, 0x6f, 0x76, 0x69, 0x64, 0x65, 0x72, 0x18, 0x03, 0x20, 0x01, 0x28, 0x09, 0x52, 0x08,
+	0x70, 0x72, 0x6f, 0x76, 0x69, 0x64, 0x65, 0x72, 0x12, 0x18, 0x0a, 0x07, 0x6d, 0x65, 0x73, 0x73,
+	0x61, 0x67, 0x65, 0x18, 0x04, 0x20, 0x01, 0x28, 0x09, 0x52, 0x07, 0x6d, 0x65, 0x73, 0x73, 0x61,
+	0x67, 0x65, 0x22, 0xb7, 0x04, 0x0a, 0x0d, 0x50, 0x69, 0x70, 0x65, 0x6c, 0x69, 0x6e, 0x65, 0x49,
 	0x6e, 0x70, 0x75, 0x74, 0x12, 0x1b, 0x0a, 0x04, 0x63, 0x6f, 0x64, 0x65, 0x18, 0x01, 0x20, 0x01,
 	0x28, 0x09, 0x42, 0x07, 0xba, 0x48, 0x04, 0x72, 0x02, 0x18, 0x40, 0x52, 0x04, 0x63, 0x6f, 0x64,
 	0x65, 0x12, 0x1e, 0x0a, 0x04, 0x6e, 0x61, 0x6d, 0x65, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x42,
@@ -1987,8 +2484,8 @@ var file_cd_pipeline_proto_rawDesc = []byte{
 	0x11, 0x70, 0x65, 0x6e, 0x64, 0x69, 0x6e, 0x67, 0x5f, 0x61, 0x70, 0x70, 0x72, 0x6f, 0x76, 0x61,
 	0x6c, 0x73, 0x18, 0x03, 0x20, 0x01, 0x28, 0x05, 0x52, 0x10, 0x70, 0x65, 0x6e, 0x64, 0x69, 0x6e,
 	0x67, 0x41, 0x70, 0x70, 0x72, 0x6f, 0x76, 0x61, 0x6c, 0x73, 0x12, 0x12, 0x0a, 0x04, 0x72, 0x75,
-	0x6e, 0x73, 0x18, 0x04, 0x20, 0x01, 0x28, 0x05, 0x52, 0x04, 0x72, 0x75, 0x6e, 0x73, 0x32, 0xdd,
-	0x09, 0x0a, 0x0e, 0x52, 0x65, 0x6c, 0x65, 0x61, 0x73, 0x65, 0x53, 0x65, 0x72, 0x76, 0x69, 0x63,
+	0x6e, 0x73, 0x18, 0x04, 0x20, 0x01, 0x28, 0x05, 0x52, 0x04, 0x72, 0x75, 0x6e, 0x73, 0x32, 0xa9,
+	0x0b, 0x0a, 0x0e, 0x52, 0x65, 0x6c, 0x65, 0x61, 0x73, 0x65, 0x53, 0x65, 0x72, 0x76, 0x69, 0x63,
 	0x65, 0x12, 0x5c, 0x0a, 0x0d, 0x4c, 0x69, 0x73, 0x74, 0x50, 0x69, 0x70, 0x65, 0x6c, 0x69, 0x6e,
 	0x65, 0x73, 0x12, 0x16, 0x2e, 0x67, 0x6f, 0x6f, 0x67, 0x6c, 0x65, 0x2e, 0x70, 0x72, 0x6f, 0x74,
 	0x6f, 0x62, 0x75, 0x66, 0x2e, 0x45, 0x6d, 0x70, 0x74, 0x79, 0x1a, 0x1c, 0x2e, 0x63, 0x64, 0x2e,
@@ -2065,11 +2562,24 @@ var file_cd_pipeline_proto_rawDesc = []byte{
 	0x75, 0x66, 0x2e, 0x45, 0x6d, 0x70, 0x74, 0x79, 0x1a, 0x16, 0x2e, 0x63, 0x64, 0x2e, 0x76, 0x31,
 	0x2e, 0x52, 0x65, 0x6c, 0x65, 0x61, 0x73, 0x65, 0x4f, 0x76, 0x65, 0x72, 0x76, 0x69, 0x65, 0x77,
 	0x22, 0x1c, 0x82, 0xd3, 0xe4, 0x93, 0x02, 0x16, 0x12, 0x14, 0x2f, 0x63, 0x64, 0x2f, 0x72, 0x65,
-	0x6c, 0x65, 0x61, 0x73, 0x65, 0x2d, 0x6f, 0x76, 0x65, 0x72, 0x76, 0x69, 0x65, 0x77, 0x42, 0x37,
-	0x0a, 0x09, 0x63, 0x6f, 0x6d, 0x2e, 0x63, 0x64, 0x2e, 0x76, 0x31, 0x50, 0x01, 0x5a, 0x28, 0x67,
-	0x69, 0x74, 0x68, 0x75, 0x62, 0x2e, 0x63, 0x6f, 0x6d, 0x2f, 0x6c, 0x69, 0x6e, 0x6a, 0x75, 0x6e,
-	0x68, 0x61, 0x6f, 0x31, 0x39, 0x39, 0x37, 0x2f, 0x69, 0x64, 0x6c, 0x2f, 0x70, 0x62, 0x2f, 0x63,
-	0x64, 0x3b, 0x63, 0x64, 0x5f, 0x76, 0x31, 0x62, 0x06, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x33,
+	0x6c, 0x65, 0x61, 0x73, 0x65, 0x2d, 0x6f, 0x76, 0x65, 0x72, 0x76, 0x69, 0x65, 0x77, 0x12, 0x5e,
+	0x0a, 0x0c, 0x4c, 0x69, 0x73, 0x74, 0x47, 0x69, 0x74, 0x52, 0x65, 0x70, 0x6f, 0x73, 0x12, 0x1a,
+	0x2e, 0x63, 0x64, 0x2e, 0x76, 0x31, 0x2e, 0x4c, 0x69, 0x73, 0x74, 0x47, 0x69, 0x74, 0x52, 0x65,
+	0x70, 0x6f, 0x73, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74, 0x1a, 0x1b, 0x2e, 0x63, 0x64, 0x2e,
+	0x76, 0x31, 0x2e, 0x4c, 0x69, 0x73, 0x74, 0x47, 0x69, 0x74, 0x52, 0x65, 0x70, 0x6f, 0x73, 0x52,
+	0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65, 0x22, 0x15, 0x82, 0xd3, 0xe4, 0x93, 0x02, 0x0f, 0x12,
+	0x0d, 0x2f, 0x63, 0x64, 0x2f, 0x67, 0x69, 0x74, 0x2f, 0x72, 0x65, 0x70, 0x6f, 0x73, 0x12, 0x6a,
+	0x0a, 0x0f, 0x4c, 0x69, 0x73, 0x74, 0x47, 0x69, 0x74, 0x42, 0x72, 0x61, 0x6e, 0x63, 0x68, 0x65,
+	0x73, 0x12, 0x1d, 0x2e, 0x63, 0x64, 0x2e, 0x76, 0x31, 0x2e, 0x4c, 0x69, 0x73, 0x74, 0x47, 0x69,
+	0x74, 0x42, 0x72, 0x61, 0x6e, 0x63, 0x68, 0x65, 0x73, 0x52, 0x65, 0x71, 0x75, 0x65, 0x73, 0x74,
+	0x1a, 0x1e, 0x2e, 0x63, 0x64, 0x2e, 0x76, 0x31, 0x2e, 0x4c, 0x69, 0x73, 0x74, 0x47, 0x69, 0x74,
+	0x42, 0x72, 0x61, 0x6e, 0x63, 0x68, 0x65, 0x73, 0x52, 0x65, 0x73, 0x70, 0x6f, 0x6e, 0x73, 0x65,
+	0x22, 0x18, 0x82, 0xd3, 0xe4, 0x93, 0x02, 0x12, 0x12, 0x10, 0x2f, 0x63, 0x64, 0x2f, 0x67, 0x69,
+	0x74, 0x2f, 0x62, 0x72, 0x61, 0x6e, 0x63, 0x68, 0x65, 0x73, 0x42, 0x37, 0x0a, 0x09, 0x63, 0x6f,
+	0x6d, 0x2e, 0x63, 0x64, 0x2e, 0x76, 0x31, 0x50, 0x01, 0x5a, 0x28, 0x67, 0x69, 0x74, 0x68, 0x75,
+	0x62, 0x2e, 0x63, 0x6f, 0x6d, 0x2f, 0x6c, 0x69, 0x6e, 0x6a, 0x75, 0x6e, 0x68, 0x61, 0x6f, 0x31,
+	0x39, 0x39, 0x37, 0x2f, 0x69, 0x64, 0x6c, 0x2f, 0x70, 0x62, 0x2f, 0x63, 0x64, 0x3b, 0x63, 0x64,
+	0x5f, 0x76, 0x31, 0x62, 0x06, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x33,
 }
 
 var (
@@ -2084,74 +2594,86 @@ func file_cd_pipeline_proto_rawDescGZIP() []byte {
 	return file_cd_pipeline_proto_rawDescData
 }
 
-var file_cd_pipeline_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_cd_pipeline_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
 var file_cd_pipeline_proto_goTypes = []interface{}{
 	(*Pipeline)(nil),                  // 0: cd.v1.Pipeline
 	(*ListPipelinesResponse)(nil),     // 1: cd.v1.ListPipelinesResponse
-	(*PipelineInput)(nil),             // 2: cd.v1.PipelineInput
-	(*UpdatePipelineRequest)(nil),     // 3: cd.v1.UpdatePipelineRequest
-	(*DisablePipelineRequest)(nil),    // 4: cd.v1.DisablePipelineRequest
-	(*Environment)(nil),               // 5: cd.v1.Environment
-	(*ListEnvironmentsResponse)(nil),  // 6: cd.v1.ListEnvironmentsResponse
-	(*Run)(nil),                       // 7: cd.v1.Run
-	(*Approval)(nil),                  // 8: cd.v1.Approval
-	(*RunDetail)(nil),                 // 9: cd.v1.RunDetail
-	(*RunStage)(nil),                  // 10: cd.v1.RunStage
-	(*ListRunsRequest)(nil),           // 11: cd.v1.ListRunsRequest
-	(*ListRunsResponse)(nil),          // 12: cd.v1.ListRunsResponse
-	(*CreateRunRequest)(nil),          // 13: cd.v1.CreateRunRequest
-	(*GetRunRequest)(nil),             // 14: cd.v1.GetRunRequest
-	(*ApproveRunRequest)(nil),         // 15: cd.v1.ApproveRunRequest
-	(*RejectRunRequest)(nil),          // 16: cd.v1.RejectRunRequest
-	(*RollbackRequest)(nil),           // 17: cd.v1.RollbackRequest
-	(*WebhookEvent)(nil),              // 18: cd.v1.WebhookEvent
-	(*ListWebhookEventsRequest)(nil),  // 19: cd.v1.ListWebhookEventsRequest
-	(*ListWebhookEventsResponse)(nil), // 20: cd.v1.ListWebhookEventsResponse
-	(*ReleaseOverview)(nil),           // 21: cd.v1.ReleaseOverview
-	(*emptypb.Empty)(nil),             // 22: google.protobuf.Empty
+	(*GitRepo)(nil),                   // 2: cd.v1.GitRepo
+	(*ListGitReposRequest)(nil),       // 3: cd.v1.ListGitReposRequest
+	(*ListGitReposResponse)(nil),      // 4: cd.v1.ListGitReposResponse
+	(*GitBranch)(nil),                 // 5: cd.v1.GitBranch
+	(*ListGitBranchesRequest)(nil),    // 6: cd.v1.ListGitBranchesRequest
+	(*ListGitBranchesResponse)(nil),   // 7: cd.v1.ListGitBranchesResponse
+	(*PipelineInput)(nil),             // 8: cd.v1.PipelineInput
+	(*UpdatePipelineRequest)(nil),     // 9: cd.v1.UpdatePipelineRequest
+	(*DisablePipelineRequest)(nil),    // 10: cd.v1.DisablePipelineRequest
+	(*Environment)(nil),               // 11: cd.v1.Environment
+	(*ListEnvironmentsResponse)(nil),  // 12: cd.v1.ListEnvironmentsResponse
+	(*Run)(nil),                       // 13: cd.v1.Run
+	(*Approval)(nil),                  // 14: cd.v1.Approval
+	(*RunDetail)(nil),                 // 15: cd.v1.RunDetail
+	(*RunStage)(nil),                  // 16: cd.v1.RunStage
+	(*ListRunsRequest)(nil),           // 17: cd.v1.ListRunsRequest
+	(*ListRunsResponse)(nil),          // 18: cd.v1.ListRunsResponse
+	(*CreateRunRequest)(nil),          // 19: cd.v1.CreateRunRequest
+	(*GetRunRequest)(nil),             // 20: cd.v1.GetRunRequest
+	(*ApproveRunRequest)(nil),         // 21: cd.v1.ApproveRunRequest
+	(*RejectRunRequest)(nil),          // 22: cd.v1.RejectRunRequest
+	(*RollbackRequest)(nil),           // 23: cd.v1.RollbackRequest
+	(*WebhookEvent)(nil),              // 24: cd.v1.WebhookEvent
+	(*ListWebhookEventsRequest)(nil),  // 25: cd.v1.ListWebhookEventsRequest
+	(*ListWebhookEventsResponse)(nil), // 26: cd.v1.ListWebhookEventsResponse
+	(*ReleaseOverview)(nil),           // 27: cd.v1.ReleaseOverview
+	(*emptypb.Empty)(nil),             // 28: google.protobuf.Empty
 }
 var file_cd_pipeline_proto_depIdxs = []int32{
 	0,  // 0: cd.v1.ListPipelinesResponse.items:type_name -> cd.v1.Pipeline
-	2,  // 1: cd.v1.UpdatePipelineRequest.pipeline:type_name -> cd.v1.PipelineInput
-	5,  // 2: cd.v1.ListEnvironmentsResponse.items:type_name -> cd.v1.Environment
-	7,  // 3: cd.v1.RunDetail.run:type_name -> cd.v1.Run
-	0,  // 4: cd.v1.RunDetail.pipeline:type_name -> cd.v1.Pipeline
-	5,  // 5: cd.v1.RunDetail.environment:type_name -> cd.v1.Environment
-	8,  // 6: cd.v1.RunDetail.approval:type_name -> cd.v1.Approval
-	10, // 7: cd.v1.RunDetail.stages:type_name -> cd.v1.RunStage
-	7,  // 8: cd.v1.ListRunsResponse.items:type_name -> cd.v1.Run
-	18, // 9: cd.v1.ListWebhookEventsResponse.items:type_name -> cd.v1.WebhookEvent
-	22, // 10: cd.v1.ReleaseService.ListPipelines:input_type -> google.protobuf.Empty
-	2,  // 11: cd.v1.ReleaseService.CreatePipeline:input_type -> cd.v1.PipelineInput
-	3,  // 12: cd.v1.ReleaseService.UpdatePipeline:input_type -> cd.v1.UpdatePipelineRequest
-	4,  // 13: cd.v1.ReleaseService.DisablePipeline:input_type -> cd.v1.DisablePipelineRequest
-	22, // 14: cd.v1.ReleaseService.ListEnvironments:input_type -> google.protobuf.Empty
-	11, // 15: cd.v1.ReleaseService.ListRuns:input_type -> cd.v1.ListRunsRequest
-	14, // 16: cd.v1.ReleaseService.GetRun:input_type -> cd.v1.GetRunRequest
-	13, // 17: cd.v1.ReleaseService.CreateRun:input_type -> cd.v1.CreateRunRequest
-	15, // 18: cd.v1.ReleaseService.ApproveRun:input_type -> cd.v1.ApproveRunRequest
-	16, // 19: cd.v1.ReleaseService.RejectRun:input_type -> cd.v1.RejectRunRequest
-	17, // 20: cd.v1.ReleaseService.Rollback:input_type -> cd.v1.RollbackRequest
-	19, // 21: cd.v1.ReleaseService.ListWebhookEvents:input_type -> cd.v1.ListWebhookEventsRequest
-	22, // 22: cd.v1.ReleaseService.GetReleaseOverview:input_type -> google.protobuf.Empty
-	1,  // 23: cd.v1.ReleaseService.ListPipelines:output_type -> cd.v1.ListPipelinesResponse
-	0,  // 24: cd.v1.ReleaseService.CreatePipeline:output_type -> cd.v1.Pipeline
-	0,  // 25: cd.v1.ReleaseService.UpdatePipeline:output_type -> cd.v1.Pipeline
-	22, // 26: cd.v1.ReleaseService.DisablePipeline:output_type -> google.protobuf.Empty
-	6,  // 27: cd.v1.ReleaseService.ListEnvironments:output_type -> cd.v1.ListEnvironmentsResponse
-	12, // 28: cd.v1.ReleaseService.ListRuns:output_type -> cd.v1.ListRunsResponse
-	9,  // 29: cd.v1.ReleaseService.GetRun:output_type -> cd.v1.RunDetail
-	7,  // 30: cd.v1.ReleaseService.CreateRun:output_type -> cd.v1.Run
-	22, // 31: cd.v1.ReleaseService.ApproveRun:output_type -> google.protobuf.Empty
-	22, // 32: cd.v1.ReleaseService.RejectRun:output_type -> google.protobuf.Empty
-	7,  // 33: cd.v1.ReleaseService.Rollback:output_type -> cd.v1.Run
-	20, // 34: cd.v1.ReleaseService.ListWebhookEvents:output_type -> cd.v1.ListWebhookEventsResponse
-	21, // 35: cd.v1.ReleaseService.GetReleaseOverview:output_type -> cd.v1.ReleaseOverview
-	23, // [23:36] is the sub-list for method output_type
-	10, // [10:23] is the sub-list for method input_type
-	10, // [10:10] is the sub-list for extension type_name
-	10, // [10:10] is the sub-list for extension extendee
-	0,  // [0:10] is the sub-list for field type_name
+	2,  // 1: cd.v1.ListGitReposResponse.items:type_name -> cd.v1.GitRepo
+	5,  // 2: cd.v1.ListGitBranchesResponse.items:type_name -> cd.v1.GitBranch
+	8,  // 3: cd.v1.UpdatePipelineRequest.pipeline:type_name -> cd.v1.PipelineInput
+	11, // 4: cd.v1.ListEnvironmentsResponse.items:type_name -> cd.v1.Environment
+	13, // 5: cd.v1.RunDetail.run:type_name -> cd.v1.Run
+	0,  // 6: cd.v1.RunDetail.pipeline:type_name -> cd.v1.Pipeline
+	11, // 7: cd.v1.RunDetail.environment:type_name -> cd.v1.Environment
+	14, // 8: cd.v1.RunDetail.approval:type_name -> cd.v1.Approval
+	16, // 9: cd.v1.RunDetail.stages:type_name -> cd.v1.RunStage
+	13, // 10: cd.v1.ListRunsResponse.items:type_name -> cd.v1.Run
+	24, // 11: cd.v1.ListWebhookEventsResponse.items:type_name -> cd.v1.WebhookEvent
+	28, // 12: cd.v1.ReleaseService.ListPipelines:input_type -> google.protobuf.Empty
+	8,  // 13: cd.v1.ReleaseService.CreatePipeline:input_type -> cd.v1.PipelineInput
+	9,  // 14: cd.v1.ReleaseService.UpdatePipeline:input_type -> cd.v1.UpdatePipelineRequest
+	10, // 15: cd.v1.ReleaseService.DisablePipeline:input_type -> cd.v1.DisablePipelineRequest
+	28, // 16: cd.v1.ReleaseService.ListEnvironments:input_type -> google.protobuf.Empty
+	17, // 17: cd.v1.ReleaseService.ListRuns:input_type -> cd.v1.ListRunsRequest
+	20, // 18: cd.v1.ReleaseService.GetRun:input_type -> cd.v1.GetRunRequest
+	19, // 19: cd.v1.ReleaseService.CreateRun:input_type -> cd.v1.CreateRunRequest
+	21, // 20: cd.v1.ReleaseService.ApproveRun:input_type -> cd.v1.ApproveRunRequest
+	22, // 21: cd.v1.ReleaseService.RejectRun:input_type -> cd.v1.RejectRunRequest
+	23, // 22: cd.v1.ReleaseService.Rollback:input_type -> cd.v1.RollbackRequest
+	25, // 23: cd.v1.ReleaseService.ListWebhookEvents:input_type -> cd.v1.ListWebhookEventsRequest
+	28, // 24: cd.v1.ReleaseService.GetReleaseOverview:input_type -> google.protobuf.Empty
+	3,  // 25: cd.v1.ReleaseService.ListGitRepos:input_type -> cd.v1.ListGitReposRequest
+	6,  // 26: cd.v1.ReleaseService.ListGitBranches:input_type -> cd.v1.ListGitBranchesRequest
+	1,  // 27: cd.v1.ReleaseService.ListPipelines:output_type -> cd.v1.ListPipelinesResponse
+	0,  // 28: cd.v1.ReleaseService.CreatePipeline:output_type -> cd.v1.Pipeline
+	0,  // 29: cd.v1.ReleaseService.UpdatePipeline:output_type -> cd.v1.Pipeline
+	28, // 30: cd.v1.ReleaseService.DisablePipeline:output_type -> google.protobuf.Empty
+	12, // 31: cd.v1.ReleaseService.ListEnvironments:output_type -> cd.v1.ListEnvironmentsResponse
+	18, // 32: cd.v1.ReleaseService.ListRuns:output_type -> cd.v1.ListRunsResponse
+	15, // 33: cd.v1.ReleaseService.GetRun:output_type -> cd.v1.RunDetail
+	13, // 34: cd.v1.ReleaseService.CreateRun:output_type -> cd.v1.Run
+	28, // 35: cd.v1.ReleaseService.ApproveRun:output_type -> google.protobuf.Empty
+	28, // 36: cd.v1.ReleaseService.RejectRun:output_type -> google.protobuf.Empty
+	13, // 37: cd.v1.ReleaseService.Rollback:output_type -> cd.v1.Run
+	26, // 38: cd.v1.ReleaseService.ListWebhookEvents:output_type -> cd.v1.ListWebhookEventsResponse
+	27, // 39: cd.v1.ReleaseService.GetReleaseOverview:output_type -> cd.v1.ReleaseOverview
+	4,  // 40: cd.v1.ReleaseService.ListGitRepos:output_type -> cd.v1.ListGitReposResponse
+	7,  // 41: cd.v1.ReleaseService.ListGitBranches:output_type -> cd.v1.ListGitBranchesResponse
+	27, // [27:42] is the sub-list for method output_type
+	12, // [12:27] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_cd_pipeline_proto_init() }
@@ -2185,7 +2707,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[2].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*PipelineInput); i {
+			switch v := v.(*GitRepo); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2197,7 +2719,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[3].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*UpdatePipelineRequest); i {
+			switch v := v.(*ListGitReposRequest); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2209,7 +2731,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[4].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*DisablePipelineRequest); i {
+			switch v := v.(*ListGitReposResponse); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2221,7 +2743,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[5].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*Environment); i {
+			switch v := v.(*GitBranch); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2233,7 +2755,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[6].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ListEnvironmentsResponse); i {
+			switch v := v.(*ListGitBranchesRequest); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2245,7 +2767,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[7].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*Run); i {
+			switch v := v.(*ListGitBranchesResponse); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2257,7 +2779,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[8].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*Approval); i {
+			switch v := v.(*PipelineInput); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2269,7 +2791,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[9].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*RunDetail); i {
+			switch v := v.(*UpdatePipelineRequest); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2281,7 +2803,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[10].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*RunStage); i {
+			switch v := v.(*DisablePipelineRequest); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2293,7 +2815,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[11].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ListRunsRequest); i {
+			switch v := v.(*Environment); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2305,7 +2827,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[12].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ListRunsResponse); i {
+			switch v := v.(*ListEnvironmentsResponse); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2317,7 +2839,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[13].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*CreateRunRequest); i {
+			switch v := v.(*Run); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2329,7 +2851,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[14].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*GetRunRequest); i {
+			switch v := v.(*Approval); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2341,7 +2863,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[15].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ApproveRunRequest); i {
+			switch v := v.(*RunDetail); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2353,7 +2875,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[16].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*RejectRunRequest); i {
+			switch v := v.(*RunStage); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2365,7 +2887,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[17].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*RollbackRequest); i {
+			switch v := v.(*ListRunsRequest); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2377,7 +2899,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[18].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*WebhookEvent); i {
+			switch v := v.(*ListRunsResponse); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2389,7 +2911,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[19].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ListWebhookEventsRequest); i {
+			switch v := v.(*CreateRunRequest); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2401,7 +2923,7 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[20].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ListWebhookEventsResponse); i {
+			switch v := v.(*GetRunRequest); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -2413,6 +2935,78 @@ func file_cd_pipeline_proto_init() {
 			}
 		}
 		file_cd_pipeline_proto_msgTypes[21].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*ApproveRunRequest); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_cd_pipeline_proto_msgTypes[22].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*RejectRunRequest); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_cd_pipeline_proto_msgTypes[23].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*RollbackRequest); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_cd_pipeline_proto_msgTypes[24].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*WebhookEvent); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_cd_pipeline_proto_msgTypes[25].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*ListWebhookEventsRequest); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_cd_pipeline_proto_msgTypes[26].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*ListWebhookEventsResponse); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_cd_pipeline_proto_msgTypes[27].Exporter = func(v interface{}, i int) interface{} {
 			switch v := v.(*ReleaseOverview); i {
 			case 0:
 				return &v.state
@@ -2431,7 +3025,7 @@ func file_cd_pipeline_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: file_cd_pipeline_proto_rawDesc,
 			NumEnums:      0,
-			NumMessages:   22,
+			NumMessages:   28,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

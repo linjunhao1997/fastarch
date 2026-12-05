@@ -7,9 +7,14 @@ server:
   work_dir: "D:\\fastarch"
 
 source:
+  # github：仓库下拉可列 Token 可见仓库；generic：只能对已知地址列分支。
+  provider: "github"
+  # GitHub Enterprise 改为 https://<host>/api/v3
+  api_base: "https://api.github.com"
+  api_timeout_seconds: 20
   git_bin: "git"
   depth: 1
-  # HTTPS 私有仓库 Token 建议用环境变量 CD_GIT_TOKEN 注入，不要写进配置文件
+  # GitHub PAT（repo 读权限）或 HTTPS 仓库 Token，建议用环境变量 CD_GIT_TOKEN 注入
   token: ""
 
 runtime:

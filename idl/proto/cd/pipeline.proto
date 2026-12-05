@@ -102,6 +102,20 @@ service ReleaseService {
       get: "/cd/release-overview"
     };
   }
+
+  // 列出当前 Git 连接可见的仓库（GitHub Token 决定可见范围）。
+  rpc ListGitRepos(ListGitReposRequest) returns (ListGitReposResponse) {
+    option (google.api.http) = {
+      get: "/cd/git/repos"
+    };
+  }
+
+  // 列出指定仓库的分支；GitHub 走 API，其它地址回退到 git ls-remote。
+  rpc ListGitBranches(ListGitBranchesRequest) returns (ListGitBranchesResponse) {
+    option (google.api.http) = {
+      get: "/cd/git/branches"
+    };
+  }
 }
 
 message Pipeline {
@@ -124,6 +138,56 @@ message Pipeline {
 
 message ListPipelinesResponse {
   repeated Pipeline items = 1;
+}
+
+// GitRepo 是 Git 托管平台返回的可选仓库；clone_url 是流水线最终保存的地址。
+message GitRepo {
+  string full_name = 1;
+  string name = 2;
+  string clone_url = 3;
+  string web_url = 4;
+  string default_branch = 5;
+  bool private = 6;
+  string description = 7;
+}
+
+message ListGitReposRequest {
+  // 按 full_name/name/description 过滤，空表示不过滤。
+  string query = 1 [(buf.validate.field).string.max_len = 100];
+  // 最多返回多少仓库，0 用服务端默认（200），上限 500。
+  int32 limit = 2 [(buf.validate.field).int32.lte = 500];
+}
+
+message ListGitReposResponse {
+  repeated GitRepo items = 1;
+  // github / generic
+  string provider = 2;
+  // 未配置 Token 时为 false，前端应提示直接粘贴仓库地址。
+  bool configured = 3;
+  bool has_more = 4;
+  string message = 5;
+}
+
+// GitBranch 是仓库分支；default 分支用于表单默认选中。
+message GitBranch {
+  string name = 1;
+  string commit_sha = 2;
+  bool protected = 3;
+  bool is_default = 4;
+}
+
+message ListGitBranchesRequest {
+  string repository = 1 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 255];
+  string query = 2 [(buf.validate.field).string.max_len = 100];
+  int32 limit = 3 [(buf.validate.field).int32.lte = 500];
+}
+
+message ListGitBranchesResponse {
+  repeated GitBranch items = 1;
+  string default_branch = 2;
+  // github-api / git-ls-remote / generic
+  string provider = 3;
+  string message = 4;
 }
 
 message PipelineInput {

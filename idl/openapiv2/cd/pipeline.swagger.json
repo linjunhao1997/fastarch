@@ -82,6 +82,90 @@
         ]
       }
     },
+    "/cd/git/branches": {
+      "get": {
+        "summary": "列出指定仓库的分支；GitHub 走 API，其它地址回退到 git ls-remote。",
+        "operationId": "ReleaseService_ListGitBranches",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListGitBranchesResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "repository",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "query",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          }
+        ],
+        "tags": [
+          "ReleaseService"
+        ]
+      }
+    },
+    "/cd/git/repos": {
+      "get": {
+        "summary": "列出当前 Git 连接可见的仓库（GitHub Token 决定可见范围）。",
+        "operationId": "ReleaseService_ListGitRepos",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListGitReposResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "query",
+            "description": "按 full_name/name/description 过滤，空表示不过滤。",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "limit",
+            "description": "最多返回多少仓库，0 用服务端默认（200），上限 500。",
+            "in": "query",
+            "required": false,
+            "type": "integer",
+            "format": "int32"
+          }
+        ],
+        "tags": [
+          "ReleaseService"
+        ]
+      }
+    },
     "/cd/pipelines": {
       "get": {
         "operationId": "ReleaseService_ListPipelines",
@@ -538,6 +622,51 @@
         }
       }
     },
+    "v1GitBranch": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "commitSha": {
+          "type": "string"
+        },
+        "protected": {
+          "type": "boolean"
+        },
+        "isDefault": {
+          "type": "boolean"
+        }
+      },
+      "title": "GitBranch 是仓库分支；default 分支用于表单默认选中。"
+    },
+    "v1GitRepo": {
+      "type": "object",
+      "properties": {
+        "fullName": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "cloneUrl": {
+          "type": "string"
+        },
+        "webUrl": {
+          "type": "string"
+        },
+        "defaultBranch": {
+          "type": "string"
+        },
+        "private": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string"
+        }
+      },
+      "title": "GitRepo 是 Git 托管平台返回的可选仓库；clone_url 是流水线最终保存的地址。"
+    },
     "v1ListEnvironmentsResponse": {
       "type": "object",
       "properties": {
@@ -547,6 +676,54 @@
             "type": "object",
             "$ref": "#/definitions/v1Environment"
           }
+        }
+      }
+    },
+    "v1ListGitBranchesResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1GitBranch"
+          }
+        },
+        "defaultBranch": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string",
+          "title": "github-api / git-ls-remote / generic"
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "v1ListGitReposResponse": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1GitRepo"
+          }
+        },
+        "provider": {
+          "type": "string",
+          "title": "github / generic"
+        },
+        "configured": {
+          "type": "boolean",
+          "title": "未配置 Token 时为 false，前端应提示直接粘贴仓库地址。"
+        },
+        "hasMore": {
+          "type": "boolean"
+        },
+        "message": {
+          "type": "string"
         }
       }
     },

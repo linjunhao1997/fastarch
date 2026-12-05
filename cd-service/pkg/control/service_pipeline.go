@@ -148,7 +148,7 @@ func (s *ReleaseService) validatePipeline(in *cd_v1.PipelineInput) (string, erro
 		return "", status.Error(codes.InvalidArgument, "webhook_secret 长度至少 16")
 	}
 	repo, err := source.NormalizeRepoURL(in.GetRepoUrl())
-	if err != nil || strings.HasPrefix(repo, "file:") {
+	if err != nil || strings.HasPrefix(strings.ToLower(repo), "file:") {
 		return "", status.Error(codes.InvalidArgument, "repo_url 必须是 http(s)/ssh/git 仓库地址")
 	}
 	if len(repo) > 255 {

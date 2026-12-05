@@ -14,6 +14,7 @@ import (
 	"github.com/linjunhao1997/contrib/pkg/authz"
 	cd_v1 "github.com/linjunhao1997/idl/pb/cd"
 
+	"cd-service/pkg/gitprovider"
 	"cd-service/pkg/model"
 	"cd-service/pkg/release"
 )
@@ -29,11 +30,12 @@ const (
 type ReleaseService struct {
 	mgr *release.Manager
 	db  *gorm.DB
+	git *gitprovider.Service
 }
 
 // NewReleaseService 构造发布链路服务。
-func NewReleaseService(mgr *release.Manager, db *gorm.DB) *ReleaseService {
-	return &ReleaseService{mgr: mgr, db: db}
+func NewReleaseService(mgr *release.Manager, db *gorm.DB, git *gitprovider.Service) *ReleaseService {
+	return &ReleaseService{mgr: mgr, db: db, git: git}
 }
 
 func (s *ReleaseService) ListPipelines(ctx context.Context, _ *emptypb.Empty) (*cd_v1.ListPipelinesResponse, error) {
