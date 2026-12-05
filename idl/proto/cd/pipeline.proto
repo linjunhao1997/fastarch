@@ -183,6 +183,9 @@ message Run {
   string started_at = 11;
   string finished_at = 12;
   string create_time = 13;
+  // Git 引用（分支/标签）与实际构建的提交 SHA。
+  string source_ref = 14;
+  string commit_sha = 15;
 }
 
 message Approval {

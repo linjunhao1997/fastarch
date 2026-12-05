@@ -14,12 +14,14 @@ import (
 	cd_v1 "github.com/linjunhao1997/idl/pb/cd"
 
 	"cd-service/pkg/model"
+	"cd-service/pkg/source"
 )
 
 var pipelineCodePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
 func (s *ReleaseService) CreatePipeline(_ context.Context, in *cd_v1.PipelineInput) (*cd_v1.Pipeline, error) {
-	if err := s.validatePipeline(in); err != nil {
+	repo, err := s.validatePipeline(in)
+	if err != nil {
 		return nil, err
 	}
 	var count int64
@@ -38,7 +40,7 @@ func (s *ReleaseService) CreatePipeline(_ context.Context, in *cd_v1.PipelineInp
 		HealthPath:         healthPathOr(in.GetHealthPath()),
 		Description:        in.GetDescription(),
 		Enabled:            in.GetEnabled(),
-		RepoURL:            strings.TrimSpace(in.GetRepoUrl()),
+		RepoURL:            repo,
 		BranchFilter:       strings.TrimSpace(in.GetBranchFilter()),
 		VersionStrategy:    versionStrategyOr(in.GetVersionStrategy()),
 		WebhookEnvironment: strings.TrimSpace(in.GetWebhookEnvironment()),
@@ -60,7 +62,8 @@ func (s *ReleaseService) UpdatePipeline(_ context.Context, req *cd_v1.UpdatePipe
 	}
 	// code 以路径为准且不可改，忽略 body 里的同名字段。
 	in.Code = req.GetCode()
-	if err := s.validatePipeline(in); err != nil {
+	repo, err := s.validatePipeline(in)
+	if err != nil {
 		return nil, err
 	}
 	var p model.Pipeline
@@ -75,7 +78,7 @@ func (s *ReleaseService) UpdatePipeline(_ context.Context, req *cd_v1.UpdatePipe
 		"health_path":         healthPathOr(in.GetHealthPath()),
 		"description":         in.GetDescription(),
 		"enabled":             in.GetEnabled(),
-		"repo_url":            strings.TrimSpace(in.GetRepoUrl()),
+		"repo_url":            repo,
 		"branch_filter":       strings.TrimSpace(in.GetBranchFilter()),
 		"version_strategy":    versionStrategyOr(in.GetVersionStrategy()),
 		"webhook_environment": strings.TrimSpace(in.GetWebhookEnvironment()),
@@ -115,63 +118,60 @@ func (s *ReleaseService) DisablePipeline(_ context.Context, req *cd_v1.DisablePi
 	return &emptypb.Empty{}, nil
 }
 
-func (s *ReleaseService) validatePipeline(in *cd_v1.PipelineInput) error {
+func (s *ReleaseService) validatePipeline(in *cd_v1.PipelineInput) (string, error) {
 	code := strings.TrimSpace(in.GetCode())
 	if !pipelineCodePattern.MatchString(code) {
-		return status.Errorf(codes.InvalidArgument, "code 需匹配 ^[A-Za-z0-9._-]{1,64}$，当前为 %q", code)
+		return "", status.Errorf(codes.InvalidArgument, "code 需匹配 ^[A-Za-z0-9._-]{1,64}$，当前为 %q", code)
 	}
 	if code != in.GetCode() {
-		return status.Error(codes.InvalidArgument, "code 不能包含首尾空白")
+		return "", status.Error(codes.InvalidArgument, "code 不能包含首尾空白")
 	}
 	if strings.TrimSpace(in.GetName()) == "" {
-		return status.Error(codes.InvalidArgument, "name 不能为空")
+		return "", status.Error(codes.InvalidArgument, "name 不能为空")
 	}
 	image := strings.TrimSpace(in.GetImage())
 	if image == "" || strings.ContainsAny(image, " \t\r\n") {
-		return status.Error(codes.InvalidArgument, "image 不能为空且不能含空白")
+		return "", status.Error(codes.InvalidArgument, "image 不能为空且不能含空白")
 	}
 	if in.GetContainerPort() < 1 || in.GetContainerPort() > 65535 {
-		return status.Error(codes.InvalidArgument, "container_port 需在 1-65535")
+		return "", status.Error(codes.InvalidArgument, "container_port 需在 1-65535")
 	}
 	if hp := strings.TrimSpace(in.GetHealthPath()); hp != "" && !strings.HasPrefix(hp, "/") {
-		return status.Error(codes.InvalidArgument, "health_path 需以 / 开头")
+		return "", status.Error(codes.InvalidArgument, "health_path 需以 / 开头")
 	}
 	switch in.GetVersionStrategy() {
 	case "", "commit", "tag":
 	default:
-		return status.Error(codes.InvalidArgument, "version_strategy 仅支持 commit/tag")
+		return "", status.Error(codes.InvalidArgument, "version_strategy 仅支持 commit/tag")
 	}
 	if secret := in.GetWebhookSecret(); secret != "" && len(secret) < 16 {
-		return status.Error(codes.InvalidArgument, "webhook_secret 长度至少 16")
+		return "", status.Error(codes.InvalidArgument, "webhook_secret 长度至少 16")
 	}
-	return s.validateBuildContext(in.GetCode(), in.GetBuildContext())
+	repo, err := source.NormalizeRepoURL(in.GetRepoUrl())
+	if err != nil || strings.HasPrefix(repo, "file:") {
+		return "", status.Error(codes.InvalidArgument, "repo_url 必须是 http(s)/ssh/git 仓库地址")
+	}
+	if len(repo) > 255 {
+		return "", status.Error(codes.InvalidArgument, "repo_url 过长")
+	}
+	if err := validateBuildContext(in.GetCode(), in.GetBuildContext()); err != nil {
+		return "", err
+	}
+	return repo, nil
 }
 
-// validateBuildContext 只做词法校验：构建上下文必须在 work_dir 内，且不能逃逸。
-func (s *ReleaseService) validateBuildContext(code, raw string) error {
+// validateBuildContext 校验仓库内相对路径：不允许绝对路径，也不允许用 .. 逃逸仓库根。
+func validateBuildContext(code, raw string) error {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return status.Error(codes.InvalidArgument, "build_context 不能为空")
 	}
-	if strings.Contains(raw, "..") {
-		return status.Error(codes.InvalidArgument, "build_context 不能包含 ..")
-	}
-	workAbs, err := filepath.Abs(s.workDir)
-	if err != nil {
-		return status.Errorf(codes.Internal, "解析 work_dir 失败: %v", err)
+	if strings.Contains(raw, "..") || filepath.IsAbs(raw) || filepath.VolumeName(raw) != "" {
+		return status.Errorf(codes.InvalidArgument, "流水线 %s 的 build_context 必须是仓库内相对路径", code)
 	}
 	clean := filepath.Clean(raw)
-	ctxAbs := clean
-	if !filepath.IsAbs(clean) {
-		ctxAbs = filepath.Join(workAbs, clean)
-	}
-	ctxAbs, err = filepath.Abs(ctxAbs)
-	if err != nil {
-		return status.Errorf(codes.InvalidArgument, "解析 build_context 失败: %v", err)
-	}
-	rel, err := filepath.Rel(workAbs, ctxAbs)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return status.Errorf(codes.InvalidArgument, "流水线 %s 的 build_context 超出 work_dir", code)
+	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return status.Errorf(codes.InvalidArgument, "流水线 %s 的 build_context 超出仓库根", code)
 	}
 	return nil
 }

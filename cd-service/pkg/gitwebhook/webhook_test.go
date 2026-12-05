@@ -128,7 +128,7 @@ func TestMatchBranch(t *testing.T) {
 		{"main,release", "release", true},
 		{"*", "feature/x", true},
 		{"main", "dev", false},
-		{"", "main", false},
+		{"", "main", true},
 	}
 	for _, c := range cases {
 		if got := MatchBranch(c.filter, c.branch); got != c.want {

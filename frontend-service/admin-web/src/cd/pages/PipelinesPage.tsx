@@ -182,7 +182,8 @@ export default function PipelinesPage() {
         ) : null}
       >
         <Paragraph type="secondary">
-          发布由 wslc 在目标运行时执行；Webhook 触发地址为 <Text code>/api/webhooks/git/&lt;pipeline&gt;</Text>（网关 8085）。
+          运行前由平台从 Git 仓库 clone 到 <Text code>work_dir/builds</Text> 再构建；Webhook 触发地址为
+          {' '}<Text code>/api/webhooks/git/&lt;pipeline&gt;</Text>（网关 8085）。
         </Paragraph>
         <Table
           rowKey="code"

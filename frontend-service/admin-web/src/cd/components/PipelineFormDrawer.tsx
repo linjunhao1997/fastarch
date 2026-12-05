@@ -102,9 +102,20 @@ export default function PipelineFormDrawer({ open, initial, onClose, onSaved }: 
           <Input placeholder="例如 fastarch-api" />
         </Form.Item>
         <Form.Item
+          name="repoUrl"
+          label="Git 仓库地址"
+          extra="每次运行前由平台 clone 到 work_dir/builds，构建该提交；支持 HTTPS/SSH"
+          rules={[{ required: true, message: '请输入 Git 仓库地址' }]}
+        >
+          <Input placeholder="https://git.example.com/group/repo.git" />
+        </Form.Item>
+        <Form.Item name="branchFilter" label="分支过滤">
+          <Input placeholder="main（留空则使用仓库默认分支；支持逗号与 *）" />
+        </Form.Item>
+        <Form.Item
           name="buildContext"
           label="构建上下文"
-          extra="必须位于服务端 work_dir 内，相对路径按 work_dir 解析"
+          extra="相对仓库根目录；Dockerfile 在仓库根目录时填 ."
           rules={[{ required: true, message: '请输入构建上下文' }]}
         >
           <Input placeholder="." />
@@ -128,12 +139,6 @@ export default function PipelineFormDrawer({ open, initial, onClose, onSaved }: 
         </Form.Item>
         <Form.Item name="webhookSecret" label="Webhook 密钥" extra="至少 16 位；编辑时留空表示保留原密钥">
           <Input.Password autoComplete="new-password" placeholder={initial?.webhookConfigured ? '已配置，留空不修改' : '未配置'} />
-        </Form.Item>
-        <Form.Item name="repoUrl" label="仓库地址">
-          <Input placeholder="https://git.example.com/group/repo.git" />
-        </Form.Item>
-        <Form.Item name="branchFilter" label="分支过滤">
-          <Input placeholder="main" />
         </Form.Item>
         <Form.Item name="description" label="描述">
           <Input.TextArea rows={3} />

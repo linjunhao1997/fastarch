@@ -62,7 +62,10 @@ func NewWSLCRunner(cli, workDir string, timeout time.Duration) *WSLCRunner {
 }
 
 func (r *WSLCRunner) Build(ctx context.Context, spec BuildSpec) (string, error) {
-	contextDir := filepath.Join(r.WorkDir, spec.ContextDir)
+	contextDir := spec.ContextDir
+	if !filepath.IsAbs(contextDir) {
+		contextDir = filepath.Join(r.WorkDir, contextDir)
+	}
 	if _, err := os.Stat(contextDir); err != nil {
 		return "", fmt.Errorf("构建上下文不存在：%s", contextDir)
 	}

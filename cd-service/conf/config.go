@@ -35,6 +35,7 @@ type Config struct {
 	Database DatabaseConfig `yaml:"database"`
 	Server   ServerConfig   `yaml:"server"`
 	Runtime  RuntimeConfig  `yaml:"runtime"`
+	Source   SourceConfig   `yaml:"source"`
 	GRpc     GRpcConfig     `yaml:"grpc"`
 	Http     HttpConfig     `yaml:"http"`
 	Control  ControlConfig  `yaml:"control"`
@@ -86,8 +87,15 @@ type DatabaseConfig struct {
 }
 
 type ServerConfig struct {
-	// WorkDir 是发布镜像构建上下文的根目录。
+	// WorkDir 是源码 checkout 与构建缓存的根目录。
 	WorkDir string `yaml:"work_dir"`
+}
+
+// SourceConfig 是 Git 源码获取配置；Token 留空时读环境变量 CD_GIT_TOKEN。
+type SourceConfig struct {
+	GitBin string `yaml:"git_bin"`
+	Depth  int    `yaml:"depth"`
+	Token  string `yaml:"token"`
 }
 
 type RuntimeConfig struct {
@@ -133,6 +141,15 @@ func Load(path string) (*Config, error) {
 	}
 	if c.Runtime.CommandTimeoutSeconds <= 0 {
 		c.Runtime.CommandTimeoutSeconds = 300
+	}
+	if c.Source.GitBin == "" {
+		c.Source.GitBin = "git"
+	}
+	if c.Source.Depth <= 0 {
+		c.Source.Depth = 1
+	}
+	if c.Source.Token == "" {
+		c.Source.Token = os.Getenv("CD_GIT_TOKEN")
 	}
 	if c.GRpc.Addr == "" {
 		c.GRpc.Addr = "127.0.0.1"

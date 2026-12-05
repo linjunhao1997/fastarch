@@ -27,14 +27,13 @@ const (
 // ReleaseService 实现 cd.v1.ReleaseService：把原 8084 发布控制台的流水线、
 // 环境、运行记录、审批/拒绝、回滚与 Webhook 审计搬进管控面。
 type ReleaseService struct {
-	mgr     *release.Manager
-	db      *gorm.DB
-	workDir string
+	mgr *release.Manager
+	db  *gorm.DB
 }
 
 // NewReleaseService 构造发布链路服务。
-func NewReleaseService(mgr *release.Manager, db *gorm.DB, workDir string) *ReleaseService {
-	return &ReleaseService{mgr: mgr, db: db, workDir: workDir}
+func NewReleaseService(mgr *release.Manager, db *gorm.DB) *ReleaseService {
+	return &ReleaseService{mgr: mgr, db: db}
 }
 
 func (s *ReleaseService) ListPipelines(ctx context.Context, _ *emptypb.Empty) (*cd_v1.ListPipelinesResponse, error) {
@@ -255,6 +254,8 @@ func toPBRun(r model.Run, pipelines, envs map[int64]string) *cd_v1.Run {
 		Stage:       r.Stage,
 		Error:       r.Error,
 		Operator:    r.Operator,
+		SourceRef:   r.SourceRef,
+		CommitSha:   r.CommitSHA,
 		StartedAt:   formatTimePtr(r.StartedAt),
 		FinishedAt:  formatTimePtr(r.FinishedAt),
 		CreateTime:  r.CreateTime.Format(timeLayout),

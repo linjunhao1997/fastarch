@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -16,6 +18,7 @@ import (
 	"cd-service/conf"
 	"cd-service/pkg/model"
 	"cd-service/pkg/runner"
+	"cd-service/pkg/source"
 )
 
 var (
@@ -30,13 +33,15 @@ var (
 var (
 	versionRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,32}$`)
 	codeRe    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	commitRe  = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
 )
 
 // Manager 是发布控制面的深模块：对外只暴露动作，状态机、互斥、失败恢复都在内部。
 type Manager struct {
-	db     *gorm.DB
-	runner runner.Runner
-	cfg    *conf.Config
+	db      *gorm.DB
+	runner  runner.Runner
+	cfg     *conf.Config
+	fetcher source.Fetcher
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
@@ -64,7 +69,9 @@ func NewManager(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
 func NewManagerQuiet(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
 	return &Manager{
 		db: db, runner: r, cfg: cfg, locks: map[string]*sync.Mutex{},
-		stageIDs: map[int64]int64{}, stageOffsets: map[int64]int{},
+		fetcher:      source.NewGitFetcher(cfg.Server.WorkDir, cfg.Source.GitBin, cfg.Source.Depth, cfg.Source.Token),
+		stageIDs:     map[int64]int64{},
+		stageOffsets: map[int64]int{},
 	}
 }
 
@@ -206,6 +213,15 @@ func (m *Manager) RunDetail(id int64) (*RunDetail, error) {
 }
 
 func (m *Manager) CreateRun(pipelineCode, envCode, version, operator string, taskID ...string) (*model.Run, error) {
+	return m.createRun(pipelineCode, envCode, version, operator, "", "", taskID...)
+}
+
+// CreateRunFrom 用于 Webhook 触发：带上事件里的分支/标签与精确提交，构建可复现。
+func (m *Manager) CreateRunFrom(pipelineCode, envCode, version, operator, ref, commitSHA string, taskID ...string) (*model.Run, error) {
+	return m.createRun(pipelineCode, envCode, version, operator, ref, commitSHA, taskID...)
+}
+
+func (m *Manager) createRun(pipelineCode, envCode, version, operator, ref, commitSHA string, taskID ...string) (*model.Run, error) {
 	version = strings.TrimSpace(version)
 	if !versionRe.MatchString(version) {
 		return nil, ErrInvalidVersion
@@ -214,12 +230,19 @@ func (m *Manager) CreateRun(pipelineCode, envCode, version, operator string, tas
 	if len(taskID) > 0 {
 		task = strings.TrimSpace(taskID[0])
 	}
+	commitSHA = strings.TrimSpace(commitSHA)
+	if commitSHA != "" && !commitRe.MatchString(commitSHA) {
+		return nil, fmt.Errorf("commit SHA 不合法")
+	}
 	var p model.Pipeline
 	if err := m.db.Where("code = ? AND enabled = ?", pipelineCode, true).First(&p).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrPipelineOffline
 		}
 		return nil, err
+	}
+	if strings.TrimSpace(p.RepoURL) == "" {
+		return nil, fmt.Errorf("流水线 %s 未配置仓库地址", p.Code)
 	}
 	var e model.Environment
 	if err := m.db.Where("code = ?", envCode).First(&e).Error; err != nil {
@@ -243,19 +266,36 @@ func (m *Manager) CreateRun(pipelineCode, envCode, version, operator string, tas
 		return nil, ErrEnvBusy
 	}
 
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		ref = defaultRef(p.BranchFilter)
+	}
 	now := time.Now()
 	r := model.Run{
 		PipelineID: p.ID, EnvironmentID: e.ID, TaskID: task, Kind: model.KindRelease,
 		Version: version, Image: p.Image + ":" + version,
 		Status: model.RunStatusPending, Stage: model.StageQueued,
-		Operator: operator, CreateTime: now, UpdateTime: now,
+		Operator: operator, SourceRef: ref, CommitSHA: commitSHA,
+		CreateTime: now, UpdateTime: now,
 	}
 	if err := m.db.Create(&r).Error; err != nil {
 		l.Unlock()
 		return nil, err
 	}
-	go m.executeRelease(r.ID, p, e, version, r.Image, l)
+	go m.executeRelease(r.ID, p, e, version, r.Image, ref, commitSHA, l)
 	return &r, nil
+}
+
+// defaultRef 只在分支过滤是单一精确分支时用于手工构建；通配/多分支交给远端默认分支。
+func defaultRef(filter string) string {
+	filter = strings.TrimSpace(filter)
+	if filter == "" || strings.ContainsAny(filter, "*,") || strings.ContainsAny(filter, " \t") {
+		return ""
+	}
+	if strings.HasPrefix(filter, "-") || strings.Contains(filter, "..") {
+		return ""
+	}
+	return filter
 }
 
 func (m *Manager) hasActiveRun(envID int64) bool {
@@ -267,7 +307,7 @@ func (m *Manager) hasActiveRun(envID int64) bool {
 	return count > 0
 }
 
-func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environment, version, image string, l *sync.Mutex) {
+func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environment, version, image, ref, commitSHA string, l *sync.Mutex) {
 	defer l.Unlock()
 	now := time.Now()
 	m.patchRun(runID, map[string]any{
@@ -279,11 +319,32 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 	logs := &strings.Builder{}
 	m.beginStage(runID, model.StageBuild, logs)
 	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
 
-	buildLog, err := m.runner.Build(ctx, runner.BuildSpec{
-		Image: image, ContextDir: p.BuildContext, Version: version,
+	fetchCtx, fetchCancel := context.WithTimeout(context.Background(), timeout)
+	fetched, err := m.fetcher.Fetch(fetchCtx, source.Spec{
+		RepoURL: p.RepoURL, Ref: ref, CommitSHA: commitSHA,
+		Pipeline: p.Code, RunID: runID,
+	})
+	fetchCancel()
+	appendLog(logs, fetched.Log)
+	if err != nil {
+		m.failRun(runID, model.StageBuild, logs.String(), fmt.Errorf("获取源码失败：%w", err), e, false)
+		return
+	}
+	defer func() { _ = m.fetcher.Cleanup(fetched.Dir) }()
+	if fetched.CommitSHA != "" {
+		m.patchRun(runID, map[string]any{"commit_sha": fetched.CommitSHA, "update_time": time.Now()})
+	}
+	contextDir := filepath.Join(fetched.Dir, filepath.Clean(p.BuildContext))
+	if err := checkBuildContext(contextDir); err != nil {
+		m.failRun(runID, model.StageBuild, logs.String(), err, e, false)
+		return
+	}
+
+	buildCtx, buildCancel := context.WithTimeout(context.Background(), timeout)
+	defer buildCancel()
+	buildLog, err := m.runner.Build(buildCtx, runner.BuildSpec{
+		Image: image, ContextDir: contextDir, Version: version,
 	})
 	appendLog(logs, buildLog)
 	if err != nil {
@@ -643,6 +704,20 @@ func appendLog(b *strings.Builder, s string) {
 	if !strings.HasSuffix(s, "\n") {
 		b.WriteString("\n")
 	}
+}
+
+func checkBuildContext(dir string) error {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("构建上下文不存在：%s", dir)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("构建上下文必须是目录：%s", dir)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "Dockerfile")); err != nil {
+		return fmt.Errorf("构建上下文缺少 Dockerfile：%s", dir)
+	}
+	return nil
 }
 
 func capLog(s string) string {

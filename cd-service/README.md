@@ -11,7 +11,7 @@ CICD 是面向小团队的轻量持续交付平台：Git push / tag 自动触发
 
 ## 快速开始
 
-前置：MySQL 可连、`wslc` 可用、Go 1.23+、IAM gRPC（默认 `127.0.0.1:9090`）可连。
+前置：MySQL 可连、`wslc` 可用、`git` 可用、Go 1.23+、IAM gRPC（默认 `127.0.0.1:9090`）可连。
 
 ```powershell
 # 1. 建库
@@ -33,7 +33,8 @@ curl.exe -b ck.txt http://127.0.0.1:8085/cd/pipelines
 
 首次启动会自动执行迁移（`pkg/migrate/migrations` 内嵌），写入演示流水线 `demo-web`
 与环境 `dev`(8088)、`prod`(8089)；`000006_release.sql` 追加发布菜单，
-`000007_run_stage.sql` 建 `t_run_stage` 阶段表。
+`000007_run_stage.sql` 建 `t_run_stage` 阶段表，`000008_git_source.sql` 给运行加
+`source_ref` / `commit_sha`。
 
 前端：在 `frontend-service/admin-web` 执行 `pnpm dev`，打开 `/cd/pipelines` 与 `/cd/releases`
 （vite 把 `/cd` 代理到 8085）。流水线页支持新建/编辑/停用；运行详情展示分阶段时间线。
@@ -46,12 +47,29 @@ curl.exe -b ck.txt http://127.0.0.1:8085/cd/pipelines
 - 停用：`POST /cd/pipelines/{code}/disable`，保留历史运行与审计，不做硬删除；
   有 `pending/running/awaiting_approval` 运行时会拒绝停用。
 - 校验：`code` 匹配 `^[A-Za-z0-9._-]{1,64}$` 且唯一；`image` 非空且无空白；
-  `build_context` 必须在 `server.work_dir` 内且不能含 `..`；端口 1–65535；
+  `repo_url` 必填，支持 HTTPS / SSH / `git@host:path` 与裸域名路径（自动补 `https://`）；
+  `build_context` 是仓库内相对路径，不能是绝对路径、不能含 `..`；端口 1–65535；
   `health_path` 为空按 `/healthz`、非空必须以 `/` 开头；版本策略仅 `commit|tag`；
   Webhook 密钥非空时至少 16 位。
 - 运行阶段写入 `t_run_stage`（`build/approval/deploy/verify/rollback`），
   阶段日志按开始偏移量切片；`t_run.log` 仍保留完整日志。旧运行没有阶段行，
   详情返回空 `stages`，页面回退显示“历史运行 + 完整日志”。
+
+## 源码获取（Git-only）
+
+流水线只从 Git 取代码，不再支持直接构建本机目录；想构建未提交的本地代码请用镜像页的本地构建。
+
+- 每次运行先 clone 到 `<server.work_dir>/builds/<pipeline>-<run_id>`，再以
+  `<checkout>/<build_context>` 为 Docker 构建上下文；运行结束（成功或失败）删除 checkout。
+- 分支过滤是单一精确分支时，手工发布会 clone 该分支；为空、含 `*` 或逗号时 clone 远端默认分支。
+- Webhook 触发会把事件里的 `branch/tag` 与 `commit_sha` 传给运行；clone 后 checkout 到精确提交，
+  实际 HEAD 写入 `t_run.commit_sha`，失败会明确报“HEAD 与期望提交不一致”。
+- 认证：
+  - HTTPS 私有仓库：设置环境变量 `CD_GIT_TOKEN`（或 `source.token`），以 `x-access-token` 注入；
+  - SSH：依赖构建机的 SSH agent / key，仓库地址用 `git@host:group/repo.git`。
+- `source.git_bin` 默认 `git`，`source.depth` 默认 1；浅克隆找不到目标提交时会补
+  `git fetch --depth 1 origin <sha>` 再 checkout。
+- 构建上下文目录必须存在且包含 `Dockerfile`，否则在 build 阶段直接失败并给出原因。
 
 
 ## 发起一次发布
@@ -159,7 +177,7 @@ Cookie、CSRF、审批人白名单，操作者与审批人取 IAM 用户名。
 ## 状态机
 
 ```
-pending → running(build) → [prod: awaiting_approval] → deploy → verify → succeeded
+pending → running(source clone + build) → [prod: awaiting_approval] → deploy → verify → succeeded
                                         ↘ rejected
 任意阶段失败 → failed（部署/校验失败时自动尝试回退上一版本，成功则环境为 degraded）
 rollback = 新的一条 kind=rollback 记录，只做 deploy/verify
@@ -181,6 +199,7 @@ cd-service/
 ├── pkg/model/              7 张表：流水线/环境/运行/运行阶段/发布指针/审批/Webhook 审计
 ├── pkg/migrate/            内嵌 SQL 迁移与演示种子（含 000005 管控面、000006 发布菜单、000007 阶段表）
 ├── pkg/runner/             Runner 接口 + wslc 实现（build/deploy/verify/stop）
+├── pkg/source/             Git 源码获取：URL 归一化、Token、浅克隆、精确提交 checkout
 ├── pkg/release/            发布状态机、审批、回滚、并发控制、失败恢复、阶段写入
 ├── pkg/gitwebhook/         GitHub/GitLab 验签、payload 解析、分支/仓库匹配
 ├── pkg/runtime/docker/     Docker Engine HTTP 客户端（日志解复用/exec/tar 构建）
@@ -197,6 +216,8 @@ cd-service/
 | --- | --- |
 | 启动报 `dial tcp 127.0.0.1:3306` | MySQL 未启动或 DSN 账号密码不对，检查 `conf/config.yaml` |
 | 发布卡在 build 或报 `wslc build` 失败 | `wslc version`、`wslc images` 是否正常；镜像站 `docker.1ms.run` 是否可达 |
+| `git clone` 失败 / 401 | 检查 `repo_url`、分支、代理与 `CD_GIT_TOKEN`；SSH 仓库确认当前用户 key/agent 可用 |
+| 构建上下文不存在或缺 Dockerfile | `build_context` 是仓库内相对路径，确认该目录有 `Dockerfile` |
 | 部署报 `WSAEADDRINUSE` | 目标端口被 Windows 保留/占用，换环境端口或清理占用进程 |
 | 健康检查失败 | 运行详情里看 `[verify] GET …` 的 HTTP 状态；确认容器内 `/healthz` 可访问 |
 | 409 环境有发布会话 | 等当前运行结束；若进程异常退出，重启 `serve`/`grpc` 会自动清理遗留运行 |

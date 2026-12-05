@@ -1,0 +1,3 @@
+ALTER TABLE t_run
+  ADD COLUMN source_ref VARCHAR(200) NOT NULL DEFAULT '' AFTER operator,
+  ADD COLUMN commit_sha VARCHAR(64) NOT NULL DEFAULT '' AFTER source_ref;

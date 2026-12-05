@@ -3,8 +3,14 @@ database:
   dsn: "root:${MYSQL_PASSWORD}@tcp(127.0.0.1:3306)/cd_dev?charset=utf8mb4&parseTime=True&loc=Local"
 
 server:
-  # 发布镜像构建上下文根目录（相对仓库根）
+  # 源码 checkout 与构建缓存的根目录：<work_dir>/builds/<pipeline>-<run_id>
   work_dir: "D:\\fastarch"
+
+source:
+  git_bin: "git"
+  depth: 1
+  # HTTPS 私有仓库 Token 建议用环境变量 CD_GIT_TOKEN 注入，不要写进配置文件
+  token: ""
 
 runtime:
   cli: "wslc"

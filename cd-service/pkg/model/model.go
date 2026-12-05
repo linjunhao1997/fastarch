@@ -88,6 +88,8 @@ type Run struct {
 	Log           string     `gorm:"column:log;type:longtext" json:"log"`
 	Error         string     `gorm:"column:error;type:text" json:"error"`
 	Operator      string     `gorm:"column:operator;size:64" json:"operator"`
+	SourceRef     string     `gorm:"column:source_ref;size:200" json:"source_ref"`
+	CommitSHA     string     `gorm:"column:commit_sha;size:64" json:"commit_sha"`
 	StartedAt     *time.Time `gorm:"column:started_at" json:"started_at"`
 	FinishedAt    *time.Time `gorm:"column:finished_at" json:"finished_at"`
 	CreateTime    time.Time  `gorm:"column:create_time" json:"create_time"`

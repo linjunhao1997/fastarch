@@ -245,6 +245,8 @@ export interface Run {
   stage: string;
   error: string;
   operator: string;
+  sourceRef: string;
+  commitSha: string;
   startedAt: string;
   finishedAt: string;
   createTime: string;

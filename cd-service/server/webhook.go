@@ -124,7 +124,11 @@ func (h *WebhookHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		env = "dev"
 	}
 	operator := "webhook:" + string(provider)
-	run, err := h.mgr.CreateRun(p.Code, env, ev.Version, operator)
+	ref := ev.Branch
+	if ev.Tag != "" {
+		ref = ev.Tag
+	}
+	run, err := h.mgr.CreateRunFrom(p.Code, env, ev.Version, operator, ref, ev.CommitSHA)
 	if err != nil {
 		if errors.Is(err, release.ErrEnvBusy) || errors.Is(err, release.ErrStateConflict) {
 			eventID := h.recordWebhookEvent(p, provider, ev.Kind, ev, hash, "conflict", "环境有发布会话进行中", 0)

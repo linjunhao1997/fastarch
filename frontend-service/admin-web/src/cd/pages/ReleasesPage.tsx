@@ -292,6 +292,10 @@ export default function ReleasesPage() {
                 </Descriptions.Item>
                 <Descriptions.Item label="类型">{detailQuery.data.run.kind}</Descriptions.Item>
                 <Descriptions.Item label="操作人">{detailQuery.data.run.operator || '-'}</Descriptions.Item>
+                <Descriptions.Item label="来源">
+                  {detailQuery.data.run.sourceRef || '默认分支'}
+                  {detailQuery.data.run.commitSha ? ` · ${detailQuery.data.run.commitSha.slice(0, 10)}` : ''}
+                </Descriptions.Item>
                 <Descriptions.Item label="审批">
                   {detailQuery.data.approval
                     ? `${detailQuery.data.approval.status} · ${detailQuery.data.approval.approver || '-'}`

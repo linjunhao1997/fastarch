@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +18,7 @@ import (
 	"cd-service/conf"
 	"cd-service/pkg/model"
 	"cd-service/pkg/runner"
+	"cd-service/pkg/source"
 )
 
 type FakeRunner struct {
@@ -76,6 +79,25 @@ func (f *FakeRunner) counts() (int, int, int) {
 	return f.builds, f.deploys, f.verifies
 }
 
+// FakeSource 按 pipeline/build_context 造一个带 Dockerfile 的临时 checkout。
+type FakeSource struct {
+	Base string
+}
+
+func (f *FakeSource) Fetch(_ context.Context, spec source.Spec) (source.Result, error) {
+	dir := filepath.Join(f.Base, fmt.Sprintf("%s-%d", spec.Pipeline, spec.RunID))
+	ctxDir := filepath.Join(dir, "cd-service", "examples", "demo-web")
+	if err := os.MkdirAll(ctxDir, 0o755); err != nil {
+		return source.Result{}, err
+	}
+	if err := os.WriteFile(filepath.Join(ctxDir, "Dockerfile"), []byte("FROM scratch\n"), 0o644); err != nil {
+		return source.Result{}, err
+	}
+	return source.Result{Dir: dir, CommitSHA: "abcdef1234567890", Log: "[source] fake clone\n"}, nil
+}
+
+func (f *FakeSource) Cleanup(dir string) error { return os.RemoveAll(dir) }
+
 func setup(t *testing.T) (*Manager, *FakeRunner, *gorm.DB) {
 	t.Helper()
 	dsn := fmt.Sprintf("file:cdtest_%d?mode=memory&cache=shared", time.Now().UnixNano())
@@ -90,6 +112,7 @@ func setup(t *testing.T) (*Manager, *FakeRunner, *gorm.DB) {
 	}
 	now := time.Now()
 	db.Create(&model.Pipeline{ID: 1, Code: "demo-web", Name: "Demo", Image: "cicd/demo-web",
+		RepoURL: "https://example.com/acme/demo.git", BranchFilter: "main",
 		BuildContext: "cd-service/examples/demo-web", ContainerPort: 80, HealthPath: "/healthz", Enabled: true,
 		CreateTime: now, UpdateTime: now})
 	db.Create(&model.Environment{ID: 1, Code: "dev", Name: "开发环境", Runtime: "wslc",
@@ -100,7 +123,9 @@ func setup(t *testing.T) (*Manager, *FakeRunner, *gorm.DB) {
 	cfg := &conf.Config{}
 	cfg.Runtime.CommandTimeoutSeconds = 5
 	fr := &FakeRunner{}
-	return NewManager(db, fr, cfg), fr, db
+	m := NewManager(db, fr, cfg)
+	m.fetcher = &FakeSource{Base: t.TempDir()}
+	return m, fr, db
 }
 
 func waitStatus(t *testing.T, db *gorm.DB, id int64, want string) model.Run {
@@ -120,7 +145,7 @@ func waitStatus(t *testing.T, db *gorm.DB, id int64, want string) model.Run {
 }
 
 func TestCreateRunRecordsFlowTask(t *testing.T) {
-	m, _, _ := setup(t)
+	m, _, db := setup(t)
 	run, err := m.CreateRun("demo-web", "dev", "0.1.0", "tester", "128")
 	if err != nil {
 		t.Fatalf("create run: %v", err)
@@ -128,6 +153,7 @@ func TestCreateRunRecordsFlowTask(t *testing.T) {
 	if run.TaskID != "128" {
 		t.Fatalf("task_id=%q want 128", run.TaskID)
 	}
+	waitStatus(t, db, run.ID, model.RunStatusSucceeded)
 }
 
 func TestDevReleaseSucceeds(t *testing.T) {
@@ -137,6 +163,9 @@ func TestDevReleaseSucceeds(t *testing.T) {
 		t.Fatalf("create run: %v", err)
 	}
 	final := waitStatus(t, db, run.ID, model.RunStatusSucceeded)
+	if final.SourceRef != "main" || final.CommitSHA != "abcdef1234567890" {
+		t.Fatalf("source ref=%q commit=%q", final.SourceRef, final.CommitSHA)
+	}
 	if !strings.Contains(final.Log, "[build]") || !strings.Contains(final.Log, "[deploy]") {
 		t.Fatalf("log missing stages: %s", final.Log)
 	}

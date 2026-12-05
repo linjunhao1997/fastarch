@@ -203,6 +203,9 @@ func MatchBranch(filter, branch string) bool {
 	if branch == "" {
 		return false
 	}
+	if strings.TrimSpace(filter) == "" {
+		return true
+	}
 	for _, f := range strings.Split(filter, ",") {
 		f = strings.TrimSpace(f)
 		if f == "*" {
