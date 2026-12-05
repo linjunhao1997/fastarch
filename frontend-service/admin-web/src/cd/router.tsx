@@ -14,11 +14,23 @@ const ContainersPage = lazy(() => import('@/cd/pages/ContainersPage'));
 const ImagesPage = lazy(() => import('@/cd/pages/ImagesPage'));
 const ClustersPage = lazy(() => import('@/cd/pages/ClustersPage'));
 const WorkloadsPage = lazy(() => import('@/cd/pages/WorkloadsPage'));
+const PipelinesPage = lazy(() => import('@/cd/pages/PipelinesPage'));
+const ReleasesPage = lazy(() => import('@/cd/pages/ReleasesPage'));
 const MenuManagementPage = lazy(() => import('@/shared/pages/MenuManagementPage'));
 const DictManagementPage = lazy(() => import('@/shared/pages/DictManagementPage'));
 
 export const cdRoutes: RouteObject[] = [
   { index: true, element: withSuspense(<ContainersPage />) },
+  {
+    path: 'pipelines',
+    handle: { breadcrumb: '发布流水线', permission: PERMISSIONS.cdReleaseList },
+    element: withSuspense(<PipelinesPage />),
+  },
+  {
+    path: 'releases',
+    handle: { breadcrumb: '发布记录', permission: PERMISSIONS.cdReleaseList },
+    element: withSuspense(<ReleasesPage />),
+  },
   {
     path: 'containers',
     handle: { breadcrumb: '容器', permission: PERMISSIONS.cdContainerList },

@@ -11,10 +11,12 @@ import {
   ClusterOutlined,
   ContainerOutlined,
   DeploymentUnitOutlined,
+  HistoryOutlined,
   KeyOutlined,
   LockOutlined,
   MenuOutlined,
   QuestionCircleOutlined,
+  RocketOutlined,
   SafetyOutlined,
   SecurityScanOutlined,
   TeamOutlined,
@@ -280,6 +282,8 @@ export const MENU_ICONS: Record<string, ReactNode> = {
   ContainerOutlined: <ContainerOutlined />,
   ClusterOutlined: <ClusterOutlined />,
   DeploymentUnitOutlined: <DeploymentUnitOutlined />,
+RocketOutlined: <RocketOutlined />,
+HistoryOutlined: <HistoryOutlined />,
 };
 
 /**

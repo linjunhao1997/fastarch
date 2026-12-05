@@ -35,7 +35,7 @@ export const CONSOLE_REGISTRY: readonly ConsoleDefinition[] = [
   { code: 'sender', label: CONSOLE_LABELS.sender, path: '/sender', description: '消息模板与发送记录' },
   { code: 'flow', label: CONSOLE_LABELS.flow, path: '/flow', description: '角色任务队列、阻塞问题闭环与留痕' },
   { code: 'home', label: CONSOLE_LABELS.home, path: '/home', description: '企业首页文案、主题与布局可视化配置' },
-  { code: 'cd', label: CONSOLE_LABELS.cd, path: '/cd', description: '容器与 Kubernetes 管控面' },
+  { code: 'cd', label: CONSOLE_LABELS.cd, path: '/cd', description: '发布流水线、审批回滚与容器/K8s 管控面' },
 ] as const;
 
 let currentConsole: ConsoleKinds;

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 
 	"github.com/linjunhao1997/contrib/pkg/authz"
 	"github.com/linjunhao1997/contrib/pkg/server/grpcserver"
@@ -17,6 +18,7 @@ import (
 
 	"cd-service/conf"
 	"cd-service/pkg/control"
+	"cd-service/pkg/release"
 	"cd-service/pkg/runtime/docker"
 	"cd-service/pkg/runtime/k8s"
 )
@@ -29,6 +31,7 @@ type ControlPlane struct {
 	DB       *gorm.DB
 	Docker   *docker.Client
 	Clusters *k8s.Registry
+	Release  *release.Manager
 }
 
 // RunControlGrpcServer 组装管控面 gRPC 服务：默认拦截器链 + IAM 判权（unary）：
@@ -61,6 +64,9 @@ func RunControlGrpcServer(ctx context.Context, cp *ControlPlane) error {
 	appID := cp.Config.Control.ApplicationID
 	cd_v1.RegisterContainerServiceServer(srv.Grpc(), control.NewContainerService(cp.Docker, cp.Config.Server.WorkDir))
 	cd_v1.RegisterClusterServiceServer(srv.Grpc(), control.NewClusterService(cp.Clusters))
+	if cp.Release != nil {
+		cd_v1.RegisterReleaseServiceServer(srv.Grpc(), control.NewReleaseService(cp.Release, cp.DB))
+	}
 
 	menuSvc, err := control.NewMenuService(cp.DB, appID)
 	if err != nil {
@@ -130,6 +136,22 @@ func RunControlHttpServer(ctx context.Context, cp *ControlPlane) error {
 	if err := cd_v1.RegisterDictServiceHandlerFromEndpoint(ctx, mux, cp.Config.Http.Endpoint, dialOptions); err != nil {
 		return fmt.Errorf("register dict handler: %w", err)
 	}
+	if cp.Release != nil {
+		if err := cd_v1.RegisterReleaseServiceHandlerFromEndpoint(ctx, mux, cp.Config.Http.Endpoint, dialOptions); err != nil {
+			return fmt.Errorf("register release handler: %w", err)
+		}
+	}
 
-	return httpserver.Run(ctx, cp.Config.Http.AddrWithPort(), mux)
+	// 原生 HTTP 路由与网关共用监听：Git Webhook（原 8084 接收端）与健康检查。
+	root := http.NewServeMux()
+	root.Handle("/", mux)
+	root.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("ok"))
+	})
+	if cp.Release != nil {
+		root.Handle("/api/webhooks/git/", NewWebhookHandler(cp.Release))
+	}
+
+	return httpserver.Run(ctx, cp.Config.Http.AddrWithPort(), root)
 }

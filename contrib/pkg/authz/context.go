@@ -9,6 +9,7 @@ import (
 // context key 值与 iam 迁移前一致，便于跨服务共享 context 语义（如日志/trace 透传）。
 const (
 	contextAccountId     = "accountId"
+	contextUsername      = "auth.username"
 	contextApplicationId = "auth.application_id"
 	contextTokenJti      = "auth.token_jti"
 	// contextDataAppId 是 IAM 校验 appCode 后回传的数据归属应用 id（业务数据隔离用），
@@ -28,6 +29,7 @@ const (
 // 只在 CheckPermission 通过后才应调用本函数（保证身份已被 IAM 背书）。
 func WithIdentity(ctx context.Context, c *Claims, applicationId int64) context.Context {
 	ctx = context.WithValue(ctx, contextAccountId, c.AccountId)
+	ctx = context.WithValue(ctx, contextUsername, c.Username)
 	ctx = context.WithValue(ctx, contextApplicationId, applicationId)
 	ctx = context.WithValue(ctx, contextTokenJti, c.Jti)
 	return ctx
@@ -41,6 +43,11 @@ func WithAccountId(ctx context.Context, accountId int64) context.Context {
 // GetAccountId 返回当前请求账号 id；未注入时为 0。
 func GetAccountId(ctx context.Context) int64 {
 	return cast.ToInt64(ctx.Value(contextAccountId))
+}
+
+// GetUsername 返回当前请求账号名（IAM 背书后注入）；未注入时为空。
+func GetUsername(ctx context.Context) string {
+	return cast.ToString(ctx.Value(contextUsername))
 }
 
 // GetApplicationId 返回当前请求应用 id（宿主配死的固定值）。

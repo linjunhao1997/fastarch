@@ -1,4 +1,4 @@
-// Package cmd 是 cd-service 的进程入口：控制台 REST（既有）、管控面 gRPC 与 gateway。
+// Package cmd 是 cd-service 的进程入口：发布链路与容器/K8s 管控面（gRPC + gateway）。
 package cmd
 
 import (
@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"net/http"
 	"os/signal"
 	"syscall"
 	"time"
@@ -31,7 +30,7 @@ var configPath string
 func Execute() {
 	root := &cobra.Command{
 		Use:           "cd-service",
-		Short:         "持续交付平台：发布控制台 + 容器/K8s 管控面",
+		Short:         "持续交付平台：发布链路 + 容器/K8s 管控面",
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		PersistentPreRun: func(cmd *cobra.Command, _ []string) {
@@ -40,7 +39,7 @@ func Execute() {
 	}
 	root.PersistentFlags().StringVarP(&configPath, "config", "c", "conf/config.yaml", "配置文件路径")
 
-	root.AddCommand(newServeCmd(), newWebCmd(), newGrpcCmd(), newHTTPCmd())
+	root.AddCommand(newServeCmd(), newGrpcCmd(), newHTTPCmd())
 
 	root.RunE = func(cmd *cobra.Command, _ []string) error {
 		return runServe(configPath)
@@ -54,33 +53,9 @@ func Execute() {
 func newServeCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "serve",
-		Short: "同时启动控制台 REST(:8084)、管控面 gRPC(:9094) 与 gateway(:8085)",
+		Short: "同时启动管控面 gRPC(:9094) 与 gateway(:8085，含 Webhook 接收)",
 		RunE: func(*cobra.Command, []string) error {
 			return runServe(configPath)
-		},
-	}
-}
-
-func newWebCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "web",
-		Short: "只启动既有发布控制台（REST + 内嵌页面）",
-		RunE: func(*cobra.Command, []string) error {
-			d, err := bootstrap(configPath)
-			if err != nil {
-				return err
-			}
-			defer closeDeps(d)
-			httpServer, err := runWeb(d)
-			if err != nil {
-				return err
-			}
-			ctx, stop := signalContext()
-			defer stop()
-			<-ctx.Done()
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			return httpServer.Shutdown(shutdownCtx)
 		},
 	}
 }
@@ -116,9 +91,14 @@ func newHTTPCmd() *cobra.Command {
 				return err
 			}
 			defer closeDeps(dep)
+			cp := &server.ControlPlane{
+				Config:  dep.cfg,
+				DB:      dep.db,
+				Release: buildReleaseManager(dep, false),
+			}
 			ctx, stop := signalContext()
 			defer stop()
-			return server.RunControlHttpServer(ctx, &server.ControlPlane{Config: dep.cfg, DB: dep.db})
+			return server.RunControlHttpServer(ctx, cp)
 		},
 	}
 }
@@ -183,7 +163,19 @@ func buildControlPlane(d *deps) (*server.ControlPlane, error) {
 	}
 	return &server.ControlPlane{
 		Config: cfg, DB: d.db, Docker: dock, Clusters: k8s.NewRegistry(clusters),
+		Release: buildReleaseManager(d, true),
 	}, nil
+}
+
+// buildReleaseManager 构造发布管理器。recover 仅由持有发布执行职责的进程开启
+// （serve/grpc），避免网关进程重复把在途运行标记为失败。
+func buildReleaseManager(d *deps, recover bool) *release.Manager {
+	r := runner.NewWSLCRunner(d.cfg.Runtime.CLI, d.cfg.Server.WorkDir,
+		time.Duration(d.cfg.Runtime.CommandTimeoutSeconds)*time.Second)
+	if recover {
+		return release.NewManager(d.db, r, d.cfg)
+	}
+	return release.NewManagerQuiet(d.db, r, d.cfg)
 }
 
 // signalContext 返回随 SIGINT/SIGTERM 取消的 ctx。
@@ -192,7 +184,7 @@ func signalContext() (context.Context, func()) {
 	return ctx, stop
 }
 
-// runServe 同时启动三个监听：既有控制台、管控面 gRPC、管控面 gateway。
+// runServe 同时启动两个监听：管控面 gRPC、管控面 gateway（含 Webhook 接收）。
 func runServe(path string) error {
 	d, err := bootstrap(path)
 	if err != nil {
@@ -204,16 +196,6 @@ func runServe(path string) error {
 	if err != nil {
 		return err
 	}
-
-	httpServer, err := runWeb(d)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		_ = httpServer.Shutdown(shutdownCtx)
-	}()
 
 	ctx, stop := signalContext()
 	defer stop()
@@ -243,32 +225,4 @@ func runServe(path string) error {
 		log.Printf("INFO cd-service 收到退出信号，开始优雅停止")
 		return nil
 	}
-}
-
-// runWeb 启动既有发布控制台；依赖（配置与 DB）由调用方持有并负责关闭。
-func runWeb(d *deps) (*http.Server, error) {
-	r := runner.NewWSLCRunner(d.cfg.Runtime.CLI, d.cfg.Server.WorkDir,
-		time.Duration(d.cfg.Runtime.CommandTimeoutSeconds)*time.Second)
-	mgr := release.NewManager(d.db, r, d.cfg)
-	srv, err := server.New(d.cfg, mgr)
-	if err != nil {
-		return nil, fmt.Errorf("初始化 HTTP 服务失败：%w", err)
-	}
-	httpServer := &http.Server{
-		Addr:              fmt.Sprintf("%s:%d", d.cfg.Server.Addr, d.cfg.Server.Port),
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				log.Printf("ERROR web 服务 panic：%v", r)
-			}
-		}()
-		log.Printf("INFO cd-service web listening addr=%s:%d", d.cfg.Server.Addr, d.cfg.Server.Port)
-		if err := httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("ERROR web 服务退出：%v", err)
-		}
-	}()
-	return httpServer, nil
 }

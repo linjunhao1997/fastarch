@@ -35,13 +35,12 @@ type Config struct {
 	Database DatabaseConfig `yaml:"database"`
 	Server   ServerConfig   `yaml:"server"`
 	Runtime  RuntimeConfig  `yaml:"runtime"`
-	IAM      IAMConfig      `yaml:"iam"`
 	GRpc     GRpcConfig     `yaml:"grpc"`
 	Http     HttpConfig     `yaml:"http"`
 	Control  ControlConfig  `yaml:"control"`
 }
 
-// GRpcConfig 是管控面 gRPC 服务监听配置（与既有 8084 控制台进程共存）。
+// GRpcConfig 是管控面 gRPC 服务监听配置。
 type GRpcConfig struct {
 	Addr string `yaml:"addr"`
 	Port int    `yaml:"port"`
@@ -87,11 +86,8 @@ type DatabaseConfig struct {
 }
 
 type ServerConfig struct {
-	Addr     string `yaml:"addr"`
-	Port     int    `yaml:"port"`
-	Username string `yaml:"username"`
-	Password string `yaml:"password"`
-	WorkDir  string `yaml:"work_dir"`
+	// WorkDir 是发布镜像构建上下文的根目录。
+	WorkDir string `yaml:"work_dir"`
 }
 
 type RuntimeConfig struct {
@@ -100,26 +96,6 @@ type RuntimeConfig struct {
 	ImagePrefix           string `yaml:"image_prefix"`
 	BaseImage             string `yaml:"base_image"`
 	CommandTimeoutSeconds int    `yaml:"command_timeout_seconds"`
-}
-
-// JWTSecretEnv 是 JWT 签名密钥的环境变量名，与 iam-service 共用同一密钥。
-const JWTSecretEnv = "FA_JWT_SECRET"
-
-// IAMConfig 是接入公司统一登录所需的配置。JWTSecret 与 IAM 共享。
-type IAMConfig struct {
-	Enabled           bool     `yaml:"enabled"`
-	BaseURL           string   `yaml:"base_url"`
-	AppCode           string   `yaml:"app_code"`
-	AppID             int64    `yaml:"app_id"`
-	JWTSecret         string   `yaml:"jwt_secret"`
-	ApproverUsernames []string `yaml:"approver_usernames"`
-	BasicFallback     bool     `yaml:"basic_fallback"`
-	CookieSecure      bool     `yaml:"cookie_secure"`
-	SessionCookie     string   `yaml:"session_cookie"`
-	CSRFCookie        string   `yaml:"csrf_cookie"`
-	// SSOCookie 是同主机 IAM 登录写入的 HttpOnly Cookie（当前为 authorization）。
-	// 为空表示关闭 Cookie 单点进入；启用时只在 GET /?sso=1 做一次会话交换。
-	SSOCookie string `yaml:"sso_cookie"`
 }
 
 func Load(path string) (*Config, error) {
@@ -140,35 +116,8 @@ func Load(path string) (*Config, error) {
 		}
 		c.Database.DSN = expanded
 	}
-	if pwd := os.Getenv("CD_PASSWORD"); pwd != "" {
-		c.Server.Password = pwd
-	}
-	// Basic 后门与 Cookie Secure 可由环境变量覆盖；生产建议关闭 basic_fallback、开启 cookie_secure。
-	if v := os.Getenv("CD_BASIC_FALLBACK"); v == "true" || v == "1" {
-		c.IAM.BasicFallback = true
-	} else if v == "false" || v == "0" {
-		c.IAM.BasicFallback = false
-	}
-	if v := os.Getenv("CD_COOKIE_SECURE"); v == "true" || v == "1" {
-		c.IAM.CookieSecure = true
-	} else if v == "false" || v == "0" {
-		c.IAM.CookieSecure = false
-	}
-	// JWT 密钥优先从环境变量注入，与 iam-service 共享同一签名密钥。
-	if secret := os.Getenv(JWTSecretEnv); secret != "" {
-		c.IAM.JWTSecret = secret
-	}
 	if c.Database.DSN == "" {
 		return nil, fmt.Errorf("database.dsn is required")
-	}
-	if c.Server.Username == "" || c.Server.Password == "" {
-		return nil, fmt.Errorf("server.username and server.password are required")
-	}
-	if c.Server.Addr == "" {
-		c.Server.Addr = "127.0.0.1"
-	}
-	if c.Server.Port == 0 {
-		c.Server.Port = 8084
 	}
 	if c.Server.WorkDir == "" {
 		c.Server.WorkDir = "."
@@ -184,17 +133,6 @@ func Load(path string) (*Config, error) {
 	}
 	if c.Runtime.CommandTimeoutSeconds <= 0 {
 		c.Runtime.CommandTimeoutSeconds = 300
-	}
-	if c.IAM.Enabled {
-		if c.IAM.BaseURL == "" || c.IAM.AppCode == "" || c.IAM.AppID <= 0 || c.IAM.JWTSecret == "" {
-			return nil, fmt.Errorf("iam.base_url, iam.app_code, iam.app_id and iam.jwt_secret are required when iam.enabled")
-		}
-	}
-	if c.IAM.SessionCookie == "" {
-		c.IAM.SessionCookie = "cicd_session"
-	}
-	if c.IAM.CSRFCookie == "" {
-		c.IAM.CSRFCookie = "cicd_csrf"
 	}
 	if c.GRpc.Addr == "" {
 		c.GRpc.Addr = "127.0.0.1"

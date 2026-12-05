@@ -200,3 +200,114 @@ export interface ListWorkloadsParams {
   namespace: string;
   kind?: string;
 }
+
+// ===== 发布链路（原 8084 发布控制台，现 cd.v1.ReleaseService） =====
+
+export interface Pipeline {
+  id: number;
+  code: string;
+  name: string;
+  image: string;
+  buildContext: string;
+  containerPort: number;
+  healthPath: string;
+  description: string;
+  enabled: boolean;
+  repoUrl: string;
+  branchFilter: string;
+  versionStrategy: string;
+  webhookEnvironment: string;
+  webhookConfigured: boolean;
+  createTime: string;
+}
+
+export interface Environment {
+  code: string;
+  name: string;
+  runtime: string;
+  url: string;
+  port: number;
+  requiresApproval: boolean;
+  currentVersion: string;
+  previousVersion: string;
+  status: string;
+}
+
+export interface Run {
+  id: number;
+  pipeline: string;
+  environment: string;
+  /** release / rollback */
+  kind: string;
+  version: string;
+  image: string;
+  status: string;
+  stage: string;
+  error: string;
+  operator: string;
+  startedAt: string;
+  finishedAt: string;
+  createTime: string;
+}
+
+export interface Approval {
+  status: string;
+  comment: string;
+  approver: string;
+  decidedAt: string;
+}
+
+export interface RunDetail {
+  run: Run;
+  pipeline: Pipeline;
+  environment: Environment;
+  approval?: Approval;
+  approvalPending: boolean;
+  log: string;
+}
+
+export interface WebhookEvent {
+  id: number;
+  pipeline: string;
+  provider: string;
+  event: string;
+  repo: string;
+  ref: string;
+  branch: string;
+  tag: string;
+  commitSha: string;
+  version: string;
+  runId: number;
+  status: string;
+  message: string;
+  createTime: string;
+}
+
+export interface ReleaseOverview {
+  pipelines: number;
+  environments: number;
+  pendingApprovals: number;
+  runs: number;
+}
+
+export interface ListPipelinesResponse {
+  items: Pipeline[];
+}
+
+export interface ListEnvironmentsResponse {
+  items: Environment[];
+}
+
+export interface ListRunsResponse {
+  items: Run[];
+}
+
+export interface ListWebhookEventsResponse {
+  items: WebhookEvent[];
+}
+
+export interface CreateRunRequest {
+  pipeline: string;
+  environment: string;
+  version: string;
+}

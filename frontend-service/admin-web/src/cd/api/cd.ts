@@ -10,18 +10,26 @@ import type {
   ClusterSummary,
   Container,
   ContainerDetail,
+  CreateRunRequest,
   CreateWorkloadRequest,
   ExecResult,
   K8sEvent,
   ListClustersResponse,
   ListContainersResponse,
+  ListEnvironmentsResponse,
   ListImagesResponse,
+  ListPipelinesResponse,
   ListPodsResponse,
+  ListRunsResponse,
+  ListWebhookEventsResponse,
   ListWorkloadsParams,
   ListWorkloadsResponse,
   Namespace,
   Node,
   Pod,
+  ReleaseOverview,
+  Run,
+  RunDetail,
   Workload,
 } from '@/cd/types/cd';
 
@@ -310,3 +318,26 @@ export const clusterApi = {
 };
 
 export type { Container, Pod };
+
+// ===== 发布链路（cd.v1.ReleaseService） =====
+
+export const releaseApi = {
+  pipelines: () => request<ListPipelinesResponse>('/cd/pipelines'),
+  environments: () => request<ListEnvironmentsResponse>('/cd/environments'),
+  runs: (limit = 10) => request<ListRunsResponse>(query('/cd/runs', { limit })),
+  runDetail: (id: number) => request<RunDetail>(`/cd/runs/${id}`),
+  createRun: (body: CreateRunRequest) =>
+    request<Run>('/cd/runs', { method: 'POST', body }),
+  approve: (id: number, comment = '') =>
+    request<void>(`/cd/runs/${id}/approve`, { method: 'POST', body: { comment } }),
+  reject: (id: number, comment = '') =>
+    request<void>(`/cd/runs/${id}/reject`, { method: 'POST', body: { comment } }),
+  rollback: (environment: string, comment = '') =>
+    request<Run>(`/cd/environments/${enc(environment)}/rollback`, {
+      method: 'POST',
+      body: { comment },
+    }),
+  webhookEvents: (limit = 20) =>
+    request<ListWebhookEventsResponse>(query('/cd/webhook-events', { limit })),
+  overview: () => request<ReleaseOverview>('/cd/release-overview'),
+};

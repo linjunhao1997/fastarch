@@ -50,9 +50,15 @@ type RunDetail struct {
 }
 
 func NewManager(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
-	m := &Manager{db: db, runner: r, cfg: cfg, locks: map[string]*sync.Mutex{}}
+	m := NewManagerQuiet(db, r, cfg)
 	m.recoverInterrupted()
 	return m
+}
+
+// NewManagerQuiet 只装配依赖，不做启动恢复；供仅承接 Webhook 的网关进程使用，
+// 避免把 gRPC 进程正在执行的发布误标为 interrupted。
+func NewManagerQuiet(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
+	return &Manager{db: db, runner: r, cfg: cfg, locks: map[string]*sync.Mutex{}}
 }
 
 func (m *Manager) envLock(code string) *sync.Mutex {

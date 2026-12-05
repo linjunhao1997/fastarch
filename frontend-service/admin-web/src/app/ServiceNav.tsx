@@ -4,7 +4,6 @@ import { Button, Dropdown, Flex, Grid, Space } from 'antd';
 import {
   AppstoreOutlined,
   CloudServerOutlined,
-  DeploymentUnitOutlined,
   GlobalOutlined,
   HomeOutlined,
   MessageOutlined,
@@ -18,8 +17,6 @@ import { profileApi } from '@/iam/api/iam';
 import {
   WORKSPACE_PATH,
   filterAdmittedServices,
-  isConsoleCode,
-  openCicdConsole,
   recordServiceVisit,
   type ServiceCode,
   type ServiceEntry,
@@ -30,15 +27,14 @@ const ICONS: Record<ServiceCode, ReactNode> = {
   sender: <MessageOutlined />,
   flow: <UnorderedListOutlined />,
   home: <GlobalOutlined />,
-  cicd: <DeploymentUnitOutlined />,
   cd: <CloudServerOutlined />,
 };
 
 /**
- * 跨服务导航：工作台 + 4 个内置控制台 + CICD。
+ * 跨服务导航：工作台 + 5 个内置控制台。
  *
  * 内置服务仍在同一个 admin-web 内，点击时先锁定 console（决定菜单/字典/API 前缀）
- * 再跳到对应路由子树；CICD 是独立部署，使用同主机 Cookie SSO 新标签页打开。
+ * 再跳到对应路由子树。
  */
 export default function ServiceNav() {
   const navigate = useNavigate();
@@ -51,18 +47,10 @@ export default function ServiceNav() {
   const goWorkspace = () => navigate(WORKSPACE_PATH);
 
   const goService = (service: ServiceEntry) => {
-    if (service.kind === 'external') {
-      openCicdConsole();
-      return;
-    }
-    if (!isConsoleCode(service.code)) return;
     recordServiceVisit(service.code);
     setConsole(service.code as ConsoleKinds);
     navigate(service.path);
   };
-
-  const internalItems = admittedServices.filter((service) => service.kind === 'internal');
-  const cicdEntry = admittedServices.find((service) => service.code === 'cicd');
   const activeStyle = {
     background: 'rgba(37, 99, 235, 0.10)',
     color: '#1d4ed8',
@@ -104,7 +92,7 @@ export default function ServiceNav() {
       </Button>
       <div style={{ width: 1, height: 20, background: 'rgba(15, 23, 42, 0.10)', margin: '0 6px' }} />
       <Space size={2} wrap={false}>
-        {internalItems.map((service) => (
+        {admittedServices.map((service) => (
           <Button
             key={service.code}
             type="text"
@@ -119,17 +107,6 @@ export default function ServiceNav() {
             {service.label}
           </Button>
         ))}
-        {cicdEntry ? (
-          <Button
-            type="text"
-            size="small"
-            icon={ICONS.cicd}
-            onClick={() => goService(cicdEntry)}
-            style={{ whiteSpace: 'nowrap' }}
-          >
-            CICD
-          </Button>
-        ) : null}
       </Space>
     </Flex>
   );

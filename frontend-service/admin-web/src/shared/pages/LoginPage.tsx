@@ -140,7 +140,7 @@ export default function LoginPage() {
 
         <div className="login-hero__services">
           <span><UnorderedListOutlined /> 任务工作台</span>
-          <span><DeploymentUnitOutlined /> CICD</span>
+          <span><DeploymentUnitOutlined /> 持续交付</span>
           <span><MessageOutlined /> 消息中心</span>
         </div>
       </section>

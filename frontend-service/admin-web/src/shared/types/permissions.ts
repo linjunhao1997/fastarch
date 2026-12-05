@@ -140,6 +140,13 @@ export const PERMISSIONS = {
   cdDictCreate: 'cd.dict.create',
   cdDictUpdate: 'cd.dict.update',
   cdDictDelete: 'cd.dict.delete',
+  cdReleaseList: 'cd.release.list',
+  cdReleaseGet: 'cd.release.get',
+  cdReleaseCreate: 'cd.release.create',
+  cdReleaseApprove: 'cd.release.approve',
+  cdReleaseReject: 'cd.release.reject',
+  cdReleaseRollback: 'cd.release.rollback',
+  cdWebhookList: 'cd.webhook.list',
 } as const;
 
 /**
