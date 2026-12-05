@@ -7,6 +7,10 @@ import {
   ApiOutlined,
   AppstoreOutlined,
   BookOutlined,
+  CloudServerOutlined,
+  ClusterOutlined,
+  ContainerOutlined,
+  DeploymentUnitOutlined,
   KeyOutlined,
   LockOutlined,
   MenuOutlined,
@@ -26,6 +30,7 @@ import type { MenuTreeNode } from '@/shared/types';
 import { senderRoutes } from '@/sender/router';
 import { flowRoutes } from '@/flow/router';
 import { homeRoutes } from '@/home/router';
+import { cdRoutes } from '@/cd/router';
 
 const IndexPage = lazy(() => import('@/app/IndexPage'));
 const LoginPage = lazy(() => import('@/shared/pages/LoginPage'));
@@ -246,6 +251,12 @@ export const routes: RouteObject[] = [
     element: withSuspense(<AuthWrapper consoleKind="home"><IndexPage /></AuthWrapper>),
     children: [...homeRoutes],
   },
+  // cd 控制台（持续交付平台）：容器与 Kubernetes 管控面，独立路由子树
+  {
+    path: '/cd',
+    element: withSuspense(<AuthWrapper consoleKind="cd"><IndexPage /></AuthWrapper>),
+    children: [...cdRoutes],
+  },
 ];
 
 export const router = createBrowserRouter(routes);
@@ -265,6 +276,10 @@ export const MENU_ICONS: Record<string, ReactNode> = {
   BookOutlined: <BookOutlined />,
   UnorderedListOutlined: <UnorderedListOutlined />,
   TeamOutlined: <TeamOutlined />,
+  CloudServerOutlined: <CloudServerOutlined />,
+  ContainerOutlined: <ContainerOutlined />,
+  ClusterOutlined: <ClusterOutlined />,
+  DeploymentUnitOutlined: <DeploymentUnitOutlined />,
 };
 
 /**

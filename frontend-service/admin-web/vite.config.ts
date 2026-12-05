@@ -85,6 +85,20 @@ export default defineConfig({
           return undefined;
         },
       },
+      // cd 服务管控面 gateway（容器/K8s 控制台）；/cd/containers 等既是页面路由
+      // 又是 API 前缀，HTML 导航请求必须放行给前端 SPA，只代理 API。
+      '/cd/': {
+        target: 'http://127.0.0.1:8085',
+        changeOrigin: true,
+        bypass(req) {
+          const accept = req.headers?.accept ?? '';
+          const path = (req as { url?: string }).url ?? '';
+          if (typeof accept === 'string' && accept.includes('text/html') && !/\.(json|pb)$/.test(path)) {
+            return '/index.html';
+          }
+          return undefined;
+        },
+      },
     },
   },
   build: {

@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Flex, Grid, Space } from 'antd';
 import {
   AppstoreOutlined,
+  CloudServerOutlined,
   DeploymentUnitOutlined,
   GlobalOutlined,
   HomeOutlined,
@@ -30,6 +31,7 @@ const ICONS: Record<ServiceCode, ReactNode> = {
   flow: <UnorderedListOutlined />,
   home: <GlobalOutlined />,
   cicd: <DeploymentUnitOutlined />,
+  cd: <CloudServerOutlined />,
 };
 
 /**

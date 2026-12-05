@@ -16,6 +16,7 @@ import {
 } from 'antd';
 import {
   ArrowRightOutlined,
+  CloudServerOutlined,
   DeploymentUnitOutlined,
   GlobalOutlined,
   HistoryOutlined,
@@ -52,6 +53,7 @@ const SERVICE_ICONS: Record<ServiceCode, ReactNode> = {
   flow: <UnorderedListOutlined />,
   home: <GlobalOutlined />,
   cicd: <DeploymentUnitOutlined />,
+  cd: <CloudServerOutlined />,
 };
 
 const SERVICE_ACCENTS: Record<ServiceCode, string> = {
@@ -60,6 +62,7 @@ const SERVICE_ACCENTS: Record<ServiceCode, string> = {
   flow: '#7c3aed',
   home: '#059669',
   cicd: '#d97706',
+  cd: '#0ea5e9',
 };
 
 function greeting(): string {

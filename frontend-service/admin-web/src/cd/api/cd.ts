@@ -1,0 +1,312 @@
+/**
+ * cd 管控面 API（cd.v1，网关前缀 /cd）。
+ *
+ * 普通调用复用 shared/api/request（fetch + JSON）；日志与镜像构建是 grpc-gateway 的
+ * 服务端流（chunked，逐条 JSON），这里提供 streamJson 逐条回调解析。
+ */
+import { ApiError, UnauthorizedError, request } from '@/shared/api/request';
+import type {
+  BuildImageRequest,
+  ClusterSummary,
+  Container,
+  ContainerDetail,
+  CreateWorkloadRequest,
+  ExecResult,
+  K8sEvent,
+  ListClustersResponse,
+  ListContainersResponse,
+  ListImagesResponse,
+  ListPodsResponse,
+  ListWorkloadsParams,
+  ListWorkloadsResponse,
+  Namespace,
+  Node,
+  Pod,
+  Workload,
+} from '@/cd/types/cd';
+
+const query = (base: string, params: Record<string, string | number | boolean | undefined>) => {
+  const sp = new URLSearchParams();
+  Object.entries(params).forEach(([k, v]) => {
+    if (v === undefined || v === '' || v === null) return;
+    sp.set(k, String(v));
+  });
+  const s = sp.toString();
+  return s ? `${base}?${s}` : base;
+};
+
+const enc = encodeURIComponent;
+
+/**
+ * 解析服务端流的响应体：按大括号配对切出完整 JSON 值后逐条回调。
+ * grpc-gateway 的流既可能是「一行一条」，也可能连续拼接，这里统一按配对方括号处理。
+ */
+function feedJson<T>(buffer: string, onMessage: (msg: T) => void, flush: boolean): string {
+  let rest = buffer;
+  for (;;) {
+    const start = rest.search(/[{[]/);
+    if (start < 0) {
+      return flush ? '' : rest;
+    }
+    rest = rest.slice(start);
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let end = -1;
+    for (let i = 0; i < rest.length; i += 1) {
+      const ch = rest[i];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+        continue;
+      }
+      if (ch === '"') {
+        inString = true;
+      } else if (ch === '{' || ch === '[') {
+        depth += 1;
+      } else if (ch === '}' || ch === ']') {
+        depth -= 1;
+        if (depth === 0) {
+          end = i + 1;
+          break;
+        }
+      }
+    }
+    if (end < 0) {
+      return flush ? '' : rest;
+    }
+    const chunk = rest.slice(0, end);
+    rest = rest.slice(end);
+    try {
+      const parsed = JSON.parse(chunk) as { result?: T; error?: { message?: string; code?: number } };
+      if (parsed && typeof parsed === 'object' && parsed.error) {
+        throw new ApiError(parsed.error.message || '流式请求失败', 500);
+      }
+      // grpc-gateway 的流式帧统一包在 {"result": ...} 里，解包后再交给调用方。
+      if (parsed && typeof parsed === 'object' && 'result' in parsed && parsed.result) {
+        onMessage(parsed.result);
+      }
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+      console.warn('[cd] 跳过无法解析的流片段', chunk, e);
+    }
+  }
+}
+
+async function streamJson<T>(
+  endpoint: string,
+  onMessage: (msg: T) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const response = await fetch(endpoint, {
+    method: 'GET',
+    headers: { Accept: 'application/json' },
+    credentials: 'include',
+    signal,
+  });
+  if (!response.ok) {
+    let message = `HTTP ${response.status} Error`;
+    try {
+      const data = (await response.json()) as { message?: string };
+      if (data?.message) message = data.message;
+    } catch {
+      // ignore
+    }
+    if (response.status === 401) {
+      const redirect = encodeURIComponent(window.location.pathname + window.location.search);
+      window.location.assign(`/login?redirect=${redirect}`);
+      throw new UnauthorizedError(message);
+    }
+    throw new ApiError(message, response.status);
+  }
+  if (!response.body) throw new ApiError('当前浏览器不支持流式响应', 500);
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    buffer = feedJson<T>(buffer, onMessage, false);
+  }
+  buffer += decoder.decode();
+  feedJson<T>(buffer, onMessage, true);
+}
+
+/** 把 [start,end] 视为同一条流的片段，供调用方按需取消 */
+export interface StreamHandle {
+  abort: () => void;
+  done: Promise<void>;
+}
+
+function startStream<T>(endpoint: string, onMessage: (msg: T) => void): StreamHandle {
+  const controller = new AbortController();
+  const done = streamJson<T>(endpoint, onMessage, controller.signal).catch((e) => {
+    if (controller.signal.aborted) return;
+    throw e;
+  });
+  return { abort: () => controller.abort(), done };
+}
+
+export const containerApi = {
+  list: (all: boolean, keyword = '') =>
+    request<ListContainersResponse>(
+      query('/cd/containers', { all, keyword }),
+    ),
+  detail: (id: string) => request<ContainerDetail>(`/cd/containers/${enc(id)}`),
+  start: (id: string) => request<void>(`/cd/containers/${enc(id)}/start`, { method: 'POST' }),
+  stop: (id: string) => request<void>(`/cd/containers/${enc(id)}/stop`, { method: 'POST' }),
+  restart: (id: string) => request<void>(`/cd/containers/${enc(id)}/restart`, { method: 'POST' }),
+  remove: (id: string, force = false) =>
+    request<void>(query(`/cd/containers/${enc(id)}`, { force }), { method: 'DELETE' }),
+  logs: (
+    id: string,
+    opts: { tail: number; follow: boolean; timestamps?: boolean; stream?: string },
+    onLine: (line: { stream: string; line: string }) => void,
+  ) =>
+    startStream(
+      query(`/cd/containers/${enc(id)}/logs`, {
+        tail: opts.tail,
+        follow: opts.follow,
+        timestamps: opts.timestamps ?? false,
+        stream: opts.stream,
+      }),
+      onLine,
+    ),
+  exec: (id: string, command: string[], timeoutSeconds = 60) =>
+    request<ExecResult>(`/cd/containers/${enc(id)}/exec`, {
+      method: 'POST',
+      body: { command, timeoutSeconds },
+    }),
+  images: (danglingOnly = false, keyword = '') =>
+    request<ListImagesResponse>(query('/cd/images', { dangling_only: danglingOnly, keyword })),
+  removeImage: (id: string, force = false) =>
+    request<void>(query(`/cd/images/${enc(id)}`, { force }), { method: 'DELETE' }),
+  /** 构建镜像：流式构建日志，返回句柄以便取消/等待 */
+  build: (body: BuildImageRequest, onLine: (line: { line: string }) => void) => {
+    const controller = new AbortController();
+    const done = fetch('/cd/images/build', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          let message = `HTTP ${response.status} Error`;
+          try {
+            const data = (await response.json()) as { message?: string };
+            if (data?.message) message = data.message;
+          } catch {
+            // ignore
+          }
+          if (response.status === 401) {
+            const redirect = encodeURIComponent(window.location.pathname + window.location.search);
+            window.location.assign(`/login?redirect=${redirect}`);
+            throw new UnauthorizedError(message);
+          }
+          throw new ApiError(message, response.status);
+        }
+        if (!response.body) throw new ApiError('当前浏览器不支持流式响应', 500);
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+        for (;;) {
+          const { done: finished, value } = await reader.read();
+          if (finished) break;
+          buffer += decoder.decode(value, { stream: true });
+          buffer = feedJson(buffer, onLine, false);
+        }
+        buffer += decoder.decode();
+        feedJson(buffer, onLine, true);
+      })
+      .catch((e) => {
+        if (controller.signal.aborted) return;
+        throw e;
+      });
+    return { abort: () => controller.abort(), done };
+  },
+};
+
+export const clusterApi = {
+  list: () => request<ListClustersResponse>('/cd/clusters'),
+  summary: (cluster: string) =>
+    request<ClusterSummary>(`/cd/clusters/${enc(cluster)}/summary`),
+  namespaces: (cluster: string) =>
+    request<{ items: Namespace[] }>(`/cd/clusters/${enc(cluster)}/namespaces`),
+  nodes: (cluster: string) => request<{ items: Node[] }>(`/cd/clusters/${enc(cluster)}/nodes`),
+  workloads: ({ cluster, namespace, kind }: ListWorkloadsParams) =>
+    request<ListWorkloadsResponse>(
+      query(`/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/workloads`, { kind }),
+    ),
+  createWorkload: (cluster: string, namespace: string, body: CreateWorkloadRequest) =>
+    request<Workload>(`/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/workloads`, {
+      method: 'POST',
+      body,
+    }),
+  scaleWorkload: (
+    cluster: string,
+    namespace: string,
+    name: string,
+    replicas: number,
+    kind?: string,
+  ) =>
+    request<Workload>(
+      `/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/workloads/${enc(name)}/scale`,
+      { method: 'POST', body: { replicas, kind } },
+    ),
+  restartWorkload: (cluster: string, namespace: string, name: string, kind?: string) =>
+    request<void>(
+      query(`/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/workloads/${enc(name)}/restart`, { kind }),
+      { method: 'POST' },
+    ),
+  deleteWorkload: (cluster: string, namespace: string, name: string, kind?: string) =>
+    request<void>(
+      query(`/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/workloads/${enc(name)}`, { kind }),
+      { method: 'DELETE' },
+    ),
+  pods: (cluster: string, namespace: string, workload?: string) =>
+    request<ListPodsResponse>(
+      query(`/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/pods`, { workload }),
+    ),
+  deletePod: (cluster: string, namespace: string, name: string) =>
+    request<void>(`/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/pods/${enc(name)}`, {
+      method: 'DELETE',
+    }),
+  podLogs: (
+    cluster: string,
+    namespace: string,
+    name: string,
+    opts: { tail: number; follow: boolean; container?: string; timestamps?: boolean },
+    onLine: (line: { stream: string; line: string }) => void,
+  ) =>
+    startStream(
+      query(`/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/pods/${enc(name)}/logs`, {
+        tail: opts.tail,
+        follow: opts.follow,
+        container: opts.container,
+        timestamps: opts.timestamps ?? false,
+      }),
+      onLine,
+    ),
+  execPod: (
+    cluster: string,
+    namespace: string,
+    name: string,
+    command: string[],
+    timeoutSeconds = 60,
+  ) =>
+    request<ExecResult>(
+      `/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/pods/${enc(name)}/exec`,
+      { method: 'POST', body: { command, timeoutSeconds } },
+    ),
+  events: (cluster: string, namespace: string, limit = 30) =>
+    request<{ items: K8sEvent[] }>(
+      query(`/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/events`, { limit }),
+    ),
+};
+
+export type { Container, Pod };

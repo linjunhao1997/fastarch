@@ -156,16 +156,21 @@ rollback = 新的一条 kind=rollback 记录，只做 deploy/verify
 
 ```
 cd-service/
-├── main.go                 启动、优雅退出
+├── main.go                 进程入口（转 cmd.Execute）
+├── cmd/root.go             cobra：serve/web/grpc/http 子命令与依赖装配
 ├── conf/                   配置加载与 config.yaml
 ├── pkg/model/              6 张表：流水线/环境/运行/发布指针/审批/Webhook 审计
-├── pkg/migrate/            内嵌 SQL 迁移与演示种子
+├── pkg/migrate/            内嵌 SQL 迁移与演示种子（含 000005 管控面菜单/字典）
 ├── pkg/runner/             Runner 接口 + wslc 实现（build/deploy/verify/stop）
 ├── pkg/release/            发布状态机、审批、回滚、并发控制、失败恢复
 ├── pkg/auth/               IAM JWT 校验、Cookie/CSRF 会话、权限快照
 ├── pkg/iam/                IAM password-auth HTTP 客户端
 ├── pkg/gitwebhook/         GitHub/GitLab 验签、payload 解析、分支/仓库匹配
+├── pkg/runtime/docker/     Docker Engine HTTP 客户端（日志解复用/exec/tar 构建）
+├── pkg/runtime/k8s/        client-go 适配层（工作负载/Pod/日志/SPDY exec）
+├── pkg/control/            管控面服务实现、方法权限映射、菜单字典钩子
 ├── server/                 REST 路由、登录/Webhook、权限中间件、错误映射
+├── server/control.go       管控面 gRPC/gateway 装配与流式判权拦截器
 ├── web/                    内嵌登录页与控制台
 └── examples/demo-web/      演示站点（nginx:alpine，构建时注入版本号）
 ```
@@ -188,3 +193,49 @@ cd-service/
 - 版本号白名单正则 `^[A-Za-z0-9._-]{1,32}$`，容器名由平台拼装，命令不经 shell 解释。
 - Webhook 必须验签；密钥只存库、不下发 API/页面/日志；审计只存 SHA-256 payload hash，不存原文。
 - 镜像与容器操作全部走 `wslc` 子进程，参数以数组传递，避免命令注入。
+## 管控面（容器 / Kubernetes）
+
+同一个二进制除既有发布控制台外，还提供一套面向宿主运行时的管控面：
+idl/proto/cd 定义契约 → gRPC 服务 + grpc-gateway → admin-web /cd 控制台（React + AntD）。
+判权统一走 IAM 权限码（应用 `cd`，35 个码，迁移 `iam-service/.../000023_cd.up.sql`），
+菜单/字典落 cd 库（`000005_control.sql`）。
+
+- 进程形态：`cd-service serve` 一次拉起三个监听；也可 `web` / `grpc` / `http` 单独起
+  - 既有控制台 REST：`127.0.0.1:8084`
+  - 管控面 gRPC：`127.0.0.1:9094`
+  - 管控面 gateway（前端走这里）：`127.0.0.1:8085`
+- 运行时连接（`conf/config.yaml` 的 `control` 段）
+  - Docker：`docker_host: tcp://127.0.0.1:2375`（WSL2 里 dockerd 暴露 TCP，仅本机开发用；
+    等价于本机 root 权限，不要对公网开放）
+  - K8s：`clusters[]` 每项一份 kubeconfig；本机 kind 用
+    `D:\wsl\k8s-kind\kubeconfig-dev.yaml`（context `kind-dev`）
+- 能力面
+  - 容器：列表/详情/启停/重启/删除、日志跟随（TTY 与非 TTY 两种流）、一次性 exec
+  - 镜像：列表/删除、以宿主目录为上下文的流式 `docker build`
+  - 集群：集群探活与规模概览、命名空间、节点
+  - 工作负载：deployment/statefulset/daemonset 列表、创建、扩缩容、滚动重启、删除
+  - Pod：列表、删除、日志跟随、一次性 exec；命名空间最近事件
+- 权限码与方法一一对应，见 `pkg/control/method_permissions.go`；流式方法（日志/构建）
+  由自写 stream 拦截器补判权，未登记的方法一律拒绝（fail-closed）。
+
+### 冒烟（本机 WSL2 + kind）
+
+`powershell
+# 0) 确保 WSL 常驻（否则 Windows→WSL 的 localhost 转发会掉）：另开一个窗口
+wsl -d Ubuntu-24.04 -u root -e sleep infinity
+wsl -d Ubuntu-24.04 -u root -e bash -c "systemctl start docker; docker start dev-control-plane"
+
+# 1) 起 IAM（提供 gRPC 判权）与 cd-service
+#    需要 MYSQL_PASSWORD / FA_JWT_SECRET 环境变量
+go build -o ..\.tmp\iam-service.exe ..\iam-service   # 或在 iam-service 目录构建
+..\.tmp\iam-service.exe grpc ; ..\.tmp\iam-service.exe http
+go build -o ..\.tmp\cd-service.exe . ; ..\.tmp\cd-service.exe serve -c conf\config.yaml
+
+# 2) 登录拿 Cookie，再调管控面
+curl.exe -c ck.txt -H "Content-Type: application/json" -d "{\"identifier\":\"admin\",\"password\":\"admin123\"}" http://127.0.0.1:8080/authentication/password-auth
+curl.exe -b ck.txt http://127.0.0.1:8085/cd/clusters
+curl.exe -b ck.txt "http://127.0.0.1:8085/cd/clusters/local-kind/summary"
+curl.exe -N -b ck.txt "http://127.0.0.1:8085/cd/containers/<id>/logs?tail=20&follow=true"
+`
+
+前端：`pnpm dev` 后打开 `/cd/containers`（vite 把 `/cd` 代理到 8085）。

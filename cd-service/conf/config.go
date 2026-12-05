@@ -36,6 +36,50 @@ type Config struct {
 	Server   ServerConfig   `yaml:"server"`
 	Runtime  RuntimeConfig  `yaml:"runtime"`
 	IAM      IAMConfig      `yaml:"iam"`
+	GRpc     GRpcConfig     `yaml:"grpc"`
+	Http     HttpConfig     `yaml:"http"`
+	Control  ControlConfig  `yaml:"control"`
+}
+
+// GRpcConfig 是管控面 gRPC 服务监听配置（与既有 8084 控制台进程共存）。
+type GRpcConfig struct {
+	Addr string `yaml:"addr"`
+	Port int    `yaml:"port"`
+}
+
+// AddrWithPort 返回 host:port 形式的监听地址。
+func (c GRpcConfig) AddrWithPort() string {
+	return fmt.Sprintf("%s:%d", c.Addr, c.Port)
+}
+
+// HttpConfig 是 grpc-gateway（REST）监听与上游 gRPC 地址。
+type HttpConfig struct {
+	Addr     string `yaml:"addr"`
+	Port     int    `yaml:"port"`
+	Endpoint string `yaml:"endpoint"`
+}
+
+// AddrWithPort 返回 host:port 形式的监听地址。
+func (c HttpConfig) AddrWithPort() string {
+	return fmt.Sprintf("%s:%d", c.Addr, c.Port)
+}
+
+// ControlConfig 是管控面接入配置：Docker Engine 地址、K8s 集群清单与 IAM 判权地址。
+type ControlConfig struct {
+	ApplicationID   int64           `yaml:"application_id"`
+	ApplicationCode string          `yaml:"application_code"`
+	ApplicationName string          `yaml:"application_name"`
+	IAMAddr         string          `yaml:"iam_addr"`
+	DockerHost      string          `yaml:"docker_host"`
+	Clusters        []ClusterConfig `yaml:"clusters"`
+}
+
+// ClusterConfig 是一个 K8s 集群的接入配置；Kubeconfig 只在服务端使用，不下发前端。
+type ClusterConfig struct {
+	Name       string `yaml:"name"`
+	Kubeconfig string `yaml:"kubeconfig"`
+	Context    string `yaml:"context"`
+	Default    bool   `yaml:"default"`
 }
 
 type DatabaseConfig struct {
@@ -151,6 +195,33 @@ func Load(path string) (*Config, error) {
 	}
 	if c.IAM.CSRFCookie == "" {
 		c.IAM.CSRFCookie = "cicd_csrf"
+	}
+	if c.GRpc.Addr == "" {
+		c.GRpc.Addr = "127.0.0.1"
+	}
+	if c.GRpc.Port == 0 {
+		c.GRpc.Port = 9094
+	}
+	if c.Http.Addr == "" {
+		c.Http.Addr = "127.0.0.1"
+	}
+	if c.Http.Port == 0 {
+		c.Http.Port = 8085
+	}
+	if c.Http.Endpoint == "" {
+		c.Http.Endpoint = c.GRpc.AddrWithPort()
+	}
+	if c.Control.ApplicationID == 0 {
+		c.Control.ApplicationID = 5
+	}
+	if c.Control.ApplicationCode == "" {
+		c.Control.ApplicationCode = "cd"
+	}
+	if c.Control.ApplicationName == "" {
+		c.Control.ApplicationName = "持续交付平台"
+	}
+	if c.Control.IAMAddr == "" {
+		c.Control.IAMAddr = "127.0.0.1:9090"
 	}
 	return &c, nil
 }

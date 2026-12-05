@@ -11,7 +11,7 @@ import { PermissionProvider } from '@/shared/hooks/PermissionProvider';
 
 interface AuthWrapperProps {
   /** 受保护区所属控制台；由所在路由子树决定（统一登录后不再由登录页锁定） */
-  consoleKind: 'iam' | 'sender' | 'flow' | 'home';
+  consoleKind: 'iam' | 'sender' | 'flow' | 'home' | 'cd';
   children: ReactNode;
 }
 

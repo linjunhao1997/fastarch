@@ -1,0 +1,292 @@
+syntax = "proto3";
+
+package cd.v1;
+
+option go_package = "github.com/linjunhao1997/idl/pb/cd;cd_v1";
+option java_multiple_files = true;
+option java_package = "com.cd.v1";
+
+import "buf/validate/validate.proto";
+import "cd/container.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+// Kubernetes 管控面（cd 宿主）：按「集群 → 命名空间 → 工作负载 → Pod」四层组织，
+// 集群来自服务端配置（每个集群一份 kubeconfig），全量操作走原生 client-go。
+service ClusterService {
+  rpc ListClusters(google.protobuf.Empty) returns (ListClustersResponse) {
+    option (google.api.http) = {
+      get: "/cd/clusters"
+    };
+  }
+
+  // 集群概览：节点/命名空间/工作负载/Pod 计数与 API Server 版本。
+  rpc GetClusterSummary(ClusterRef) returns (ClusterSummary) {
+    option (google.api.http) = {
+      get: "/cd/clusters/{cluster}/summary"
+    };
+  }
+
+  rpc ListNamespaces(ClusterRef) returns (ListNamespacesResponse) {
+    option (google.api.http) = {
+      get: "/cd/clusters/{cluster}/namespaces"
+    };
+  }
+
+  rpc ListNodes(ClusterRef) returns (ListNodesResponse) {
+    option (google.api.http) = {
+      get: "/cd/clusters/{cluster}/nodes"
+    };
+  }
+
+  // 工作负载：支持 deployment / statefulset / daemonset 三种类型。
+  rpc ListWorkloads(ListWorkloadsRequest) returns (ListWorkloadsResponse) {
+    option (google.api.http) = {
+      get: "/cd/clusters/{cluster}/namespaces/{namespace}/workloads"
+    };
+  }
+
+  rpc CreateWorkload(CreateWorkloadRequest) returns (Workload) {
+    option (google.api.http) = {
+      post: "/cd/clusters/{cluster}/namespaces/{namespace}/workloads"
+      body: "*"
+    };
+  }
+
+  rpc ScaleWorkload(ScaleWorkloadRequest) returns (Workload) {
+    option (google.api.http) = {
+      post: "/cd/clusters/{cluster}/namespaces/{namespace}/workloads/{name}/scale"
+      body: "*"
+    };
+  }
+
+  // 滚动重启：写入重启注解触发控制器重建 Pod，不发新版本。
+  rpc RestartWorkload(WorkloadRef) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/cd/clusters/{cluster}/namespaces/{namespace}/workloads/{name}/restart"
+    };
+  }
+
+  rpc DeleteWorkload(WorkloadRef) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      delete: "/cd/clusters/{cluster}/namespaces/{namespace}/workloads/{name}"
+    };
+  }
+
+  rpc ListPods(ListPodsRequest) returns (ListPodsResponse) {
+    option (google.api.http) = {
+      get: "/cd/clusters/{cluster}/namespaces/{namespace}/pods"
+    };
+  }
+
+  rpc DeletePod(PodRef) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      delete: "/cd/clusters/{cluster}/namespaces/{namespace}/pods/{name}"
+    };
+  }
+
+  // Pod 日志：服务端流，逐行下发。
+  rpc StreamPodLogs(StreamPodLogsRequest) returns (stream LogLine) {
+    option (google.api.http) = {
+      get: "/cd/clusters/{cluster}/namespaces/{namespace}/pods/{name}/logs"
+    };
+  }
+
+  // Pod 内一次性执行命令（不支持交互式 shell）。
+  rpc ExecPod(ExecPodRequest) returns (ExecResult) {
+    option (google.api.http) = {
+      post: "/cd/clusters/{cluster}/namespaces/{namespace}/pods/{name}/exec"
+      body: "*"
+    };
+  }
+
+  rpc ListEvents(ListEventsRequest) returns (ListEventsResponse) {
+    option (google.api.http) = {
+      get: "/cd/clusters/{cluster}/namespaces/{namespace}/events"
+    };
+  }
+}
+
+message ClusterRef {
+  string cluster = 1 [(buf.validate.field).required = true];
+}
+
+message Cluster {
+  string name = 1;
+  // API Server 地址（脱敏后展示）
+  string server = 2;
+  string version = 3;
+  // ok / unreachable
+  string status = 4;
+  bool is_default = 5;
+}
+
+message ListClustersResponse {
+  repeated Cluster items = 1;
+}
+
+message ClusterSummary {
+  string cluster = 1;
+  int32 nodes = 2;
+  int32 namespaces = 3;
+  int32 workloads = 4;
+  int32 pods = 5;
+  int32 pods_running = 6;
+  string version = 7;
+  string server = 8;
+}
+
+message Namespace {
+  string name = 1;
+  // Active / Terminating
+  string status = 2;
+  string created = 3;
+}
+
+message ListNamespacesResponse {
+  repeated Namespace items = 1;
+}
+
+message Node {
+  string name = 1;
+  string status = 2;
+  repeated string roles = 3;
+  string version = 4;
+  string internal_ip = 5;
+  string os_image = 6;
+  string container_runtime = 7;
+  string created = 8;
+  bool schedulable = 9;
+}
+
+message ListNodesResponse {
+  repeated Node items = 1;
+}
+
+message Workload {
+  string cluster = 1;
+  string namespace = 2;
+  // deployment / statefulset / daemonset
+  string kind = 3;
+  string name = 4;
+  int32 desired_replicas = 5;
+  int32 ready_replicas = 6;
+  int32 available_replicas = 7;
+  repeated string images = 8;
+  string created = 9;
+  map<string, string> labels = 10;
+}
+
+message ListWorkloadsRequest {
+  string cluster = 1 [(buf.validate.field).required = true];
+  string namespace = 2 [(buf.validate.field).required = true];
+  // 空表示全部类型。
+  string kind = 3;
+}
+
+message ListWorkloadsResponse {
+  repeated Workload items = 1;
+  int32 total = 2;
+}
+
+message CreateWorkloadRequest {
+  string cluster = 1 [(buf.validate.field).required = true];
+  string namespace = 2 [(buf.validate.field).required = true];
+  string name = 3 [(buf.validate.field).required = true];
+  string image = 4 [(buf.validate.field).required = true];
+  int32 replicas = 5;
+  int32 container_port = 6;
+  map<string, string> labels = 7;
+  map<string, string> env = 8;
+}
+
+message WorkloadRef {
+  string cluster = 1 [(buf.validate.field).required = true];
+  string namespace = 2 [(buf.validate.field).required = true];
+  string name = 3 [(buf.validate.field).required = true];
+  // 空表示 deployment
+  string kind = 4;
+}
+
+message ScaleWorkloadRequest {
+  string cluster = 1 [(buf.validate.field).required = true];
+  string namespace = 2 [(buf.validate.field).required = true];
+  string name = 3 [(buf.validate.field).required = true];
+  string kind = 4;
+  int32 replicas = 5;
+}
+
+message Pod {
+  string cluster = 1;
+  string namespace = 2;
+  string name = 3;
+  // Pending / Running / Succeeded / Failed / Unknown
+  string phase = 4;
+  string node = 5;
+  string ip = 6;
+  int32 restart_count = 7;
+  repeated string images = 8;
+  string created = 9;
+  string status_reason = 10;
+}
+
+message ListPodsRequest {
+  string cluster = 1 [(buf.validate.field).required = true];
+  string namespace = 2 [(buf.validate.field).required = true];
+  // 按工作负载名称前缀/标签过滤，空表示该命名空间全部。
+  string workload = 3;
+}
+
+message ListPodsResponse {
+  repeated Pod items = 1;
+  int32 total = 2;
+}
+
+message PodRef {
+  string cluster = 1 [(buf.validate.field).required = true];
+  string namespace = 2 [(buf.validate.field).required = true];
+  string name = 3 [(buf.validate.field).required = true];
+  // 多容器 Pod 时指定容器，空表示第一个。
+  string container = 4;
+}
+
+message StreamPodLogsRequest {
+  string cluster = 1 [(buf.validate.field).required = true];
+  string namespace = 2 [(buf.validate.field).required = true];
+  string name = 3 [(buf.validate.field).required = true];
+  string container = 4;
+  int32 tail = 5;
+  bool timestamps = 6;
+  bool follow = 7;
+}
+
+message ExecPodRequest {
+  string cluster = 1 [(buf.validate.field).required = true];
+  string namespace = 2 [(buf.validate.field).required = true];
+  string name = 3 [(buf.validate.field).required = true];
+  string container = 4;
+  repeated string command = 5 [(buf.validate.field).repeated = {min_items: 1}];
+  int32 timeout_seconds = 6;
+}
+
+message ListEventsRequest {
+  string cluster = 1 [(buf.validate.field).required = true];
+  string namespace = 2;
+  int32 limit = 3;
+}
+
+message K8sEvent {
+  string time = 1;
+  // Normal / Warning
+  string type = 2;
+  string reason = 3;
+  // Pod/Deployment 等对象引用，形如 "Pod/api-xxx"
+  string object = 4;
+  string message = 5;
+  int64 count = 6;
+  string namespace = 7;
+}
+
+message ListEventsResponse {
+  repeated K8sEvent items = 1;
+}

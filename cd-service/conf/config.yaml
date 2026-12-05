@@ -35,3 +35,29 @@ runtime:
   image_prefix: "cicd"
   base_image: "docker.1ms.run/library/nginx:alpine"
   command_timeout_seconds: 300
+
+# ---- 管控面（cd 控制台）：proto + grpc-gateway + admin-web /cd 切片 ----
+grpc:
+  addr: "127.0.0.1"
+  port: 9094
+
+http:
+  addr: "127.0.0.1"
+  port: 8085
+  endpoint: "127.0.0.1:9094"
+
+control:
+  # IAM 中的应用 id / code，与 iam-service 迁移 000023 的种子一致
+  application_id: 5
+  application_code: "cd"
+  application_name: "持续交付平台"
+  # 入站判权走 IAM gRPC（CheckPermission），仅需登录态的方法在 control.AuthOnlyMethods 里
+  iam_addr: "127.0.0.1:9090"
+  # 本机 Docker Engine（WSL2 里 dockerd 暴露到 127.0.0.1:2375）
+  docker_host: "tcp://127.0.0.1:2375"
+  # K8s 集群清单：每项一份 kubeconfig，kubeconfig 不进前端、不下发 API
+  clusters:
+    - name: "local-kind"
+      kubeconfig: "D:\\wsl\\k8s-kind\\kubeconfig-dev.yaml"
+      context: "kind-dev"
+      default: true

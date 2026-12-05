@@ -106,6 +106,40 @@ export const PERMISSIONS = {
   homeDictCreate: 'home.dict.create',
   homeDictUpdate: 'home.dict.update',
   homeDictDelete: 'home.dict.delete',
+  // cd 模块（与 cd-service/pkg/control/method_permissions.go 对齐）
+  cdContainerList: 'cd.container.list',
+  cdContainerGet: 'cd.container.get',
+  cdContainerStart: 'cd.container.start',
+  cdContainerStop: 'cd.container.stop',
+  cdContainerRestart: 'cd.container.restart',
+  cdContainerRemove: 'cd.container.remove',
+  cdContainerLogs: 'cd.container.logs',
+  cdContainerExec: 'cd.container.exec',
+  cdImageList: 'cd.image.list',
+  cdImageRemove: 'cd.image.remove',
+  cdImageBuild: 'cd.image.build',
+  cdClusterList: 'cd.cluster.list',
+  cdClusterSummary: 'cd.cluster.summary',
+  cdNamespaceList: 'cd.namespace.list',
+  cdNodeList: 'cd.node.list',
+  cdWorkloadList: 'cd.workload.list',
+  cdWorkloadCreate: 'cd.workload.create',
+  cdWorkloadScale: 'cd.workload.scale',
+  cdWorkloadRestart: 'cd.workload.restart',
+  cdWorkloadDelete: 'cd.workload.delete',
+  cdPodList: 'cd.pod.list',
+  cdPodDelete: 'cd.pod.delete',
+  cdPodLogs: 'cd.pod.logs',
+  cdPodExec: 'cd.pod.exec',
+  cdEventList: 'cd.event.list',
+  cdMenuList: 'cd.menu.list',
+  cdMenuCreate: 'cd.menu.create',
+  cdMenuUpdate: 'cd.menu.update',
+  cdMenuDelete: 'cd.menu.delete',
+  cdDictList: 'cd.dict.list',
+  cdDictCreate: 'cd.dict.create',
+  cdDictUpdate: 'cd.dict.update',
+  cdDictDelete: 'cd.dict.delete',
 } as const;
 
 /**
@@ -118,6 +152,7 @@ export const MENU_MODULE_CODES: Record<ConsoleKinds, { create: string; update: s
   sender: { create: 'sender.menu.create', update: 'sender.menu.update', delete: 'sender.menu.delete' },
   flow: { create: 'flow.menu.create', update: 'flow.menu.update', delete: 'flow.menu.delete' },
   home: { create: 'home.menu.create', update: 'home.menu.update', delete: 'home.menu.delete' },
+  cd: { create: 'cd.menu.create', update: 'cd.menu.update', delete: 'cd.menu.delete' },
 };
 
 export const DICT_MODULE_CODES: Record<ConsoleKinds, { create: string; update: string; delete: string }> = {
@@ -125,4 +160,5 @@ export const DICT_MODULE_CODES: Record<ConsoleKinds, { create: string; update: s
   sender: { create: 'sender.dict.create', update: 'sender.dict.update', delete: 'sender.dict.delete' },
   flow: { create: 'flow.dict.create', update: 'flow.dict.update', delete: 'flow.dict.delete' },
   home: { create: 'home.dict.create', update: 'home.dict.update', delete: 'home.dict.delete' },
+  cd: { create: 'cd.dict.create', update: 'cd.dict.update', delete: 'cd.dict.delete' },
 };
