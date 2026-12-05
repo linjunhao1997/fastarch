@@ -32,10 +32,27 @@ curl.exe -b ck.txt http://127.0.0.1:8085/cd/pipelines
 ```
 
 首次启动会自动执行迁移（`pkg/migrate/migrations` 内嵌），写入演示流水线 `demo-web`
-与环境 `dev`(8088)、`prod`(8089)；新迁移 `000006_release.sql` 追加发布菜单。
+与环境 `dev`(8088)、`prod`(8089)；`000006_release.sql` 追加发布菜单，
+`000007_run_stage.sql` 建 `t_run_stage` 阶段表。
 
 前端：在 `frontend-service/admin-web` 执行 `pnpm dev`，打开 `/cd/pipelines` 与 `/cd/releases`
-（vite 把 `/cd` 代理到 8085）。
+（vite 把 `/cd` 代理到 8085）。流水线页支持新建/编辑/停用；运行详情展示分阶段时间线。
+
+## 流水线配置（M0）
+
+- 新建：`POST /cd/pipelines`，body 为完整配置；`code` 创建后不可改。
+- 更新：`PUT /cd/pipelines/{code}`，body 直接是配置对象（不含 code 包装层）。
+  `webhook_secret` 留空表示保留原密钥，页面只显示是否已配置。
+- 停用：`POST /cd/pipelines/{code}/disable`，保留历史运行与审计，不做硬删除；
+  有 `pending/running/awaiting_approval` 运行时会拒绝停用。
+- 校验：`code` 匹配 `^[A-Za-z0-9._-]{1,64}$` 且唯一；`image` 非空且无空白；
+  `build_context` 必须在 `server.work_dir` 内且不能含 `..`；端口 1–65535；
+  `health_path` 为空按 `/healthz`、非空必须以 `/` 开头；版本策略仅 `commit|tag`；
+  Webhook 密钥非空时至少 16 位。
+- 运行阶段写入 `t_run_stage`（`build/approval/deploy/verify/rollback`），
+  阶段日志按开始偏移量切片；`t_run.log` 仍保留完整日志。旧运行没有阶段行，
+  详情返回空 `stages`，页面回退显示“历史运行 + 完整日志”。
+
 
 ## 发起一次发布
 
@@ -98,7 +115,7 @@ curl.exe -i -X POST -H "X-GitHub-Event: push" -H "X-Hub-Signature-256: $sig" `
 
 ## 权限码（IAM 应用 `cd`）
 
-发布链路共 7 个权限码（迁移 `iam-service/pkg/migration/migrations/000024_cd_release.up.sql`，
+发布链路共 8 个权限码（`000024_cd_release.up.sql` 与 `000025_cd_pipeline.up.sql`，
 已绑定 `cd_admin`）：
 
 | 权限码 | 覆盖接口 |
@@ -110,9 +127,10 @@ curl.exe -i -X POST -H "X-GitHub-Event: push" -H "X-Hub-Signature-256: $sig" `
 | `cd.release.reject` | 拒绝审批 |
 | `cd.release.rollback` | 环境回滚 |
 | `cd.webhook.list` | Webhook 审计列表 |
+| `cd.pipeline.manage` | 新建 / 更新 / 停用流水线 |
 
 未登录 / 无权限统一由 IAM 判权拦截器拒绝（fail-closed）；不再有 Basic 兜底、`cicd_session`
-Cookie、CSRF、审批人白名单，操作者与审批人取 IAM 账号 id。
+Cookie、CSRF、审批人白名单，操作者与审批人取 IAM 用户名。
 
 ## API（grpc-gateway，网关 8085）
 
@@ -121,10 +139,13 @@ Cookie、CSRF、审批人白名单，操作者与审批人取 IAM 账号 id。
 | GET | `/healthz` | 存活探针，免鉴权，返回 `ok` |
 | POST | `/api/webhooks/git/{code}` | GitHub/GitLab Webhook，独立验签（非 gRPC） |
 | GET | `/cd/pipelines` | 流水线列表（含 Webhook 触发配置，密钥不下发） |
+| POST | `/cd/pipelines` | 新建流水线（body 为完整配置） |
+| PUT | `/cd/pipelines/{code}` | 更新流水线（code 不可改；secret 留空保留） |
+| POST | `/cd/pipelines/{code}/disable` | 停用流水线（保留历史审计） |
 | GET | `/cd/environments` | 环境及当前/上一版本 |
 | GET | `/cd/runs?limit=` | 运行记录 |
 | POST | `/cd/runs` | 发起发布 `{pipeline,environment,version}` |
-| GET | `/cd/runs/{id}` | 运行详情（含完整阶段日志与审批） |
+| GET | `/cd/runs/{id}` | 运行详情（含 `stages` 阶段时间线、阶段日志与审批） |
 | POST | `/cd/runs/{id}/approve` | 批准，body `{"comment":"…"}` |
 | POST | `/cd/runs/{id}/reject` | 拒绝，body `{"comment":"…"}` |
 | POST | `/cd/environments/{code}/rollback` | 回滚到上一版本 |
@@ -146,8 +167,9 @@ rollback = 新的一条 kind=rollback 记录，只做 deploy/verify
 
 同一环境同一时刻只允许一条进行中的运行（进程内互斥锁 + DB 活跃检查，冲突返回 409）。
 `serve` / `grpc` 启动时会把遗留的 `pending/running/awaiting_approval` 运行标记为 `failed`，
-错误信息为 `interrupted by platform restart`；仅承接 Webhook 的网关进程使用
-`release.NewManagerQuiet`，不会误伤在途运行。
+错误信息为 `interrupted by platform restart`，并把仍为 `running` 的阶段置为 `failed`；
+仅承接 Webhook 的网关进程使用 `release.NewManagerQuiet`，不会误伤在途运行。
+`t_run_stage.status` 取值 `pending/running/succeeded/failed/skipped`，`run.stage` 只是摘要。
 
 ## 目录
 
@@ -156,10 +178,10 @@ cd-service/
 ├── main.go                 进程入口（转 cmd.Execute）
 ├── cmd/root.go             cobra：serve/grpc/http 子命令与依赖装配
 ├── conf/                   配置加载与 config.yaml
-├── pkg/model/              6 张表：流水线/环境/运行/发布指针/审批/Webhook 审计
-├── pkg/migrate/            内嵌 SQL 迁移与演示种子（含 000005 管控面、000006 发布菜单）
+├── pkg/model/              7 张表：流水线/环境/运行/运行阶段/发布指针/审批/Webhook 审计
+├── pkg/migrate/            内嵌 SQL 迁移与演示种子（含 000005 管控面、000006 发布菜单、000007 阶段表）
 ├── pkg/runner/             Runner 接口 + wslc 实现（build/deploy/verify/stop）
-├── pkg/release/            发布状态机、审批、回滚、并发控制、失败恢复
+├── pkg/release/            发布状态机、审批、回滚、并发控制、失败恢复、阶段写入
 ├── pkg/gitwebhook/         GitHub/GitLab 验签、payload 解析、分支/仓库匹配
 ├── pkg/runtime/docker/     Docker Engine HTTP 客户端（日志解复用/exec/tar 构建）
 ├── pkg/runtime/k8s/        client-go 适配层（工作负载/Pod/日志/SPDY exec）

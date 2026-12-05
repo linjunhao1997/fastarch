@@ -40,6 +40,9 @@ type Manager struct {
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
+
+	stageIDs     map[int64]int64
+	stageOffsets map[int64]int
 }
 
 type RunDetail struct {
@@ -47,6 +50,7 @@ type RunDetail struct {
 	Pipeline    model.Pipeline    `json:"pipeline"`
 	Environment model.Environment `json:"environment"`
 	Approval    *model.Approval   `json:"approval,omitempty"`
+	Stages      []model.RunStage  `json:"stages"`
 }
 
 func NewManager(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
@@ -58,7 +62,10 @@ func NewManager(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
 // NewManagerQuiet 只装配依赖，不做启动恢复；供仅承接 Webhook 的网关进程使用，
 // 避免把 gRPC 进程正在执行的发布误标为 interrupted。
 func NewManagerQuiet(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
-	return &Manager{db: db, runner: r, cfg: cfg, locks: map[string]*sync.Mutex{}}
+	return &Manager{
+		db: db, runner: r, cfg: cfg, locks: map[string]*sync.Mutex{},
+		stageIDs: map[int64]int64{}, stageOffsets: map[int64]int{},
+	}
 }
 
 func (m *Manager) envLock(code string) *sync.Mutex {
@@ -74,6 +81,7 @@ func (m *Manager) envLock(code string) *sync.Mutex {
 
 func (m *Manager) recoverInterrupted() {
 	now := time.Now()
+	m.failInterruptedStages(now)
 	res := m.db.Model(&model.Run{}).
 		Where("status IN ?", []string{model.RunStatusPending, model.RunStatusRunning, model.RunStatusAwaitingApproval}).
 		Updates(map[string]any{
@@ -187,6 +195,10 @@ func (m *Manager) RunDetail(id int64) (*RunDetail, error) {
 	_ = m.db.First(&e, r.EnvironmentID).Error
 	var a model.Approval
 	detail := &RunDetail{Run: r, Pipeline: p, Environment: e}
+	var stages []model.RunStage
+	if err := m.db.Where("run_id = ?", r.ID).Find(&stages).Error; err == nil {
+		detail.Stages = stages
+	}
 	if err := m.db.Where("run_id = ?", r.ID).Order("id DESC").First(&a).Error; err == nil {
 		detail.Approval = &a
 	}
@@ -265,6 +277,7 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 	m.setEnvStatus(e.ID, model.EnvStatusDeploying)
 
 	logs := &strings.Builder{}
+	m.beginStage(runID, model.StageBuild, logs)
 	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -277,6 +290,7 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 		m.failRun(runID, model.StageBuild, logs.String(), err, e, false)
 		return
 	}
+	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
 	m.saveLog(runID, logs.String())
 
 	if e.RequiresApproval {
@@ -285,6 +299,7 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 			"status": model.RunStatusAwaitingApproval, "stage": model.StageApproval,
 			"update_time": time.Now(),
 		})
+		m.beginStage(runID, model.StageApproval, logs)
 		m.setEnvStatus(e.ID, model.EnvStatusReady)
 		return
 	}
@@ -293,7 +308,8 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 }
 
 func (m *Manager) deployAndVerify(runID int64, p model.Pipeline, e model.Environment, version, image string, logs *strings.Builder) {
-	m.patchRun(runID, map[string]any{"status": model.RunStatusRunning, "stage": model.StageDeploy, "update_time": time.Now()})
+	m.patchRun(runID, map[string]any{"status": model.RunStatusRunning, "update_time": time.Now()})
+	m.beginStage(runID, model.StageDeploy, logs)
 	m.setEnvStatus(e.ID, model.EnvStatusDeploying)
 
 	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
@@ -311,8 +327,9 @@ func (m *Manager) deployAndVerify(runID int64, p model.Pipeline, e model.Environ
 		m.failRun(runID, model.StageDeploy, logs.String(), err, e, true)
 		return
 	}
+	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
 
-	m.patchRun(runID, map[string]any{"stage": model.StageVerify, "update_time": time.Now()})
+	m.beginStage(runID, model.StageVerify, logs)
 	verifyURL := strings.TrimRight(e.URL, "/") + p.HealthPath
 	err = m.runner.Verify(context.Background(), runner.VerifySpec{URL: verifyURL, Timeout: 20 * time.Second})
 	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verifyURL))
@@ -321,6 +338,7 @@ func (m *Manager) deployAndVerify(runID int64, p model.Pipeline, e model.Environ
 		return
 	}
 	appendLog(logs, fmt.Sprintf("[verify] 健康检查通过：%s\n", verifyURL))
+	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
 	m.completeRun(runID, p, e, version, image, logs.String())
 }
 
@@ -356,6 +374,7 @@ func (m *Manager) Approve(runID int64, approver, comment string) error {
 	if err != nil {
 		return err
 	}
+	m.endStage(runID, model.StageStatusSucceeded, "", m.logOf(runID))
 	l := m.envLock(e.Code)
 	if !l.TryLock() {
 		return ErrEnvBusy
@@ -378,7 +397,7 @@ func (m *Manager) Reject(runID int64, approver, comment string) error {
 		return ErrStateConflict
 	}
 	now := time.Now()
-	return m.db.Transaction(func(tx *gorm.DB) error {
+	err := m.db.Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&model.Approval{}).Where("run_id = ? AND status = ?", runID, "pending").
 			Updates(map[string]any{"status": "rejected", "approver": approver, "comment": comment, "decided_at": now})
 		if res.Error != nil {
@@ -396,6 +415,15 @@ func (m *Manager) Reject(runID int64, approver, comment string) error {
 			"finished_at": now, "update_time": now,
 		}).Error
 	})
+	if err != nil {
+		return err
+	}
+	msg := "审批拒绝"
+	if strings.TrimSpace(comment) != "" {
+		msg += "：" + strings.TrimSpace(comment)
+	}
+	m.endStage(runID, model.StageStatusFailed, msg, m.logOf(runID))
+	return nil
 }
 
 func (m *Manager) Rollback(envCode, operator string) (*model.Run, error) {
@@ -427,7 +455,7 @@ func (m *Manager) Rollback(envCode, operator string) (*model.Run, error) {
 	r := model.Run{
 		PipelineID: p.ID, EnvironmentID: e.ID, Kind: model.KindRollback,
 		Version: prev.Version, Image: prev.Image,
-		Status: model.RunStatusRunning, Stage: model.StageDeploy,
+		Status: model.RunStatusRunning, Stage: model.StageRollback,
 		Operator: operator, StartedAt: &now, CreateTime: now, UpdateTime: now,
 	}
 	if err := m.db.Create(&r).Error; err != nil {
@@ -441,6 +469,7 @@ func (m *Manager) Rollback(envCode, operator string) (*model.Run, error) {
 func (m *Manager) executeRollback(runID int64, p model.Pipeline, e model.Environment, prev model.Release, l *sync.Mutex) {
 	defer l.Unlock()
 	logs := &strings.Builder{}
+	m.beginStage(runID, model.StageRollback, logs)
 	m.setEnvStatus(e.ID, model.EnvStatusDeploying)
 
 	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
@@ -452,9 +481,11 @@ func (m *Manager) executeRollback(runID int64, p model.Pipeline, e model.Environ
 	cancel()
 	appendLog(logs, deployLog)
 	if err != nil {
-		m.failRun(runID, model.StageDeploy, logs.String(), err, e, false)
+		m.failRun(runID, model.StageRollback, logs.String(), err, e, false)
 		return
 	}
+	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
+	m.beginStage(runID, model.StageVerify, logs)
 	verifyURL := strings.TrimRight(e.URL, "/") + p.HealthPath
 	err = m.runner.Verify(context.Background(), runner.VerifySpec{URL: verifyURL, Timeout: 20 * time.Second})
 	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verifyURL))
@@ -463,6 +494,7 @@ func (m *Manager) executeRollback(runID int64, p model.Pipeline, e model.Environ
 		return
 	}
 	appendLog(logs, fmt.Sprintf("[verify] 健康检查通过：%s\n", verifyURL))
+	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
 
 	now := time.Now()
 	err = m.db.Transaction(func(tx *gorm.DB) error {
@@ -529,9 +561,10 @@ func (m *Manager) completeRun(runID int64, p model.Pipeline, e model.Environment
 
 func (m *Manager) failRun(runID int64, stage, logs string, cause error, e model.Environment, allowRestore bool) {
 	stageName := map[string]string{
-		model.StageBuild:  "构建",
-		model.StageDeploy: "部署",
-		model.StageVerify: "验证",
+		model.StageBuild:    "构建",
+		model.StageDeploy:   "部署",
+		model.StageVerify:   "验证",
+		model.StageRollback: "回滚部署",
 	}[stage]
 	if stageName == "" {
 		stageName = stage
@@ -540,6 +573,7 @@ func (m *Manager) failRun(runID int64, stage, logs string, cause error, e model.
 	if len(msg) > 1000 {
 		msg = clip(msg, 1000)
 	}
+	m.endStage(runID, model.StageStatusFailed, msg, logs)
 	now := time.Now()
 	m.patchRun(runID, map[string]any{
 		"status": model.RunStatusFailed, "stage": model.StageDone, "log": capLog(logs),

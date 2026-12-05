@@ -26,6 +26,8 @@ import type {
   ListWorkloadsResponse,
   Namespace,
   Node,
+  Pipeline,
+  PipelineInput,
   Pod,
   ReleaseOverview,
   Run,
@@ -323,6 +325,12 @@ export type { Container, Pod };
 
 export const releaseApi = {
   pipelines: () => request<ListPipelinesResponse>('/cd/pipelines'),
+  createPipeline: (body: PipelineInput) =>
+    request<Pipeline>('/cd/pipelines', { method: 'POST', body }),
+  updatePipeline: (code: string, body: PipelineInput) =>
+    request<Pipeline>(`/cd/pipelines/${enc(code)}`, { method: 'PUT', body }),
+  disablePipeline: (code: string) =>
+    request<void>(`/cd/pipelines/${enc(code)}/disable`, { method: 'POST' }),
   environments: () => request<ListEnvironmentsResponse>('/cd/environments'),
   runs: (limit = 10) => request<ListRunsResponse>(query('/cd/runs', { limit })),
   runDetail: (id: number) => request<RunDetail>(`/cd/runs/${id}`),

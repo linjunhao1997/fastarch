@@ -102,6 +102,108 @@
         "tags": [
           "ReleaseService"
         ]
+      },
+      "post": {
+        "summary": "新建流水线（M0：配置可编辑，后续测试/产物/晋级字段在此基础上扩展）。",
+        "operationId": "ReleaseService_CreatePipeline",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Pipeline"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1PipelineInput"
+            }
+          }
+        ],
+        "tags": [
+          "ReleaseService"
+        ]
+      }
+    },
+    "/cd/pipelines/{code}": {
+      "put": {
+        "summary": "更新流水线；code 不变，webhook_secret 留空表示保留原值。",
+        "operationId": "ReleaseService_UpdatePipeline",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Pipeline"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "pipeline",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1PipelineInput"
+            }
+          }
+        ],
+        "tags": [
+          "ReleaseService"
+        ]
+      }
+    },
+    "/cd/pipelines/{code}/disable": {
+      "post": {
+        "summary": "停用流水线：保留历史运行与审计，不做硬删除。",
+        "operationId": "ReleaseService_DisablePipeline",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "type": "object",
+              "properties": {}
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ReleaseService"
+        ]
       }
     },
     "/cd/release-overview": {
@@ -536,6 +638,52 @@
         }
       }
     },
+    "v1PipelineInput": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string"
+        },
+        "buildContext": {
+          "type": "string"
+        },
+        "containerPort": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "healthPath": {
+          "type": "string"
+        },
+        "description": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "repoUrl": {
+          "type": "string"
+        },
+        "branchFilter": {
+          "type": "string"
+        },
+        "versionStrategy": {
+          "type": "string"
+        },
+        "webhookEnvironment": {
+          "type": "string"
+        },
+        "webhookSecret": {
+          "type": "string",
+          "title": "只写不读：更新时留空表示保留原密钥。"
+        }
+      }
+    },
     "v1ReleaseOverview": {
       "type": "object",
       "properties": {
@@ -623,8 +771,43 @@
         },
         "log": {
           "type": "string"
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1RunStage"
+          }
         }
       }
+    },
+    "v1RunStage": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "int64"
+        },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "log": {
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "finishedAt": {
+          "type": "string"
+        }
+      },
+      "title": "RunStage 是一次运行中的阶段快照（build/approval/deploy/verify/rollback）。"
     },
     "v1WebhookEvent": {
       "type": "object",

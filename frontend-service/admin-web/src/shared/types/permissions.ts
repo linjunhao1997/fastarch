@@ -147,6 +147,7 @@ export const PERMISSIONS = {
   cdReleaseReject: 'cd.release.reject',
   cdReleaseRollback: 'cd.release.rollback',
   cdWebhookList: 'cd.webhook.list',
+  cdPipelineManage: 'cd.pipeline.manage',
 } as const;
 
 /**

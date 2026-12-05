@@ -8,6 +8,7 @@ import { Alert, Button, Card, Col, Popconfirm, Row, Space, Statistic, Table, Tag
 import type { TableColumnsType } from 'antd';
 import { releaseApi } from '@/cd/api/cd';
 import type { Environment, Pipeline } from '@/cd/types/cd';
+import PipelineFormDrawer from '@/cd/components/PipelineFormDrawer';
 import { usePermissions } from '@/shared/hooks/permission-context';
 import { PERMISSIONS } from '@/shared/types/permissions';
 
@@ -25,6 +26,8 @@ export default function PipelinesPage() {
   const { hasPermission } = usePermissions();
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState('');
+  const [formOpen, setFormOpen] = useState(false);
+  const [editing, setEditing] = useState<Pipeline | null>(null);
 
   const overviewQuery = useQuery({
     queryKey: ['cd', 'release-overview'],
@@ -56,6 +59,16 @@ export default function PipelinesPage() {
     onError: (e: Error) => setNotice(e.message),
   });
 
+  const disablePipeline = useMutation({
+    mutationFn: (code: string) => releaseApi.disablePipeline(code),
+    onSuccess: (_, code) => {
+      setNotice(`流水线 ${code} 已停用`);
+      void queryClient.invalidateQueries({ queryKey: ['cd', 'pipelines'] });
+      void queryClient.invalidateQueries({ queryKey: ['cd', 'release-overview'] });
+    },
+    onError: (e: Error) => setNotice(e.message),
+  });
+
   const pipelineColumns: TableColumnsType<Pipeline> = [
     { title: '流水线', dataIndex: 'code', key: 'code', width: 160, render: (v: string, r) => (
       <Space direction="vertical" size={0}>
@@ -81,6 +94,29 @@ export default function PipelinesPage() {
     { title: '状态', dataIndex: 'enabled', key: 'enabled', width: 90, render: (v: boolean) => (
       <Tag color={v ? 'green' : 'default'}>{v ? '启用' : '停用'}</Tag>
     ) },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 150,
+      render: (_, r) => hasPermission(PERMISSIONS.cdPipelineManage) ? (
+        <Space size="small">
+          <Button size="small" onClick={() => { setEditing(r); setFormOpen(true); }}>
+            编辑
+          </Button>
+          <Popconfirm
+            title={`停用 ${r.code}？`}
+            description="历史运行记录会保留；停用后不能再发起新运行。"
+            okText="停用"
+            disabled={!r.enabled}
+            onConfirm={() => disablePipeline.mutate(r.code)}
+          >
+            <Button size="small" danger disabled={!r.enabled} loading={disablePipeline.isPending}>
+              停用
+            </Button>
+          </Popconfirm>
+        </Space>
+      ) : <Text type="secondary">-</Text>,
+    },
   ];
 
   const envColumns: TableColumnsType<Environment> = [
@@ -137,7 +173,14 @@ export default function PipelinesPage() {
         <Col span={6}><Card><Statistic title="近期运行" value={overviewQuery.data?.runs ?? 0} /></Card></Col>
       </Row>
 
-      <Card title="流水线">
+      <Card
+        title="流水线"
+        extra={hasPermission(PERMISSIONS.cdPipelineManage) ? (
+          <Button type="primary" onClick={() => { setEditing(null); setFormOpen(true); }}>
+            新建流水线
+          </Button>
+        ) : null}
+      >
         <Paragraph type="secondary">
           发布由 wslc 在目标运行时执行；Webhook 触发地址为 <Text code>/api/webhooks/git/&lt;pipeline&gt;</Text>（网关 8085）。
         </Paragraph>
@@ -163,6 +206,16 @@ export default function PipelinesPage() {
           locale={{ emptyText: '暂无环境' }}
         />
       </Card>
+
+      <PipelineFormDrawer
+        open={formOpen}
+        initial={editing}
+        onClose={() => setFormOpen(false)}
+        onSaved={() => {
+          void queryClient.invalidateQueries({ queryKey: ['cd', 'pipelines'] });
+          void queryClient.invalidateQueries({ queryKey: ['cd', 'release-overview'] });
+        }}
+      />
     </Space>
   );
 }

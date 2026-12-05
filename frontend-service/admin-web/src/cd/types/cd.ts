@@ -264,6 +264,35 @@ export interface RunDetail {
   approval?: Approval;
   approvalPending: boolean;
   log: string;
+  stages: RunStage[];
+}
+
+export interface RunStage {
+  id: number;
+  /** build / approval / deploy / verify / rollback */
+  name: string;
+  status: string;
+  log: string;
+  error: string;
+  startedAt: string;
+  finishedAt: string;
+}
+
+export interface PipelineInput {
+  code: string;
+  name: string;
+  image: string;
+  buildContext: string;
+  containerPort: number;
+  healthPath: string;
+  description: string;
+  enabled: boolean;
+  repoUrl: string;
+  branchFilter: string;
+  versionStrategy: string;
+  webhookEnvironment: string;
+  /** 更新时留空表示保留原密钥 */
+  webhookSecret: string;
 }
 
 export interface WebhookEvent {

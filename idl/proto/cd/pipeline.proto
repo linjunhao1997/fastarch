@@ -19,6 +19,29 @@ service ReleaseService {
     };
   }
 
+  // 新建流水线（M0：配置可编辑，后续测试/产物/晋级字段在此基础上扩展）。
+  rpc CreatePipeline(PipelineInput) returns (Pipeline) {
+    option (google.api.http) = {
+      post: "/cd/pipelines"
+      body: "*"
+    };
+  }
+
+  // 更新流水线；code 不变，webhook_secret 留空表示保留原值。
+  rpc UpdatePipeline(UpdatePipelineRequest) returns (Pipeline) {
+    option (google.api.http) = {
+      put: "/cd/pipelines/{code}"
+      body: "pipeline"
+    };
+  }
+
+  // 停用流水线：保留历史运行与审计，不做硬删除。
+  rpc DisablePipeline(DisablePipelineRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/cd/pipelines/{code}/disable"
+    };
+  }
+
   rpc ListEnvironments(google.protobuf.Empty) returns (ListEnvironmentsResponse) {
     option (google.api.http) = {
       get: "/cd/environments"
@@ -103,6 +126,32 @@ message ListPipelinesResponse {
   repeated Pipeline items = 1;
 }
 
+message PipelineInput {
+  string code = 1 [(buf.validate.field).string.max_len = 64];
+  string name = 2 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 128];
+  string image = 3 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 255];
+  string build_context = 4 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 255];
+  int32 container_port = 5 [(buf.validate.field).int32.gte = 1, (buf.validate.field).int32.lte = 65535];
+  string health_path = 6 [(buf.validate.field).string.max_len = 128];
+  string description = 7 [(buf.validate.field).string.max_len = 4096];
+  bool enabled = 8;
+  string repo_url = 9 [(buf.validate.field).string.max_len = 255];
+  string branch_filter = 10 [(buf.validate.field).string.max_len = 255];
+  string version_strategy = 11 [(buf.validate.field).string.max_len = 32];
+  string webhook_environment = 12 [(buf.validate.field).string.max_len = 64];
+  // 只写不读：更新时留空表示保留原密钥。
+  string webhook_secret = 13 [(buf.validate.field).string.max_len = 255];
+}
+
+message UpdatePipelineRequest {
+  string code = 1 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 64];
+  PipelineInput pipeline = 2 [(buf.validate.field).required = true];
+}
+
+message DisablePipelineRequest {
+  string code = 1 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 64];
+}
+
 message Environment {
   string code = 1;
   string name = 2;
@@ -150,6 +199,18 @@ message RunDetail {
   Approval approval = 4;
   bool approval_pending = 5;
   string log = 6;
+  repeated RunStage stages = 7;
+}
+
+// RunStage 是一次运行中的阶段快照（build/approval/deploy/verify/rollback）。
+message RunStage {
+  int64 id = 1;
+  string name = 2;
+  string status = 3;
+  string log = 4;
+  string error = 5;
+  string started_at = 6;
+  string finished_at = 7;
 }
 
 message ListRunsRequest {

@@ -21,6 +21,9 @@ const _ = grpc.SupportPackageIsVersion7
 
 const (
 	ReleaseService_ListPipelines_FullMethodName      = "/cd.v1.ReleaseService/ListPipelines"
+	ReleaseService_CreatePipeline_FullMethodName     = "/cd.v1.ReleaseService/CreatePipeline"
+	ReleaseService_UpdatePipeline_FullMethodName     = "/cd.v1.ReleaseService/UpdatePipeline"
+	ReleaseService_DisablePipeline_FullMethodName    = "/cd.v1.ReleaseService/DisablePipeline"
 	ReleaseService_ListEnvironments_FullMethodName   = "/cd.v1.ReleaseService/ListEnvironments"
 	ReleaseService_ListRuns_FullMethodName           = "/cd.v1.ReleaseService/ListRuns"
 	ReleaseService_GetRun_FullMethodName             = "/cd.v1.ReleaseService/GetRun"
@@ -37,6 +40,12 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ReleaseServiceClient interface {
 	ListPipelines(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListPipelinesResponse, error)
+	// 新建流水线（M0：配置可编辑，后续测试/产物/晋级字段在此基础上扩展）。
+	CreatePipeline(ctx context.Context, in *PipelineInput, opts ...grpc.CallOption) (*Pipeline, error)
+	// 更新流水线；code 不变，webhook_secret 留空表示保留原值。
+	UpdatePipeline(ctx context.Context, in *UpdatePipelineRequest, opts ...grpc.CallOption) (*Pipeline, error)
+	// 停用流水线：保留历史运行与审计，不做硬删除。
+	DisablePipeline(ctx context.Context, in *DisablePipelineRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	ListEnvironments(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListEnvironmentsResponse, error)
 	ListRuns(ctx context.Context, in *ListRunsRequest, opts ...grpc.CallOption) (*ListRunsResponse, error)
 	GetRun(ctx context.Context, in *GetRunRequest, opts ...grpc.CallOption) (*RunDetail, error)
@@ -62,6 +71,33 @@ func NewReleaseServiceClient(cc grpc.ClientConnInterface) ReleaseServiceClient {
 func (c *releaseServiceClient) ListPipelines(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ListPipelinesResponse, error) {
 	out := new(ListPipelinesResponse)
 	err := c.cc.Invoke(ctx, ReleaseService_ListPipelines_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *releaseServiceClient) CreatePipeline(ctx context.Context, in *PipelineInput, opts ...grpc.CallOption) (*Pipeline, error) {
+	out := new(Pipeline)
+	err := c.cc.Invoke(ctx, ReleaseService_CreatePipeline_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *releaseServiceClient) UpdatePipeline(ctx context.Context, in *UpdatePipelineRequest, opts ...grpc.CallOption) (*Pipeline, error) {
+	out := new(Pipeline)
+	err := c.cc.Invoke(ctx, ReleaseService_UpdatePipeline_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *releaseServiceClient) DisablePipeline(ctx context.Context, in *DisablePipelineRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, ReleaseService_DisablePipeline_FullMethodName, in, out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -154,6 +190,12 @@ func (c *releaseServiceClient) GetReleaseOverview(ctx context.Context, in *empty
 // for forward compatibility
 type ReleaseServiceServer interface {
 	ListPipelines(context.Context, *emptypb.Empty) (*ListPipelinesResponse, error)
+	// 新建流水线（M0：配置可编辑，后续测试/产物/晋级字段在此基础上扩展）。
+	CreatePipeline(context.Context, *PipelineInput) (*Pipeline, error)
+	// 更新流水线；code 不变，webhook_secret 留空表示保留原值。
+	UpdatePipeline(context.Context, *UpdatePipelineRequest) (*Pipeline, error)
+	// 停用流水线：保留历史运行与审计，不做硬删除。
+	DisablePipeline(context.Context, *DisablePipelineRequest) (*emptypb.Empty, error)
 	ListEnvironments(context.Context, *emptypb.Empty) (*ListEnvironmentsResponse, error)
 	ListRuns(context.Context, *ListRunsRequest) (*ListRunsResponse, error)
 	GetRun(context.Context, *GetRunRequest) (*RunDetail, error)
@@ -174,6 +216,15 @@ type UnimplementedReleaseServiceServer struct {
 
 func (UnimplementedReleaseServiceServer) ListPipelines(context.Context, *emptypb.Empty) (*ListPipelinesResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListPipelines not implemented")
+}
+func (UnimplementedReleaseServiceServer) CreatePipeline(context.Context, *PipelineInput) (*Pipeline, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreatePipeline not implemented")
+}
+func (UnimplementedReleaseServiceServer) UpdatePipeline(context.Context, *UpdatePipelineRequest) (*Pipeline, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdatePipeline not implemented")
+}
+func (UnimplementedReleaseServiceServer) DisablePipeline(context.Context, *DisablePipelineRequest) (*emptypb.Empty, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DisablePipeline not implemented")
 }
 func (UnimplementedReleaseServiceServer) ListEnvironments(context.Context, *emptypb.Empty) (*ListEnvironmentsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListEnvironments not implemented")
@@ -228,6 +279,60 @@ func _ReleaseService_ListPipelines_Handler(srv interface{}, ctx context.Context,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ReleaseServiceServer).ListPipelines(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReleaseService_CreatePipeline_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PipelineInput)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).CreatePipeline(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_CreatePipeline_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).CreatePipeline(ctx, req.(*PipelineInput))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReleaseService_UpdatePipeline_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdatePipelineRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).UpdatePipeline(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_UpdatePipeline_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).UpdatePipeline(ctx, req.(*UpdatePipelineRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ReleaseService_DisablePipeline_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DisablePipelineRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).DisablePipeline(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_DisablePipeline_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).DisablePipeline(ctx, req.(*DisablePipelineRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -404,6 +509,18 @@ var ReleaseService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListPipelines",
 			Handler:    _ReleaseService_ListPipelines_Handler,
+		},
+		{
+			MethodName: "CreatePipeline",
+			Handler:    _ReleaseService_CreatePipeline_Handler,
+		},
+		{
+			MethodName: "UpdatePipeline",
+			Handler:    _ReleaseService_UpdatePipeline_Handler,
+		},
+		{
+			MethodName: "DisablePipeline",
+			Handler:    _ReleaseService_DisablePipeline_Handler,
 		},
 		{
 			MethodName: "ListEnvironments",

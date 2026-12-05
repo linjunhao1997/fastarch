@@ -15,7 +15,14 @@ const (
 	StageApproval = "approval"
 	StageDeploy   = "deploy"
 	StageVerify   = "verify"
+	StageRollback = "rollback"
 	StageDone     = "done"
+
+	StageStatusPending   = "pending"
+	StageStatusRunning   = "running"
+	StageStatusSucceeded = "succeeded"
+	StageStatusFailed    = "failed"
+	StageStatusSkipped   = "skipped"
 
 	KindRelease  = "release"
 	KindRollback = "rollback"
@@ -88,6 +95,22 @@ type Run struct {
 }
 
 func (Run) TableName() string { return "t_run" }
+
+// RunStage 是运行的分阶段执行记录；删除策略: 随运行记录保留，不单独删除。
+type RunStage struct {
+	ID         int64      `gorm:"column:id;primaryKey" json:"id"`
+	RunID      int64      `gorm:"column:run_id;index" json:"run_id"`
+	Name       string     `gorm:"column:name;size:32" json:"name"`
+	Status     string     `gorm:"column:status;size:32" json:"status"`
+	Log        string     `gorm:"column:log;type:longtext" json:"log"`
+	Error      string     `gorm:"column:error;type:text" json:"error"`
+	StartedAt  *time.Time `gorm:"column:started_at" json:"started_at"`
+	FinishedAt *time.Time `gorm:"column:finished_at" json:"finished_at"`
+	CreateTime time.Time  `gorm:"column:create_time" json:"create_time"`
+	UpdateTime time.Time  `gorm:"column:update_time" json:"update_time"`
+}
+
+func (RunStage) TableName() string { return "t_run_stage" }
 
 type Release struct {
 	ID            int64     `gorm:"column:id;primaryKey" json:"id"`

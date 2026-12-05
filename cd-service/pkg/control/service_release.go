@@ -27,13 +27,14 @@ const (
 // ReleaseService 实现 cd.v1.ReleaseService：把原 8084 发布控制台的流水线、
 // 环境、运行记录、审批/拒绝、回滚与 Webhook 审计搬进管控面。
 type ReleaseService struct {
-	mgr *release.Manager
-	db  *gorm.DB
+	mgr     *release.Manager
+	db      *gorm.DB
+	workDir string
 }
 
 // NewReleaseService 构造发布链路服务。
-func NewReleaseService(mgr *release.Manager, db *gorm.DB) *ReleaseService {
-	return &ReleaseService{mgr: mgr, db: db}
+func NewReleaseService(mgr *release.Manager, db *gorm.DB, workDir string) *ReleaseService {
+	return &ReleaseService{mgr: mgr, db: db, workDir: workDir}
 }
 
 func (s *ReleaseService) ListPipelines(ctx context.Context, _ *emptypb.Empty) (*cd_v1.ListPipelinesResponse, error) {
@@ -91,6 +92,7 @@ func (s *ReleaseService) GetRun(ctx context.Context, req *cd_v1.GetRunRequest) (
 		Pipeline:    toPBPipeline(d.Pipeline),
 		Environment: toPBEnvironment(d.Environment),
 		Log:         d.Run.Log,
+		Stages:      toPBRunStages(d.Stages),
 	}
 	if d.Approval != nil {
 		out.Approval = &cd_v1.Approval{
@@ -257,6 +259,22 @@ func toPBRun(r model.Run, pipelines, envs map[int64]string) *cd_v1.Run {
 		FinishedAt:  formatTimePtr(r.FinishedAt),
 		CreateTime:  r.CreateTime.Format(timeLayout),
 	}
+}
+
+func toPBRunStages(stages []model.RunStage) []*cd_v1.RunStage {
+	out := make([]*cd_v1.RunStage, 0, len(stages))
+	for _, st := range stages {
+		out = append(out, &cd_v1.RunStage{
+			Id:         st.ID,
+			Name:       st.Name,
+			Status:     st.Status,
+			Log:        st.Log,
+			Error:      st.Error,
+			StartedAt:  formatTimePtr(st.StartedAt),
+			FinishedAt: formatTimePtr(st.FinishedAt),
+		})
+	}
+	return out
 }
 
 func formatTimePtr(t *time.Time) string {

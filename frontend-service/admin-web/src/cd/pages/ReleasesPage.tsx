@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Alert, Button, Card, Descriptions, Drawer, Form, Input, Modal, Select, Space, Table, Tag, Typography,
+  Alert, Button, Card, Descriptions, Drawer, Form, Input, Modal, Select, Space, Steps, Table, Tag, Typography,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { releaseApi } from '@/cd/api/cd';
@@ -37,12 +37,30 @@ const webhookColor = (status: string) => {
   }
 };
 
+const stageLabel: Record<string, string> = {
+  build: '构建',
+  approval: '审批',
+  deploy: '部署',
+  verify: '健康检查',
+  rollback: '回滚部署',
+};
+
+const stageStepStatus = (status: string) => {
+  switch (status) {
+    case 'succeeded': return 'finish' as const;
+    case 'failed': return 'error' as const;
+    case 'running': return 'process' as const;
+    default: return 'wait' as const;
+  }
+};
+
 export default function ReleasesPage() {
   const { hasPermission } = usePermissions();
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [detailId, setDetailId] = useState<number | null>(null);
+  const [stageId, setStageId] = useState<number | null>(null);
   const [rejectId, setRejectId] = useState<number | null>(null);
   const [rejectComment, setRejectComment] = useState('');
   const [form] = Form.useForm<{ pipeline: string; environment: string; version: string }>();
@@ -254,41 +272,95 @@ export default function ReleasesPage() {
 
       <Drawer
         title={detailId ? `运行 #${detailId}` : '运行详情'}
-        width={720}
+        width={760}
         open={detailId !== null}
-        onClose={() => setDetailId(null)}
+        onClose={() => { setDetailId(null); setStageId(null); }}
       >
-        {detailQuery.data ? (
-          <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-            <Descriptions size="small" column={2} bordered>
-              <Descriptions.Item label="流水线">{detailQuery.data.run.pipeline}</Descriptions.Item>
-              <Descriptions.Item label="环境">{detailQuery.data.run.environment}</Descriptions.Item>
-              <Descriptions.Item label="版本">{detailQuery.data.run.version}</Descriptions.Item>
-              <Descriptions.Item label="镜像">{detailQuery.data.run.image || '-'}</Descriptions.Item>
-              <Descriptions.Item label="状态">
-                <Tag color={runColor(detailQuery.data.run.status)}>{detailQuery.data.run.status}</Tag>
-                {detailQuery.data.run.stage}
-              </Descriptions.Item>
-              <Descriptions.Item label="类型">{detailQuery.data.run.kind}</Descriptions.Item>
-              <Descriptions.Item label="操作人">{detailQuery.data.run.operator || '-'}</Descriptions.Item>
-              <Descriptions.Item label="审批">
-                {detailQuery.data.approval
-                  ? `${detailQuery.data.approval.status} · ${detailQuery.data.approval.approver || '-'}`
-                  : '无需审批'}
-              </Descriptions.Item>
-              {detailQuery.data.run.error ? (
-                <Descriptions.Item label="错误" span={2}>
-                  <Text type="danger">{detailQuery.data.run.error}</Text>
+        {detailQuery.data ? (() => {
+          const stages = detailQuery.data.stages ?? [];
+          const selected = stages.find((s) => s.id === stageId);
+          return (
+            <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+              <Descriptions size="small" column={2} bordered>
+                <Descriptions.Item label="流水线">{detailQuery.data.run.pipeline}</Descriptions.Item>
+                <Descriptions.Item label="环境">{detailQuery.data.run.environment}</Descriptions.Item>
+                <Descriptions.Item label="版本">{detailQuery.data.run.version}</Descriptions.Item>
+                <Descriptions.Item label="镜像">{detailQuery.data.run.image || '-'}</Descriptions.Item>
+                <Descriptions.Item label="状态">
+                  <Tag color={runColor(detailQuery.data.run.status)}>{detailQuery.data.run.status}</Tag>
+                  {detailQuery.data.run.stage}
                 </Descriptions.Item>
-              ) : null}
-            </Descriptions>
-            <Card size="small" title="执行日志">
-              <pre style={{ maxHeight: 360, overflow: 'auto', margin: 0, whiteSpace: 'pre-wrap' }}>
-                {detailQuery.data.log || '暂无日志'}
-              </pre>
-            </Card>
-          </Space>
-        ) : <Text type="secondary">加载中…</Text>}
+                <Descriptions.Item label="类型">{detailQuery.data.run.kind}</Descriptions.Item>
+                <Descriptions.Item label="操作人">{detailQuery.data.run.operator || '-'}</Descriptions.Item>
+                <Descriptions.Item label="审批">
+                  {detailQuery.data.approval
+                    ? `${detailQuery.data.approval.status} · ${detailQuery.data.approval.approver || '-'}`
+                    : '无需审批'}
+                </Descriptions.Item>
+                {detailQuery.data.run.error ? (
+                  <Descriptions.Item label="错误" span={2}>
+                    <Text type="danger">{detailQuery.data.run.error}</Text>
+                  </Descriptions.Item>
+                ) : null}
+              </Descriptions>
+
+              {stages.length ? (
+                <Card size="small" title="执行阶段" extra={<Text type="secondary">点击阶段查看该段日志</Text>}>
+                  <Steps
+                    direction="vertical"
+                    size="small"
+                    current={Math.max(0, stages.length - 1)}
+                    items={stages.map((s) => ({
+                      status: stageStepStatus(s.status),
+                      title: (
+                        <Button
+                          type="link"
+                          size="small"
+                          style={{ padding: 0 }}
+                          onClick={() => setStageId(s.id)}
+                        >
+                          {stageLabel[s.name] || s.name} · {s.status}
+                        </Button>
+                      ),
+                      description: (
+                        <Text type="secondary">
+                          {s.startedAt || '—'} → {s.finishedAt || '—'}
+                          {s.error ? ` · ${s.error}` : ''}
+                        </Text>
+                      ),
+                    }))}
+                  />
+                </Card>
+              ) : (
+                <Alert
+                  type="info"
+                  showIcon
+                  message="历史运行"
+                  description="该记录产生于阶段表上线前，只有完整日志，没有分阶段时间线。"
+                />
+              )}
+
+              {selected ? (
+                <Card
+                  size="small"
+                  title={`${stageLabel[selected.name] || selected.name} 日志`}
+                  extra={<Button size="small" onClick={() => setStageId(null)}>返回完整日志</Button>}
+                >
+                  {selected.error ? <Alert type="error" showIcon message={selected.error} style={{ marginBottom: 8 }} /> : null}
+                  <pre style={{ maxHeight: 360, overflow: 'auto', margin: 0, whiteSpace: 'pre-wrap' }}>
+                    {selected.log || '该阶段没有输出'}
+                  </pre>
+                </Card>
+              ) : (
+                <Card size="small" title="完整执行日志">
+                  <pre style={{ maxHeight: 360, overflow: 'auto', margin: 0, whiteSpace: 'pre-wrap' }}>
+                    {detailQuery.data.log || '暂无日志'}
+                  </pre>
+                </Card>
+              )}
+            </Space>
+          );
+        })() : <Text type="secondary">加载中…</Text>}
       </Drawer>
 
       <Modal

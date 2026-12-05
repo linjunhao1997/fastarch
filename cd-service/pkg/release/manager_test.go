@@ -85,7 +85,7 @@ func setup(t *testing.T) (*Manager, *FakeRunner, *gorm.DB) {
 	}
 	sqlDB, _ := db.DB()
 	sqlDB.SetMaxOpenConns(1)
-	if err := db.AutoMigrate(&model.Pipeline{}, &model.Environment{}, &model.Run{}, &model.Release{}, &model.Approval{}); err != nil {
+	if err := db.AutoMigrate(&model.Pipeline{}, &model.Environment{}, &model.Run{}, &model.Release{}, &model.Approval{}, &model.RunStage{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	now := time.Now()
@@ -153,6 +153,22 @@ func TestDevReleaseSucceeds(t *testing.T) {
 	db.Model(&model.Release{}).Where("environment_id = ?", 1).Count(&releases)
 	if releases != 1 {
 		t.Fatalf("releases=%d", releases)
+	}
+	var stages []model.RunStage
+	db.Where("run_id = ?", run.ID).Find(&stages)
+	if len(stages) != 3 {
+		t.Fatalf("stages=%d want 3: %+v", len(stages), stages)
+	}
+	for i, want := range []string{model.StageBuild, model.StageDeploy, model.StageVerify} {
+		if stages[i].Name != want || stages[i].Status != model.StageStatusSucceeded {
+			t.Fatalf("stage[%d]=%s/%s want %s/succeeded", i, stages[i].Name, stages[i].Status, want)
+		}
+		if stages[i].StartedAt == nil || stages[i].FinishedAt == nil {
+			t.Fatalf("stage[%d] missing timestamps", i)
+		}
+		if stages[i].Log == "" {
+			t.Fatalf("stage[%d] %s missing log", i, want)
+		}
 	}
 }
 
