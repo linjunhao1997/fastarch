@@ -103,6 +103,77 @@ curl.exe -b ck.txt http://127.0.0.1:8085/cd/pipelines
   - `GET /cd/git/branches?repository=&query=&limit=`
 
 
+## 推送代码到 Git 托管平台（cd-service 不负责 push）
+
+cd-service 的 Git 能力只有两条：按流水线 `clone` 指定分支/提交；调用 provider API
+查询仓库和分支。它**不会**把本地代码 push 到 GitHub/Gitea，也不需要写权限令牌。
+代码推送由开发机的 `git` 客户端完成，cd-service 与推送之间只有“读同一个仓库”的关系。
+
+### 推送前需要准备
+
+1. 目标仓库已存在，当前账号有写权限。Gitea 空仓库可以直接 push 首个分支。
+2. 生成一个**写令牌**（不要复用 cd-service 的只读令牌）：
+
+   ```bash
+   # 在 Gitea 所在 WSL 执行；--raw 才会输出明文
+   docker exec -u git gitea gitea admin user generate-access-token \
+     --username admin --token-name fastarch-push --raw \
+     --scopes write:repository,write:user \
+     > ~/gitea/push-token.txt
+   chmod 600 ~/gitea/push-token.txt
+   ```
+
+   也可以在 Gitea「设置 → 应用 → 生成令牌」创建，勾选
+   `write:repository`、`write:user`。
+3. 配置 remote。remote URL 本身不要带令牌，推送时再提供凭据：
+
+   ```powershell
+   git remote add gitea http://127.0.0.1:3000/admin/fastarch.git
+   # 交互式推送：Username 填 admin，Password 填写令牌
+   git push gitea main feat/0-cd-control-plane
+   ```
+
+   非交互环境可临时把令牌拼进 URL，推完立刻把 remote 改回无令牌地址：
+
+   ```powershell
+   $token = (wsl -e sh -lc 'cat ~/gitea/push-token.txt').Trim()
+   $env:HTTP_PROXY = ''; $env:HTTPS_PROXY = ''; $env:NO_PROXY = '127.0.0.1,localhost'
+   git -c http.proxy= push "http://admin:$token@127.0.0.1:3000/admin/fastarch.git" `
+     main feat/0-cd-control-plane
+   git remote set-url gitea http://127.0.0.1:3000/admin/fastarch.git
+   ```
+
+   本机 Gitea 在 `127.0.0.1`，如果 shell 配了 `http_proxy`（例如 `127.0.0.1:7890`），
+   `git` 会走代理并报连接失败；上面的 `http.proxy=` 与 `NO_PROXY` 是必需的。
+
+### cd-service 侧需要配置什么
+
+cd-service 只配置**只读**访问，供流水线 clone 和仓库/分支下拉使用：
+
+| 配置项 | 环境变量 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `source.provider` | `CD_GIT_PROVIDER` | `github` | `github` / `gitea` / `generic` |
+| `source.api_base` | `CD_GIT_API_BASE` | GitHub `https://api.github.com`；Gitea `http://127.0.0.1:3000/api/v1` | Gitea 必须带 `/api/v1` |
+| `source.token` | `CD_GIT_TOKEN` | 空 | Gitea 只读令牌，scope 至少 `read:repository,read:user` |
+| `source.api_timeout_seconds` | — | `20` | 仓库/分支 API 超时 |
+| `source.git_bin` | — | `git` | 流水线 clone、`git ls-remote` 兜底使用的 Git |
+| `source.depth` | — | `1` | 浅克隆深度 |
+
+优先级：`source.provider`、`source.api_base` 会被环境变量覆盖；`source.token` 是
+YAML 非空优先，留空时才读 `CD_GIT_TOKEN`。环境变量只在进程启动时读取，改完要重启
+cd-service。推荐不要把 Gitea 地址写进产品默认配置，用环境变量按部署环境注入：
+
+```powershell
+$env:CD_GIT_PROVIDER = 'gitea'
+$env:CD_GIT_API_BASE = 'http://127.0.0.1:3000/api/v1'
+$env:CD_GIT_TOKEN = (wsl -e sh -lc 'cat ~/gitea/cd-token.txt').Trim()
+# 然后在 cd-service 目录启动 serve
+```
+
+私有仓库的流水线 `clone` 也使用同一个 `CD_GIT_TOKEN`；Gitea 令牌需有
+`read:repository`，否则 clone 会 401/403。`CD_GIT_TOKEN` **不要**配写令牌：
+cd-service 不需要 push 权限，泄露只读令牌的影响面更小。
+
 ## 发起一次发布
 
 ```powershell
@@ -146,6 +217,20 @@ GitHub 配置：Payload URL 填 `http://<host>:8085/api/webhooks/git/demo-web`�
 Secret 与库中一致，事件选 `push`。GitLab 则用 Secret Token（`X-Gitlab-Token`）。
 
 > 原 8084 的 `/api/webhooks/git/{pipeline}` 已迁到 gateway 8085，仓库侧 Webhook URL 需要同步修改。
+
+### Gitea Webhook（当前未接入）
+
+`pkg/gitwebhook` 目前只识别 GitHub（`X-GitHub-Event` / `X-Hub-Signature-256`）和
+GitLab（`X-Gitlab-Event` / `X-Gitlab-Token`）。Gitea 的 `X-Gitea-Event`、
+`X-Gitea-Signature` 还没有对应 provider，直接配置 Gitea Webhook 会被判为不支持，
+**不会自动触发发布**；当前请用控制台手动发起，或等 `gitwebhook` 增加 Gitea 支持后再配。
+
+接入 Gitea Webhook 时需要同时满足：
+- Gitea 仓库 Webhook URL：`http://<Windows 可达地址>:8085/api/webhooks/git/<pipeline-code>`，
+  Content-Type `application/json`，事件选 `push`，Secret 与流水线 `webhook_secret` 一致；
+- cd-service 能收到 Gitea 容器发来的请求。当前 gateway 只监听 Windows `127.0.0.1`，
+  WSL 容器经 Docker 网关访问不到，需要把监听地址改成 `0.0.0.0` 或让容器走可达的
+  Windows 主机地址；这一步不做，Webhook 会连接超时。
 
 手动验证（PowerShell，GitHub 签名）：
 

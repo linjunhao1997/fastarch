@@ -93,9 +93,10 @@ type ServerConfig struct {
 
 // SourceConfig 是 Git 源码获取与仓库查询配置；Token 留空时读环境变量 CD_GIT_TOKEN。
 type SourceConfig struct {
-	// Provider 决定仓库列表来源：github 或 generic（仅支持分支查询）。
+	// Provider 决定仓库列表来源：github、gitea 或 generic（仅支持分支查询）。
 	Provider string `yaml:"provider"`
-	// APIBase 是 GitHub REST API 地址，GitHub Enterprise 填 https://host/api/v3。
+	// APIBase 是 Git 托管平台 REST API 地址：GitHub Enterprise 填 https://host/api/v3，
+	// 自建 Gitea 填 http://host:3000/api/v1。
 	APIBase string `yaml:"api_base"`
 	// APITimeoutSeconds 限制仓库/分支查询的远端请求时间。
 	APITimeoutSeconds int    `yaml:"api_timeout_seconds"`

@@ -15,7 +15,8 @@ source:
   api_timeout_seconds: 20
   git_bin: "git"
   depth: 1
-  # GitHub PAT（repo 读权限）或 HTTPS 仓库 Token，建议用环境变量 CD_GIT_TOKEN 注入
+  # GitHub PAT（repo 读权限）或 Gitea 只读令牌（read:repository,read:user）；
+  # 建议用环境变量 CD_GIT_TOKEN 注入。
   token: ""
 
 runtime:
