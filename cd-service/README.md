@@ -5,7 +5,7 @@ CICD 是面向小团队的轻量持续交付平台：Git push / tag 自动触发
 发布链路与容器/K8s 管控面统一由 `admin-web` 的 `/cd` 控制台承载，不再有独立 8084 控制台。
 
 - 形态：Go 单二进制 + gRPC + grpc-gateway + MySQL，运行时用本机 `wslc`（WSL2 容器）创建容器
-- 监听：gRPC `127.0.0.1:9094`，gateway `127.0.0.1:8085`（回环地址，不对外暴露）
+- 监听：gRPC `127.0.0.1:9094`，gateway `0.0.0.0:8085`（让 WSL 容器能回调 Webhook；本机仍可用 `127.0.0.1`）
 - 登录：IAM 统一登录（`admin-web` 登录态）；权限走 IAM 权限码，应用 `cd`
 - 触发：控制台「发起发布」，或 GitHub / GitLab / Gitea Webhook 签名校验后自动发 dev
 
@@ -241,9 +241,12 @@ Gitea 仓库侧配置：
    `http://127.0.0.1:3000/admin/fastarch.git` 对应 `admin/fastarch`；
 5. 分支过滤、版本策略、目标环境仍按流水线配置生效。
 
-网络前提：Gitea 容器要能访问 cd-service。当前 gateway 只监听 Windows `127.0.0.1`，
-WSL 容器经 Docker 网关访问不到，需要把监听地址改成 `0.0.0.0`，或让 Gitea 使用可达的
-Windows 主机地址；这一步不做，Webhook 会连接超时。
+网络前提：Gitea 容器要能访问 cd-service。gateway 默认已监听 `0.0.0.0:8085`，
+WSL 容器使用 Windows 的 WSL 虚拟网卡地址即可，例如本机当前的
+`http://172.28.16.1:8085/api/webhooks/git/<pipeline-code>`；WSL 重启后该地址可能变化，
+用 `Get-NetIPAddress -InterfaceAlias 'vEthernet (WSL (Hyper-V firewall))'` 重新确认。
+Windows 防火墙关闭时 `0.0.0.0` 也会对 WLAN 暴露，生产/共享网络应加防火墙规则或改回
+`127.0.0.1`。
 
 Gitea 手动验证（PowerShell，裸 hex 签名）：
 

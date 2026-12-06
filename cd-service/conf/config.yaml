@@ -32,7 +32,8 @@ grpc:
   port: 9094
 
 http:
-  addr: "127.0.0.1"
+  # 0.0.0.0 让 WSL 里的 Gitea 容器能回调 Webhook；仅本机使用时改回 127.0.0.1。
+  addr: "0.0.0.0"
   port: 8085
   endpoint: "127.0.0.1:9094"
 
