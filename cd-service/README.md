@@ -78,11 +78,25 @@ curl.exe -b ck.txt http://127.0.0.1:8085/cd/pipelines
 - `source.provider: github` 时，`GET /cd/git/repos` 用 `source.api_base`（默认
   `https://api.github.com`）和 `CD_GIT_TOKEN` / `source.token` 列出 Token 可见仓库；
   GitHub Enterprise 把 `api_base` 改成 `https://<host>/api/v3`。
-- Token 只需仓库读权限：GitHub classic PAT 勾 `repo`，fine-grained PAT 勾
-  `Contents: Read` 与 `Metadata: Read`。Token 只存服务端，不下发前端。
+- `source.provider: gitea` 时，`api_base` 填自建 Gitea 的
+  `http(s)://<host>/api/v1`，`CD_GIT_TOKEN` 用 Gitea 生成的访问令牌；
+  本地 WSL 示例：
+
+  ```bash
+  export CD_GIT_PROVIDER=gitea
+  export CD_GIT_API_BASE=http://127.0.0.1:3000/api/v1
+  export CD_GIT_TOKEN=<Gitea token>
+  ```
+
+  Gitea Token 至少需要 `read:repository`、`read:user`；仓库下拉和分支查询都走
+  `/api/v1/user/repos` 与 `/api/v1/repos/{owner}/{repo}/branches`。
+  可在 Gitea「设置 → 应用 → 生成令牌」创建，或用
+  `gitea admin user generate-access-token` 生成。
+- Token 只存服务端，不下发前端。
 - 仓库列表最多取最近更新的 500 个；返回 `has_more=true` 时表单会提示直接粘贴地址。
-- 分支选择：GitHub 仓库走 `GET /repos/{owner}/{repo}/branches`；其它地址或 API 不可用时
-  回退到 `git ls-remote --symref <repo>`，只解析 `refs/heads/*`，默认分支从 `HEAD` 符号引用读取。
+- 分支选择：GitHub 仓库走 `GET /repos/{owner}/{repo}/branches`；Gitea 仓库走
+  `GET /api/v1/repos/{owner}/{repo}/branches`；其它地址或 API 不可用时回退到
+  `git ls-remote --symref <repo>`，只解析 `refs/heads/*`，默认分支从 `HEAD` 符号引用读取。
 - `source.provider: generic` 时不提供仓库列表，只保留已填写仓库地址的分支查询。
 - 接口权限统一用 `cd.pipeline.manage`：
   - `GET /cd/git/repos?query=&limit=`
@@ -219,7 +233,7 @@ cd-service/
 ├── pkg/migrate/            内嵌 SQL 迁移与演示种子（含 000005 管控面、000006 发布菜单、000007 阶段表）
 ├── pkg/runner/             Runner 接口 + wslc 实现（build/deploy/verify/stop）
 ├── pkg/source/             Git 源码获取：URL 归一化、Token、浅克隆、精确提交 checkout
-├── pkg/gitprovider/        GitHub 仓库/分支 API + `git ls-remote` 分支兜底
+├── pkg/gitprovider/        GitHub/Gitea 仓库与分支 API + `git ls-remote` 分支兜底
 ├── pkg/release/            发布状态机、审批、回滚、并发控制、失败恢复、阶段写入
 ├── pkg/gitwebhook/         GitHub/GitLab 验签、payload 解析、分支/仓库匹配
 ├── pkg/runtime/docker/     Docker Engine HTTP 客户端（日志解复用/exec/tar 构建）

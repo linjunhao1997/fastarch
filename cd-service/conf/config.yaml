@@ -7,9 +7,10 @@ server:
   work_dir: "D:\\fastarch"
 
 source:
-  # github：仓库下拉可列 Token 可见仓库；generic：只能对已知地址列分支。
+  # github / gitea / generic；可用 CD_GIT_PROVIDER 覆盖。
+  # gitea 自建实例：api_base 填 http(s)://<host>/api/v1。
   provider: "github"
-  # GitHub Enterprise 改为 https://<host>/api/v3
+  # GitHub Enterprise 改为 https://<host>/api/v3；Gitea 为 http://127.0.0.1:3000/api/v1
   api_base: "https://api.github.com"
   api_timeout_seconds: 20
   git_bin: "git"

@@ -73,12 +73,17 @@ type githubMeta struct {
 }
 
 type APIError struct {
-	Status  int
-	Message string
+	Provider string
+	Status   int
+	Message  string
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("GitHub API %d：%s", e.Status, e.Message)
+	provider := e.Provider
+	if provider == "" {
+		provider = "Git"
+	}
+	return fmt.Sprintf("%s API %d：%s", provider, e.Status, e.Message)
 }
 
 func (g *GitHub) ListRepos(ctx context.Context, query string, limit int) ([]Repo, bool, error) {
@@ -232,16 +237,16 @@ func (g *GitHub) get(ctx context.Context, path string, q url.Values, out any) er
 		}
 		switch resp.StatusCode {
 		case http.StatusUnauthorized:
-			return &APIError{Status: resp.StatusCode, Message: "Token 无效或已过期"}
+			return &APIError{Provider: "GitHub", Status: resp.StatusCode, Message: "Token 无效或已过期"}
 		case http.StatusForbidden:
 			if resp.Header.Get("X-RateLimit-Remaining") == "0" {
-				return &APIError{Status: resp.StatusCode, Message: "API 速率限制已用完，请稍后重试"}
+				return &APIError{Provider: "GitHub", Status: resp.StatusCode, Message: "API 速率限制已用完，请稍后重试"}
 			}
-			return &APIError{Status: resp.StatusCode, Message: msg}
+			return &APIError{Provider: "GitHub", Status: resp.StatusCode, Message: msg}
 		case http.StatusNotFound:
-			return &APIError{Status: resp.StatusCode, Message: "仓库不存在或当前 Token 无权限"}
+			return &APIError{Provider: "GitHub", Status: resp.StatusCode, Message: "仓库不存在或当前 Token 无权限"}
 		default:
-			return &APIError{Status: resp.StatusCode, Message: msg}
+			return &APIError{Provider: "GitHub", Status: resp.StatusCode, Message: msg}
 		}
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {

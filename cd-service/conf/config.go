@@ -151,8 +151,18 @@ func Load(path string) (*Config, error) {
 	if c.Source.Provider == "" {
 		c.Source.Provider = "github"
 	}
+	if v := os.Getenv("CD_GIT_PROVIDER"); v != "" {
+		c.Source.Provider = v
+	}
 	if c.Source.APIBase == "" {
-		c.Source.APIBase = "https://api.github.com"
+		if strings.EqualFold(c.Source.Provider, "gitea") {
+			c.Source.APIBase = "http://127.0.0.1:3000/api/v1"
+		} else {
+			c.Source.APIBase = "https://api.github.com"
+		}
+	}
+	if v := os.Getenv("CD_GIT_API_BASE"); v != "" {
+		c.Source.APIBase = v
 	}
 	if c.Source.APITimeoutSeconds <= 0 {
 		c.Source.APITimeoutSeconds = 20

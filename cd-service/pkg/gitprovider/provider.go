@@ -60,12 +60,13 @@ type BranchesResult struct {
 type Service struct {
 	provider string
 	github   *GitHub
+	gitea    *Gitea
 	git      *GitLister
 	timeout  time.Duration
 }
 
 // NewService 构造 Git 查询服务。provider 为空时默认 github；APIBase 为空时
-// 使用 https://api.github.com；Token 为空时仓库列表不可用，分支仍可回退。
+// GitHub 用 https://api.github.com、Gitea 用 http://127.0.0.1:3000/api/v1。
 func NewService(provider, apiBase, token, gitBin string, timeout time.Duration) *Service {
 	name := strings.ToLower(strings.TrimSpace(provider))
 	if name == "" {
@@ -77,32 +78,50 @@ func NewService(provider, apiBase, token, gitBin string, timeout time.Duration) 
 	return &Service{
 		provider: name,
 		github:   NewGitHub(apiBase, token, timeout),
+		gitea:    NewGitea(apiBase, token, timeout),
 		git:      NewGitLister(gitBin, token, timeout),
 		timeout:  timeout,
 	}
 }
 
 func (s *Service) ListRepos(ctx context.Context, query string, limit int) (ReposResult, error) {
-	if s.provider != "github" {
+	var (
+		items   []Repo
+		hasMore bool
+		err     error
+	)
+	switch s.provider {
+	case "github":
+		if !s.github.Configured() {
+			return ReposResult{
+				Provider: "github",
+				Message:  "未配置 GitHub Token，无法列出账号仓库；可直接填写仓库地址",
+			}, nil
+		}
+		callCtx, cancel := context.WithTimeout(ctx, s.timeout)
+		defer cancel()
+		items, hasMore, err = s.github.ListRepos(callCtx, query, limit)
+	case "gitea":
+		if !s.gitea.Configured() {
+			return ReposResult{
+				Provider: "gitea",
+				Message:  "未配置 Gitea Token，无法列出账号仓库；可直接填写仓库地址",
+			}, nil
+		}
+		callCtx, cancel := context.WithTimeout(ctx, s.timeout)
+		defer cancel()
+		items, hasMore, err = s.gitea.ListRepos(callCtx, query, limit)
+	default:
 		return ReposResult{
 			Provider: s.provider,
 			Message:  fmt.Sprintf("当前 Git Provider=%s 不支持仓库列表，请直接填写仓库地址", s.provider),
 		}, nil
 	}
-	if !s.github.Configured() {
-		return ReposResult{
-			Provider: "github",
-			Message:  "未配置 GitHub Token，无法列出账号仓库；可直接填写仓库地址",
-		}, nil
-	}
-	callCtx, cancel := context.WithTimeout(ctx, s.timeout)
-	defer cancel()
-	items, hasMore, err := s.github.ListRepos(callCtx, query, limit)
 	if err != nil {
 		return ReposResult{}, err
 	}
 	return ReposResult{
-		Provider:   "github",
+		Provider:   s.provider,
 		Configured: true,
 		HasMore:    hasMore,
 		Items:      items,
@@ -118,12 +137,23 @@ func (s *Service) ListBranches(ctx context.Context, repository, query string, li
 	defer cancel()
 
 	var apiErr error
-	if s.provider == "github" && s.github.Configured() && s.github.Match(repo) {
-		items, def, err := s.github.ListBranches(callCtx, repo, query, limit)
-		if err == nil {
-			return BranchesResult{Provider: "github-api", DefaultBranch: def, Items: items}, nil
+	switch s.provider {
+	case "github":
+		if s.github.Configured() && s.github.Match(repo) {
+			items, def, err := s.github.ListBranches(callCtx, repo, query, limit)
+			if err == nil {
+				return BranchesResult{Provider: "github-api", DefaultBranch: def, Items: items}, nil
+			}
+			apiErr = err
 		}
-		apiErr = err
+	case "gitea":
+		if s.gitea.Configured() && s.gitea.Match(repo) {
+			items, def, err := s.gitea.ListBranches(callCtx, repo, query, limit)
+			if err == nil {
+				return BranchesResult{Provider: "gitea-api", DefaultBranch: def, Items: items}, nil
+			}
+			apiErr = err
+		}
 	}
 
 	items, def, err := s.git.ListBranches(callCtx, repo, query, limit)
@@ -135,7 +165,7 @@ func (s *Service) ListBranches(ctx context.Context, repository, query string, li
 	}
 	out := BranchesResult{Provider: "git-ls-remote", DefaultBranch: def, Items: items}
 	if apiErr != nil {
-		out.Message = "GitHub API 查询失败，已使用 git ls-remote：" + apiErr.Error()
+		out.Message = "Git API 查询失败，已使用 git ls-remote：" + apiErr.Error()
 	}
 	return out, nil
 }
