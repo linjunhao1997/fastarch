@@ -437,9 +437,9 @@ func (m *Manager) Approve(runID int64, approver, comment string) error {
 	}
 	m.endStage(runID, model.StageStatusSucceeded, "", m.logOf(runID))
 	l := m.envLock(e.Code)
-	if !l.TryLock() {
-		return ErrEnvBusy
-	}
+	// executeRelease 在把 run 置为 awaiting_approval 后还要收尾并释放锁。
+	// 这里等待锁而不是 TryLock，避免审批恰好落在收尾窗口内被误判为环境忙。
+	l.Lock()
 	go func() {
 		defer l.Unlock()
 		logs := &strings.Builder{}
