@@ -25,6 +25,7 @@ type Provider string
 const (
 	ProviderGitHub Provider = "github"
 	ProviderGitLab Provider = "gitlab"
+	ProviderGitea  Provider = "gitea"
 )
 
 // Event 是验签并解析后的统一 Webhook 事件。
@@ -40,9 +41,12 @@ type Event struct {
 	PayloadHash string   `json:"payload_hash"`
 }
 
-// Detect 根据 Git 平台请求头识别来源。
+// Detect 根据 Git 平台请求头识别来源。Gitea 会同时发 GitHub 兼容头，
+// 因此必须先判断 X-Gitea-Event / X-Gitea-Signature，避免被误判成 GitHub。
 func Detect(r *http.Request) Provider {
 	switch {
+	case r.Header.Get("X-Gitea-Event") != "" || r.Header.Get("X-Gitea-Signature") != "":
+		return ProviderGitea
 	case r.Header.Get("X-Gitlab-Token") != "" || r.Header.Get("X-Gitlab-Event") != "":
 		return ProviderGitLab
 	case r.Header.Get("X-GitHub-Event") != "" || r.Header.Get("X-Hub-Signature-256") != "":
@@ -66,12 +70,17 @@ func Parse(provider Provider, secret string, headers http.Header, body []byte) (
 		if !hmac.Equal([]byte(headers.Get("X-Gitlab-Token")), []byte(secret)) {
 			return nil, ErrBadSignature
 		}
+	case ProviderGitea:
+		if err := verifyGitea(secret, headers, body); err != nil {
+			return nil, err
+		}
 	default:
 		return nil, ErrUnsupportedProvider
 	}
 
 	ev := &Event{Provider: provider, PayloadHash: hashHex(body)}
-	if provider == ProviderGitHub {
+	switch provider {
+	case ProviderGitHub:
 		switch headers.Get("X-GitHub-Event") {
 		case "ping":
 			ev.Kind = "ping"
@@ -91,7 +100,7 @@ func Parse(provider Provider, secret string, headers http.Header, body []byte) (
 		if ev.CommitSHA == "" {
 			ev.CommitSHA = p.HeadCommit.ID
 		}
-	} else {
+	case ProviderGitLab:
 		var p gitlabPayload
 		if err := json.Unmarshal(body, &p); err != nil {
 			return nil, ErrBadPayload
@@ -110,6 +119,29 @@ func Parse(provider Provider, secret string, headers http.Header, body []byte) (
 		if ev.CommitSHA == "" {
 			ev.CommitSHA = p.CheckoutSHA
 		}
+	case ProviderGitea:
+		event := strings.ToLower(strings.TrimSpace(headers.Get("X-Gitea-Event")))
+		switch event {
+		case "ping":
+			ev.Kind = "ping"
+			return ev, nil
+		case "", "push":
+			ev.Kind = "push"
+		default:
+			return nil, ErrBadPayload
+		}
+		var p giteaPayload
+		if err := json.Unmarshal(body, &p); err != nil {
+			return nil, ErrBadPayload
+		}
+		ev.Ref = p.Ref
+		ev.Repo = p.Repository.FullName
+		ev.CommitSHA = p.After
+		if ev.CommitSHA == "" {
+			ev.CommitSHA = p.HeadCommit.ID
+		}
+	default:
+		return nil, ErrUnsupportedProvider
 	}
 	fillRef(ev)
 	return ev, nil
@@ -145,6 +177,25 @@ func verifyGitHub(secret string, headers http.Header, body []byte) error {
 		return ErrBadSignature
 	}
 	want, err := hex.DecodeString(strings.TrimPrefix(sig, "sha256="))
+	if err != nil {
+		return ErrBadSignature
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(body)
+	if !hmac.Equal(want, mac.Sum(nil)) {
+		return ErrBadSignature
+	}
+	return nil
+}
+
+func verifyGitea(secret string, headers http.Header, body []byte) error {
+	sig := strings.TrimSpace(headers.Get("X-Gitea-Signature"))
+	// Gitea 官方签名是裸 hex；兼容部分代理/版本带 sha256= 前缀的写法。
+	sig = strings.TrimPrefix(sig, "sha256=")
+	if sig == "" {
+		return ErrBadSignature
+	}
+	want, err := hex.DecodeString(sig)
 	if err != nil {
 		return ErrBadSignature
 	}
@@ -237,4 +288,17 @@ type gitlabPayload struct {
 	Project     struct {
 		PathWithNamespace string `json:"path_with_namespace"`
 	} `json:"project"`
+}
+
+// giteaPayload 的 push 负载与 GitHub 基本一致；Gitea 同时下发 GitHub 兼容头，
+// 所以 Detect 必须先认 X-Gitea-*，签名仍以 X-Gitea-Signature 为准。
+type giteaPayload struct {
+	Ref        string `json:"ref"`
+	After      string `json:"after"`
+	Repository struct {
+		FullName string `json:"full_name"`
+	} `json:"repository"`
+	HeadCommit struct {
+		ID string `json:"id"`
+	} `json:"head_commit"`
 }

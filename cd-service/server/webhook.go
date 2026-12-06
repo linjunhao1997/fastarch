@@ -175,11 +175,15 @@ func writeIgnored(w http.ResponseWriter, reason, version string, eventID int64) 
 }
 
 func providerEventName(provider gitwebhook.Provider, r *http.Request) string {
-	if provider == gitwebhook.ProviderGitHub {
+	switch provider {
+	case gitwebhook.ProviderGitHub:
 		if e := strings.ToLower(r.Header.Get("X-GitHub-Event")); e != "" {
 			return e
 		}
-		return "push"
+	case gitwebhook.ProviderGitea:
+		if e := strings.ToLower(r.Header.Get("X-Gitea-Event")); e != "" {
+			return e
+		}
 	}
 	return "push"
 }

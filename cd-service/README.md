@@ -7,7 +7,7 @@ CICD 是面向小团队的轻量持续交付平台：Git push / tag 自动触发
 - 形态：Go 单二进制 + gRPC + grpc-gateway + MySQL，运行时用本机 `wslc`（WSL2 容器）创建容器
 - 监听：gRPC `127.0.0.1:9094`，gateway `127.0.0.1:8085`（回环地址，不对外暴露）
 - 登录：IAM 统一登录（`admin-web` 登录态）；权限走 IAM 权限码，应用 `cd`
-- 触发：控制台「发起发布」，或 GitHub / GitLab Webhook 签名校验后自动发 dev
+- 触发：控制台「发起发布」，或 GitHub / GitLab / Gitea Webhook 签名校验后自动发 dev
 
 ## 快速开始
 
@@ -218,19 +218,47 @@ Secret 与库中一致，事件选 `push`。GitLab 则用 Secret Token（`X-Gitl
 
 > 原 8084 的 `/api/webhooks/git/{pipeline}` 已迁到 gateway 8085，仓库侧 Webhook URL 需要同步修改。
 
-### Gitea Webhook（当前未接入）
+### Gitea Webhook
 
-`pkg/gitwebhook` 目前只识别 GitHub（`X-GitHub-Event` / `X-Hub-Signature-256`）和
-GitLab（`X-Gitlab-Event` / `X-Gitlab-Token`）。Gitea 的 `X-Gitea-Event`、
-`X-Gitea-Signature` 还没有对应 provider，直接配置 Gitea Webhook 会被判为不支持，
-**不会自动触发发布**；当前请用控制台手动发起，或等 `gitwebhook` 增加 Gitea 支持后再配。
+Gitea 的通用 JSON Webhook 已支持：
 
-接入 Gitea Webhook 时需要同时满足：
-- Gitea 仓库 Webhook URL：`http://<Windows 可达地址>:8085/api/webhooks/git/<pipeline-code>`，
-  Content-Type `application/json`，事件选 `push`，Secret 与流水线 `webhook_secret` 一致；
-- cd-service 能收到 Gitea 容器发来的请求。当前 gateway 只监听 Windows `127.0.0.1`，
-  WSL 容器经 Docker 网关访问不到，需要把监听地址改成 `0.0.0.0` 或让容器走可达的
-  Windows 主机地址；这一步不做，Webhook 会连接超时。
+- 识别头：`X-Gitea-Event`、`X-Gitea-Signature`、`X-Gitea-Delivery`；
+- 验签：`X-Gitea-Signature` 是请求体的 HMAC-SHA256 裸 hex（无 `sha256=` 前缀），
+  代码也兼容带前缀的写法；
+- 事件：`push`（分支和 tag）会触发发布，`ping` 返回 `pong`；`create`、`delete`、
+  `pull_request` 等其它事件返回 `bad_payload`，不会启动发布。
+
+Gitea 会同时下发 GitHub 兼容头（`X-GitHub-Event`、`X-Hub-Signature-256`），
+`gitwebhook.Detect` 已把 Gitea 放在 GitHub 前面判断，避免被误识别。
+
+Gitea 仓库侧配置：
+
+1. 仓库 → 设置 → Webhooks → 添加 Webhook，目标 URL 填
+   `http://<Windows 可达地址>:8085/api/webhooks/git/<pipeline-code>`；
+2. Content-Type 选 `application/json`，Secret 填流水线的 `webhook_secret`（至少 16 位）；
+3. 事件勾选 `push`；
+4. 流水线的 `repo_url` 必须能匹配 Gitea 负载里的 `repository.full_name`，例如
+   `http://127.0.0.1:3000/admin/fastarch.git` 对应 `admin/fastarch`；
+5. 分支过滤、版本策略、目标环境仍按流水线配置生效。
+
+网络前提：Gitea 容器要能访问 cd-service。当前 gateway 只监听 Windows `127.0.0.1`，
+WSL 容器经 Docker 网关访问不到，需要把监听地址改成 `0.0.0.0`，或让 Gitea 使用可达的
+Windows 主机地址；这一步不做，Webhook 会连接超时。
+
+Gitea 手动验证（PowerShell，裸 hex 签名）：
+
+```powershell
+$secret = "<pipeline 的 webhook_secret>"
+$body = '{"ref":"refs/heads/main","after":"abcdef1234567890","repository":{"full_name":"admin/fastarch"}}'
+$mac = [System.Security.Cryptography.HMACSHA256]::new([Text.Encoding]::UTF8.GetBytes($secret))
+$sig = [BitConverter]::ToString($mac.ComputeHash([Text.Encoding]::UTF8.GetBytes($body))).Replace('-','').ToLower()
+curl.exe -i -X POST -H "X-Gitea-Event: push" -H "X-Gitea-Signature: $sig" `
+  -H "Content-Type: application/json" --data $body `
+  http://127.0.0.1:8085/api/webhooks/git/<pipeline-code>
+```
+
+返回 `202 {"status":"accepted","run_id":...}`；仓库/分支不匹配返回 `ignored`；
+签名错误返回 401，事件类型不支持返回 400 `bad_payload`。
 
 手动验证（PowerShell，GitHub 签名）：
 
@@ -271,7 +299,7 @@ Cookie、CSRF、审批人白名单，操作者与审批人取 IAM 用户名。
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/healthz` | 存活探针，免鉴权，返回 `ok` |
-| POST | `/api/webhooks/git/{code}` | GitHub/GitLab Webhook，独立验签（非 gRPC） |
+| POST | `/api/webhooks/git/{code}` | GitHub/GitLab/Gitea Webhook，独立验签（非 gRPC） |
 | GET | `/cd/pipelines` | 流水线列表（含 Webhook 触发配置，密钥不下发） |
 | POST | `/cd/pipelines` | 新建流水线（body 为完整配置） |
 | PUT | `/cd/pipelines/{code}` | 更新流水线（code 不可改；secret 留空保留） |
@@ -320,7 +348,7 @@ cd-service/
 ├── pkg/source/             Git 源码获取：URL 归一化、Token、浅克隆、精确提交 checkout
 ├── pkg/gitprovider/        GitHub/Gitea 仓库与分支 API + `git ls-remote` 分支兜底
 ├── pkg/release/            发布状态机、审批、回滚、并发控制、失败恢复、阶段写入
-├── pkg/gitwebhook/         GitHub/GitLab 验签、payload 解析、分支/仓库匹配
+├── pkg/gitwebhook/         GitHub/GitLab/Gitea 验签、payload 解析、分支/仓库匹配
 ├── pkg/runtime/docker/     Docker Engine HTTP 客户端（日志解复用/exec/tar 构建）
 ├── pkg/runtime/k8s/        client-go 适配层（工作负载/Pod/日志/SPDY exec）
 ├── pkg/control/            发布/容器/集群服务实现、方法权限映射、菜单字典钩子
