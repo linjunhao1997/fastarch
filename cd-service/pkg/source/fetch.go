@@ -90,24 +90,24 @@ func (f *GitFetcher) Fetch(ctx context.Context, spec Spec) (Result, error) {
 		args = append(args, "--branch", ref)
 	}
 	args = append(args, "--", repoWithToken(repo, f.token), dest)
-	logText, err := f.run(ctx, args...)
+	logText, err := f.run(ctx, repo, args...)
 	if err != nil {
 		_ = os.RemoveAll(dest)
 		return Result{Log: logText}, fmt.Errorf("git clone 失败：%w", err)
 	}
 
 	if sha != "" {
-		checkoutLog, cerr := f.runIn(ctx, dest, "checkout", "--detach", sha)
+		checkoutLog, cerr := f.runIn(ctx, repo, dest, "checkout", "--detach", sha)
 		logText += checkoutLog
 		if cerr != nil {
 			// 浅克隆可能不包含目标提交，补一次 fetch 再试。
-			fetchLog, ferr := f.runIn(ctx, dest, "fetch", "--depth", fmt.Sprintf("%d", f.depth), "origin", sha)
+			fetchLog, ferr := f.runIn(ctx, repo, dest, "fetch", "--depth", fmt.Sprintf("%d", f.depth), "origin", sha)
 			logText += fetchLog
 			if ferr != nil {
 				_ = os.RemoveAll(dest)
 				return Result{Log: logText}, fmt.Errorf("checkout %s 失败：%w", sha, ferr)
 			}
-			checkoutLog, cerr = f.runIn(ctx, dest, "checkout", "--detach", sha)
+			checkoutLog, cerr = f.runIn(ctx, repo, dest, "checkout", "--detach", sha)
 			logText += checkoutLog
 			if cerr != nil {
 				_ = os.RemoveAll(dest)
@@ -116,7 +116,7 @@ func (f *GitFetcher) Fetch(ctx context.Context, spec Spec) (Result, error) {
 		}
 	}
 
-	head, err := f.outputIn(ctx, dest, "rev-parse", "HEAD")
+	head, err := f.outputIn(ctx, repo, dest, "rev-parse", "HEAD")
 	if err != nil {
 		_ = os.RemoveAll(dest)
 		return Result{Log: logText}, fmt.Errorf("读取 HEAD 失败：%w", err)
@@ -141,28 +141,71 @@ func (f *GitFetcher) Cleanup(dir string) error {
 	return os.RemoveAll(dir)
 }
 
-func (f *GitFetcher) run(ctx context.Context, args ...string) (string, error) {
+func (f *GitFetcher) run(ctx context.Context, repo string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, f.gitBin, args...)
 	cmd.Dir = f.workDir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = gitEnv(repo)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
-func (f *GitFetcher) runIn(ctx context.Context, dir string, args ...string) (string, error) {
+func (f *GitFetcher) runIn(ctx context.Context, repo, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, f.gitBin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = gitEnv(repo)
 	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
-func (f *GitFetcher) outputIn(ctx context.Context, dir string, args ...string) (string, error) {
+func (f *GitFetcher) outputIn(ctx context.Context, repo, dir string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, f.gitBin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = gitEnv(repo)
 	out, err := cmd.Output()
 	return string(out), err
+}
+
+// gitEnv 在继承的进程环境上禁止交互提示，并把仓库主机加入 NO_PROXY。
+// 本机 Gitea 常是 127.0.0.1:3000，开发机常配 http_proxy（如 127.0.0.1:7890），
+// 不绕过就会 clone 失败：Failed to connect to 127.0.0.1 port 7890。
+func gitEnv(repo string) []string {
+	env := append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	host := repoHost(repo)
+	if host == "" {
+		return env
+	}
+	skip := mergeHosts(os.Getenv("NO_PROXY"), os.Getenv("no_proxy"), host, "127.0.0.1", "localhost", "::1")
+	return append(env, "NO_PROXY="+skip, "no_proxy="+skip)
+}
+
+func repoHost(repo string) string {
+	if u, err := url.Parse(repo); err == nil && u.Host != "" {
+		return u.Hostname()
+	}
+	// git@host:path 形式
+	if i := strings.Index(repo, "@"); i >= 0 {
+		rest := repo[i+1:]
+		if j := strings.IndexAny(rest, ":/"); j > 0 {
+			return rest[:j]
+		}
+	}
+	return ""
+}
+
+func mergeHosts(existing ...string) string {
+	seen := map[string]bool{}
+	var out []string
+	for _, chunk := range existing {
+		for _, h := range strings.Split(chunk, ",") {
+			h = strings.TrimSpace(h)
+			if h == "" || seen[h] {
+				continue
+			}
+			seen[h] = true
+			out = append(out, h)
+		}
+	}
+	return strings.Join(out, ",")
 }
 
 // NormalizeRepoURL 接受 https/ssh/git 等 URL、git@host:path 与裸域名路径。
@@ -202,11 +245,18 @@ func NormalizeRepoURL(raw string) (string, error) {
 }
 
 func repoWithToken(repo, token string) string {
-	if token == "" || !strings.HasPrefix(repo, "https://") {
+	if token == "" {
 		return repo
 	}
 	u, err := url.Parse(repo)
 	if err != nil || u.Host == "" {
+		return repo
+	}
+	// 自建 Gitea 常走 http://127.0.0.1:3000，这里同时支持 http 与 https；
+	// ssh 地址交给 SSH agent/key，不做改写。
+	switch u.Scheme {
+	case "https", "http":
+	default:
 		return repo
 	}
 	u.User = url.UserPassword("x-access-token", token)

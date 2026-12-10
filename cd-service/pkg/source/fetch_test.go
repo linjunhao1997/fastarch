@@ -86,6 +86,51 @@ func TestNormalizeRepoURL(t *testing.T) {
 	}
 }
 
+func TestRepoWithToken(t *testing.T) {
+	cases := []struct {
+		repo, token, want string
+	}{
+		{"https://github.com/acme/demo.git", "t0k", "https://x-access-token:t0k@github.com/acme/demo.git"},
+		// 自建 Gitea 常用 http，Token 也要注入，否则私有仓库 clone 会 401。
+		{"http://127.0.0.1:3000/admin/fastarch.git", "t0k", "http://x-access-token:t0k@127.0.0.1:3000/admin/fastarch.git"},
+		{"git@github.com:acme/demo.git", "t0k", "git@github.com:acme/demo.git"},
+		{"https://github.com/acme/demo.git", "", "https://github.com/acme/demo.git"},
+	}
+	for _, tc := range cases {
+		if got := repoWithToken(tc.repo, tc.token); got != tc.want {
+			t.Fatalf("repoWithToken(%q)=%q want %q", tc.repo, got, tc.want)
+		}
+	}
+}
+
+func TestGitEnvBypassesProxyForRepoHost(t *testing.T) {
+	t.Setenv("NO_PROXY", "example.com")
+	env := gitEnv("http://127.0.0.1:3000/admin/fastarch.git")
+	joined := strings.Join(env, "\n")
+	if !strings.Contains(joined, "NO_PROXY=example.com,127.0.0.1,localhost,::1") {
+		t.Fatalf("NO_PROXY 未合并仓库主机：%v", env)
+	}
+	if !strings.Contains(joined, "no_proxy=example.com,127.0.0.1,localhost,::1") {
+		t.Fatalf("no_proxy 未同步：%v", env)
+	}
+	if !strings.Contains(joined, "GIT_TERMINAL_PROMPT=0") {
+		t.Fatalf("缺少 GIT_TERMINAL_PROMPT：%v", env)
+	}
+}
+
+func TestRepoHost(t *testing.T) {
+	cases := map[string]string{
+		"http://127.0.0.1:3000/admin/fastarch.git": "127.0.0.1",
+		"https://gitea.example.com/a/b.git":        "gitea.example.com",
+		"git@github.com:acme/demo.git":             "github.com",
+	}
+	for in, want := range cases {
+		if got := repoHost(in); got != want {
+			t.Fatalf("repoHost(%q)=%q want %q", in, got, want)
+		}
+	}
+}
+
 func TestGitFetcherRejectsBadRef(t *testing.T) {
 	f := NewGitFetcher(t.TempDir(), "git", 1, "")
 	_, err := f.Fetch(context.Background(), Spec{RepoURL: "https://example.com/a/b", Ref: "--evil", Pipeline: "x", RunID: 1})

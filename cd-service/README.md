@@ -65,8 +65,11 @@ curl.exe -b ck.txt http://127.0.0.1:8085/cd/pipelines
 - Webhook 触发会把事件里的 `branch/tag` 与 `commit_sha` 传给运行；clone 后 checkout 到精确提交，
   实际 HEAD 写入 `t_run.commit_sha`，失败会明确报“HEAD 与期望提交不一致”。
 - 认证：
-  - HTTPS 私有仓库：设置环境变量 `CD_GIT_TOKEN`（或 `source.token`），以 `x-access-token` 注入；
+  - HTTPS / HTTP 私有仓库：设置环境变量 `CD_GIT_TOKEN`（或 `source.token`），以
+    `x-access-token` 注入；自建 Gitea 的 `http://127.0.0.1:3000/...` 同样会注入；
   - SSH：依赖构建机的 SSH agent / key，仓库地址用 `git@host:group/repo.git`。
+- 代理：clone 时会把仓库主机并入 `NO_PROXY`，开发机配了 `http_proxy` 也能访问本机
+  Gitea；其它域名仍走系统代理。
 - `source.git_bin` 默认 `git`，`source.depth` 默认 1；浅克隆找不到目标提交时会补
   `git fetch --depth 1 origin <sha>` 再 checkout。
 - 构建上下文目录必须存在且包含 `Dockerfile`，否则在 build 阶段直接失败并给出原因。
