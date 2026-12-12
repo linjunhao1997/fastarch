@@ -147,7 +147,7 @@ export default function DictManagementPage() {
     { title: '状态', dataIndex: 'status', key: 'status', render: (status: string) => <StatusTag status={status} /> },
     { title: '创建时间', dataIndex: 'createTime', key: 'createTime', render: formatDateTime },
     {
-      title: '操作', key: 'action', width: 240,
+      title: '操作', key: 'action', width: 240, fixed: 'right',
       render: (_: unknown, record: DictType) => (
         <Flex gap={0}>
           <Button type="link" size="small" onClick={() => setDrawerType(record)}>管理条目</Button>
@@ -186,7 +186,7 @@ export default function DictManagementPage() {
     { title: '排序', dataIndex: 'sort', key: 'sort', width: 80 },
     { title: '状态', dataIndex: 'status', key: 'status', width: 100, render: (status: string) => <StatusTag status={status} /> },
     {
-      title: '操作', key: 'action', width: 160,
+      title: '操作', key: 'action', width: 160, fixed: 'right',
       render: (_: unknown, record: DictItem) => (
         <Flex gap={0}>
           {canUpdate ? (
@@ -274,6 +274,7 @@ export default function DictManagementPage() {
       >
         <Card size="small">
           <Table<DictItem>
+            scroll={{ x: 'max-content' }}
             rowKey="id"
             columns={itemColumns}
             dataSource={itemsQuery.data?.dictItems ?? []}

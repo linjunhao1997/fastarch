@@ -43,7 +43,7 @@ export default function ApplicationListPage() {
     { title: '创建时间', dataIndex: 'createTime', key: 'createTime', render: formatDateTime },
     { title: '修改时间', dataIndex: 'updateTime', key: 'updateTime', render: formatDateTime },
     {
-      title: '操作', key: 'action',
+      title: '操作', key: 'action', fixed: 'right' as const,
       render: (_: unknown, record: Application) => (
         <Flex gap={0}>
           {canUpdate ? (

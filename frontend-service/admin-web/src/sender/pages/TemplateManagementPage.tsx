@@ -112,7 +112,7 @@ export default function TemplateManagementPage() {
     },
     { title: '备注', dataIndex: 'remark', key: 'remark', render: (v: string) => v || '-' },
     {
-      title: '操作', key: 'action', width: 210,
+      title: '操作', key: 'action', fixed: 'right', width: 210,
       render: (_, record) => (
         <Space size="small">
           <Button type="link" size="small" onClick={() => setPreviewing(record)}>预览/测试</Button>

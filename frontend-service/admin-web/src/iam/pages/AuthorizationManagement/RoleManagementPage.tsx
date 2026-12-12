@@ -49,6 +49,7 @@ export default function RoleManagementPage() {
       title: '权限编码',
       dataIndex: 'permissionCodeList',
       key: 'permissionCodeList',
+      width: 300,
       render: (permissionCodeList: string[] | undefined) =>
         permissionCodeList && permissionCodeList.length > 0
           ? <Flex gap={4} wrap>{permissionCodeList.map((code) => <Tag key={code}>{code}</Tag>)}</Flex>
@@ -60,6 +61,7 @@ export default function RoleManagementPage() {
     { title: '修改时间', dataIndex: 'updateTime', key: 'updateTime', render: formatDateTime },
     {
       title: '操作',
+      fixed: 'right' as const,
       key: 'action',
       render: (_: unknown, record: Role) => (
         <Flex gap={0}>

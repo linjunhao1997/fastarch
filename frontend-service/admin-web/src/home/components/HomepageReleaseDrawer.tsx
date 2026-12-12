@@ -94,6 +94,7 @@ export default function HomepageReleaseDrawer({
           />
         ) : (
           <Table<HomepageRelease>
+            scroll={{ x: 'max-content' }}
             rowKey={(row) => String(row.version)}
             loading={query.isPending}
             dataSource={query.data?.releases ?? []}
@@ -127,6 +128,7 @@ export default function HomepageReleaseDrawer({
               { title: '备注', dataIndex: 'note', render: (v?: string) => v || '—' },
               {
                 title: '操作',
+                fixed: 'right',
                 width: 150,
                 render: (_, row) => (
                   <Space size={4}>

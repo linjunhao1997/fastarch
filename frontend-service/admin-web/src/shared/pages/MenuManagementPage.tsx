@@ -186,7 +186,7 @@ export default function MenuManagementPage() {
         : <Tag icon={<StopOutlined />}>禁用</Tag>,
     },
     {
-      title: '操作', key: 'action', width: 220,
+      title: '操作', key: 'action', width: 220, fixed: 'right',
       render: (_: unknown, record: MenuRow) => (
         <Flex gap={0}>
           {canCreate ? (
@@ -232,13 +232,13 @@ export default function MenuManagementPage() {
         ) : undefined}
       >
         <Table<MenuRow>
+          scroll={{ x: 'max-content' }}
           rowKey="id"
           columns={columns}
           dataSource={treeQuery.data ? toMenuRows(treeQuery.data.roots) : []}
           loading={treeQuery.isPending}
           pagination={false}
           expandable={{ defaultExpandAllRows: true }}
-          scroll={{ x: 900 }}
         />
       </Card>
 

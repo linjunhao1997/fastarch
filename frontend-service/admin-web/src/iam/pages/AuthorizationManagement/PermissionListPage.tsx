@@ -77,6 +77,7 @@ export default function PermissionListPage() {
     { title: '修改时间', dataIndex: 'updateTime', key: 'updateTime', render: formatDateTime },
     {
       title: '操作',
+      fixed: 'right' as const,
       key: 'action',
       render: (_: unknown, record: Permission) => (
         <Flex gap={0}>

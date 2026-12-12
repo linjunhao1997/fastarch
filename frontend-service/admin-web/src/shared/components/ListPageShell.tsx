@@ -56,7 +56,7 @@ export function ListPageShell<T extends { id: string }>({
         {extraActions}
       </Flex>
       {tableQuery.status === 'loading' ? (
-        <Table<T> columns={columns} dataSource={[]} rowKey="id" loading pagination={false} />
+        <Table<T> scroll={{ x: 'max-content' }} columns={columns} dataSource={[]} rowKey="id" loading pagination={false} />
       ) : tableQuery.status === 'error' ? (
         <ErrorState message={errorDescription} onRetry={() => { void tableQuery.refetch(); }} />
       ) : tableQuery.status === 'forbidden' ? (
@@ -65,6 +65,7 @@ export function ListPageShell<T extends { id: string }>({
         <EmptyState description={emptyDescription} action={onCreate && createLabel ? { text: createLabel, onClick: onCreate } : undefined} />
       ) : (
         <Table<T>
+          scroll={{ x: 'max-content' }}
           columns={columns}
           dataSource={tableQuery.items}
           rowKey="id"
