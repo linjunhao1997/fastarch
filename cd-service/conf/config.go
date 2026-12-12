@@ -83,6 +83,44 @@ type ControlConfig struct {
 	// 服务自己跑在集群里时置 true：健康检查不再回环到宿主入口端口，
 	// 而是直连 <工作负载>.<命名空间>.svc.cluster.local:<container_port>。
 	VerifyInCluster bool `yaml:"verify_in_cluster"`
+	// Registry 是镜像仓库配置；URL 为空时退回「构建好后灌进 kind 节点」的老路径。
+	Registry RegistryConfig `yaml:"registry"`
+}
+
+// RegistryConfig 是镜像仓库（Harbor 等）的推送与拉取配置。
+type RegistryConfig struct {
+	// URL 是仓库地址，如 172.17.0.1:5000；为空表示不启用仓库。
+	URL string `yaml:"url"`
+	// Project 是仓库里的项目名，镜像地址拼成 <url>/<project>/<repo>:<version>。
+	Project string `yaml:"project"`
+	// Username / Password 是推送凭据；留空时读环境变量 HARBOR_USER / HARBOR_PASSWORD。
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+	// PullSecret 是发布出的工作负载拉取镜像用的 Secret 名，默认 harbor-pull。
+	PullSecret string `yaml:"pull_secret"`
+}
+
+// Enabled 表示是否启用镜像仓库路径。
+func (r RegistryConfig) Enabled() bool {
+	return strings.TrimSpace(r.URL) != ""
+}
+
+// RepoRef 把流水线里的镜像名归一成 <url>/<project>/<repo>。
+// 兼容老配置：airepo/fastarch 只取最后一段 fastarch。
+func (r RegistryConfig) RepoRef(image string) string {
+	repo := strings.TrimSpace(image)
+	if i := strings.LastIndex(repo, "/"); i >= 0 {
+		repo = repo[i+1:]
+	}
+	project := strings.TrimSpace(r.Project)
+	if project == "" {
+		project = "fastarch"
+	}
+	url := strings.TrimRight(strings.TrimSpace(r.URL), "/")
+	if repo == "" || url == "" {
+		return ""
+	}
+	return url + "/" + project + "/" + repo
 }
 
 // ClusterConfig 是一个 K8s 集群的接入配置；Kubeconfig 只在服务端使用，不下发前端。
@@ -226,6 +264,21 @@ func Load(path string) (*Config, error) {
 	}
 	if c.Control.IAMAddr == "" {
 		c.Control.IAMAddr = "127.0.0.1:9090"
+	}
+	if c.Control.Registry.Username == "" {
+		c.Control.Registry.Username = os.Getenv("HARBOR_USER")
+	}
+	if c.Control.Registry.Password == "" {
+		c.Control.Registry.Password = os.Getenv("HARBOR_PASSWORD")
+	}
+	if c.Control.Registry.Project == "" {
+		c.Control.Registry.Project = "fastarch"
+	}
+	if c.Control.Registry.PullSecret == "" {
+		c.Control.Registry.PullSecret = "harbor-pull"
+	}
+	if c.Control.Registry.Enabled() && (c.Control.Registry.Username == "" || c.Control.Registry.Password == "") {
+		return nil, fmt.Errorf("control.registry.url 已配置，但缺少推送凭据（control.registry.username/password 或 HARBOR_USER/HARBOR_PASSWORD）")
 	}
 	return &c, nil
 }

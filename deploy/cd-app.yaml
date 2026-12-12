@@ -95,6 +95,19 @@ spec:
                 secretKeyRef:
                   name: cd-secrets
                   key: CD_GIT_TOKEN
+            # 推送镜像到 Harbor 的 robot 账号（control.registry.username/password 留空时读这两个）
+            - name: HARBOR_USER
+              valueFrom:
+                secretKeyRef:
+                  name: cd-secrets
+                  key: HARBOR_USER
+                  optional: true
+            - name: HARBOR_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: cd-secrets
+                  key: HARBOR_PASSWORD
+                  optional: true
           ports:
             - name: http
               containerPort: 8085

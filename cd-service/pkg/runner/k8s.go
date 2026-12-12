@@ -12,8 +12,9 @@ import (
 	"cd-service/pkg/runtime/k8s"
 )
 
-// K8sRunner 把发布落到 Kubernetes：构建仍在 Docker Engine 完成，镜像灌进节点后
-// 用 Deployment + Service + Ingress 发布，工作负载页与统一入口因此都能看到应用。
+// K8sRunner 把发布落到 Kubernetes：构建仍在 Docker Engine 完成；镜像有两种进节点方式：
+//  1. 配了镜像仓库（UseRegistry=true）：push 到仓库，节点按 Deployment 里的引用自己拉；
+//  2. 没配仓库（开发兜底）：docker save | ctr import 灌进 kind 节点（KindNode 非空时）。
 type K8sRunner struct {
 	Docker      *DockerRunner
 	Kube        *k8s.Client
@@ -22,6 +23,8 @@ type K8sRunner struct {
 	KindNode    string
 	WSLDistro   string
 	IngressPort int
+	// UseRegistry 为 true 时不再往节点灌镜像，改由节点从仓库拉。
+	UseRegistry bool
 	HTTP        *http.Client
 }
 
@@ -41,7 +44,12 @@ func (r *K8sRunner) Build(ctx context.Context, spec BuildSpec) (string, error) {
 	return r.Docker.Build(ctx, spec)
 }
 
-// Deploy 先把镜像导入 kind 节点，再 apply 工作负载/服务/入口。
+// Push 与 Docker 运行时一致：由 Engine 推送到远端仓库。
+func (r *K8sRunner) Push(ctx context.Context, spec PushSpec) (string, error) {
+	return r.Docker.Push(ctx, spec)
+}
+
+// Deploy 先把镜像送到节点（仓库拉取，或灌进 kind 节点），再 apply 工作负载/服务/入口。
 func (r *K8sRunner) Deploy(ctx context.Context, spec DeploySpec) (string, error) {
 	tctx, cancel := r.withTimeout(ctx)
 	defer cancel()
@@ -52,7 +60,7 @@ func (r *K8sRunner) Deploy(ctx context.Context, spec DeploySpec) (string, error)
 		logs.WriteString("\n")
 	}
 
-	if r.KindNode != "" {
+	if r.KindNode != "" && !r.UseRegistry {
 		emit("[deploy] 导入镜像到节点 %s", r.KindNode)
 		if err := r.loadImage(tctx, spec.Image); err != nil {
 			return truncate(logs.String()), err
@@ -61,13 +69,14 @@ func (r *K8sRunner) Deploy(ctx context.Context, spec DeploySpec) (string, error)
 
 	emit("[deploy] apply %s/%s ← %s", spec.Namespace, spec.ContainerName, spec.Image)
 	if err := r.Kube.DeployApp(tctx, k8s.AppSpec{
-		Namespace:     spec.Namespace,
-		Name:          spec.ContainerName,
-		Image:         spec.Image,
-		Version:       spec.Version,
-		ContainerPort: spec.ContainerPort,
-		HealthPath:    spec.HealthPath,
-		IngressHost:   spec.IngressHost,
+		Namespace:       spec.Namespace,
+		Name:            spec.ContainerName,
+		Image:           spec.Image,
+		Version:         spec.Version,
+		ContainerPort:   spec.ContainerPort,
+		HealthPath:      spec.HealthPath,
+		IngressHost:     spec.IngressHost,
+		ImagePullSecret: spec.ImagePullSecret,
 	}); err != nil {
 		return truncate(logs.String()), fmt.Errorf("发布到 Kubernetes 失败：%w", err)
 	}

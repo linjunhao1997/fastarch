@@ -32,6 +32,16 @@ type DeploySpec struct {
 	Namespace   string
 	IngressHost string
 	HealthPath  string
+	// ImagePullSecret 是拉取私有仓库镜像用的 Secret 名（同命名空间内）。
+	ImagePullSecret string
+}
+
+// PushSpec 是把构建产物推到镜像仓库的输入。
+type PushSpec struct {
+	// Image 是完整镜像引用，含仓库地址与 tag。
+	Image    string
+	Username string
+	Password string
 }
 
 type VerifySpec struct {
@@ -48,6 +58,12 @@ type Runner interface {
 	Deploy(ctx context.Context, spec DeploySpec) (string, error)
 	Verify(ctx context.Context, spec VerifySpec) error
 	StopContainer(ctx context.Context, name string) error
+}
+
+// Pusher 是可选能力：运行时支持把镜像推到远端仓库时实现。
+// WSLCRunner 不实现（镜像只在本机 wslc 存储里），因此按能力断言而不是塞进 Runner。
+type Pusher interface {
+	Push(ctx context.Context, spec PushSpec) (string, error)
 }
 
 // WSLCRunner 通过 wslc（Docker 兼容 CLI）在本机 WSL 容器运行时执行动作。

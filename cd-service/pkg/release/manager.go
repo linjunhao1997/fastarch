@@ -273,7 +273,7 @@ func (m *Manager) createRun(pipelineCode, envCode, version, operator, ref, commi
 	now := time.Now()
 	r := model.Run{
 		PipelineID: p.ID, EnvironmentID: e.ID, TaskID: task, Kind: model.KindRelease,
-		Version: version, Image: p.Image + ":" + version,
+		Version: version, Image: m.imageRef(p, version),
 		Status: model.RunStatusPending, Stage: model.StageQueued,
 		Operator: operator, SourceRef: ref, CommitSHA: commitSHA,
 		CreateTime: now, UpdateTime: now,
@@ -350,6 +350,26 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 	if err != nil {
 		m.failRun(runID, model.StageBuild, logs.String(), err, e, false)
 		return
+	}
+	// 配了镜像仓库就把产物推上去：节点按 Deployment 里的引用自己拉，
+	// 不再依赖 kind 节点名与 ctr import。
+	if reg := m.cfg.Control.Registry; reg.Enabled() {
+		pusher, ok := m.runner.(runner.Pusher)
+		if !ok {
+			m.failRun(runID, model.StageBuild, logs.String(),
+				fmt.Errorf("当前运行时（runtime.cli=%s）不支持推送镜像，但已配置 control.registry.url", m.cfg.Runtime.CLI), e, false)
+			return
+		}
+		pushCtx, pushCancel := context.WithTimeout(context.Background(), timeout)
+		pushLog, err := pusher.Push(pushCtx, runner.PushSpec{
+			Image: image, Username: reg.Username, Password: reg.Password,
+		})
+		pushCancel()
+		appendLog(logs, pushLog)
+		if err != nil {
+			m.failRun(runID, model.StageBuild, logs.String(), fmt.Errorf("推送镜像失败：%w", err), e, false)
+			return
+		}
 	}
 	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
 	m.saveLog(runID, logs.String())
@@ -750,8 +770,22 @@ func (m *Manager) deploySpec(p model.Pipeline, e model.Environment, version, ima
 		spec.Namespace = "fastarch-" + e.Code
 		spec.IngressHost = m.ingressHost(p)
 		spec.HealthPath = p.HealthPath
+		if m.cfg.Control.Registry.Enabled() {
+			spec.ImagePullSecret = m.cfg.Control.Registry.PullSecret
+		}
 	}
 	return spec
+}
+
+// imageRef 生成一次发布使用的完整镜像引用。
+// 配了仓库时是 <registry>/<project>/<repo>:<version>（节点自己拉）；
+// 没配仓库时是 <pipeline.image>:<version>（构建好后灌进 kind 节点）。
+func (m *Manager) imageRef(p model.Pipeline, version string) string {
+	reg := m.cfg.Control.Registry
+	if base := reg.RepoRef(p.Image); base != "" {
+		return base + ":" + version
+	}
+	return p.Image + ":" + version
 }
 
 // verifySpec 按运行时组装健康检查：K8s 经统一入口、按 Host 头回源到对应应用。

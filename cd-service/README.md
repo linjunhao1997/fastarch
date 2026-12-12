@@ -550,6 +550,7 @@ kubectl --context kind-dev -n fastarch-platform create secret generic iam-secret
   --from-literal=IAM_CREDENTIAL_ENCRYPT_KEY=<32 字节> --dry-run=client -o yaml | kubectl apply -f -
 kubectl --context kind-dev -n fastarch-platform create secret generic cd-secrets `
   --from-literal=MYSQL_PASSWORD=<db 口令> --from-literal=CD_GIT_TOKEN=<gitea token> `
+  --from-literal=HARBOR_USER='<robot$fastarch+cd>' --from-literal=HARBOR_PASSWORD=<robot 口令> `
   --dry-run=client -o yaml | kubectl apply -f -
 kubectl --context kind-dev apply -f deploy\iam-config.yaml -f deploy\iam-app.yaml `
   -f deploy\cd-config.yaml -f deploy\cd-app.yaml `
@@ -675,6 +676,33 @@ kubectl run probe --image=172.17.0.1:5000/fastarch/probe:1 --restart=Never -- sl
 
 **当前限制**：HTTP、单机、无 HA、无复制作业；生产是 Harbor HA（或云厂商 ACR/ECR）+ TLS +
 远程复制 + 保留策略，仓库地址与凭据换成配置项，代码不用改。
+
+### 发布链路怎么用仓库
+
+配了 `control.registry.url` 后，一次发布是「构建 → push → 节点自己拉」：
+
+| 环节 | 行为 | 日志里能看到的证据 |
+| --- | --- | --- |
+| build | `docker build -t <registry>/<project>/<repo>:<version>`，随后 Engine `POST /images/{name}/push` 推送 | `[push] docker push 172.17.0.1:5000/fastarch/fastarch:sha-xxx`、`[push] 已推送到仓库` |
+| deploy | 只 apply Deployment/Service/Ingress，**不再**`docker save \| ctr import` | `[deploy] apply fastarch-dev/cicd-xxx ← 172.17.0.1:5000/...` |
+| verify | 直连 `<工作负载>.<命名空间>.svc.cluster.local:<port><health_path>` | `[verify] 健康检查通过` |
+
+镜像名规则：`<registry.url>/<registry.project>/<pipeline.image 最后一段>:<version>`，
+例如流水线 `image=airepo/fastarch` → `172.17.0.1:5000/fastarch/fastarch:sha-120090f`。
+老配置不用改 `image` 字段，只取末段仓库名。
+
+凭据与安全：`control.registry.username/password` 留空时读 `HARBOR_USER` / `HARBOR_PASSWORD`
+（`cd-secrets` 注入）。推送走 Engine 的 `X-Registry-Auth` 请求头，**不需要**在容器里
+`docker login`，也不会在 Pod 里落 `~/.docker/config.json`。
+
+拉取侧：发布出的工作负载带 `imagePullSecrets: [harbor-pull]`（`control.registry.pull_secret`），
+该 Secret 要在目标命名空间存在；新建环境时必须先建这个 Secret，否则 Pod `ImagePullBackOff`。
+
+`control.kind_node` 只在**没配**仓库时生效（那时才需要灌节点）。因此：
+不再绑定 `dev-control-plane` 这个节点名，多节点/换集群都不用改代码；
+回到老路径只要把 `control.registry.url` 置空。
+
+回滚现在有意义了：历史版本的镜像留在 Harbor 里，回滚只是把 Deployment 指回旧 tag。
 
 
 hosts（管理员 PowerShell，一条一次）：

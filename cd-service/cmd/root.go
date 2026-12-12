@@ -218,6 +218,8 @@ func buildReleaseManager(d *deps, recover bool) (*release.Manager, error) {
 		k8sRunner.KindNode = d.cfg.Control.KindNode
 		k8sRunner.WSLDistro = d.cfg.Control.WSLDistro
 		k8sRunner.IngressPort = d.cfg.Control.IngressPort
+		// 配了镜像仓库就由节点自己拉镜像，不再 ctr import 灌节点。
+		k8sRunner.UseRegistry = d.cfg.Control.Registry.Enabled()
 		r = k8sRunner
 	default:
 		r = runner.NewWSLCRunner(d.cfg.Runtime.CLI, workDir, timeout)

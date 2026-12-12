@@ -65,7 +65,18 @@ data:
           default: true
       ingress_domain: "fastarch.local"
       ingress_port: 18080
+      # kind_node 只在「没配仓库」时用：那时才需要 docker save | ctr import 灌进节点。
+      # 配了 registry 后节点自己按 Deployment 里的镜像地址拉，这个字段不再参与。
       kind_node: "dev-control-plane"
       # 空 → 镜像导入直接在本容器里执行（docker 走挂进来的 socket），不再经 wsl
       wsl_distro: ""
       verify_in_cluster: true
+
+      # 镜像仓库：配了 url 就走「构建 → push → 节点拉取」，回滚/留存/多节点都靠它。
+      # 凭据从 Secret 注入（HARBOR_USER / HARBOR_PASSWORD），不要写在这里。
+      registry:
+        url: "172.17.0.1:5000"
+        project: "fastarch"
+        username: ""
+        password: ""
+        pull_secret: "harbor-pull"

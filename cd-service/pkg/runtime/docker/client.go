@@ -8,6 +8,7 @@ package docker
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -651,4 +652,100 @@ func (c *Client) Build(ctx context.Context, opts BuildOptions, emit func(string)
 		imageID = tag
 	}
 	return imageID, nil
+}
+
+// PushOptions 是一次镜像推送的输入。
+type PushOptions struct {
+	// Image 是完整镜像引用，含仓库地址与 tag，如 172.17.0.1:5000/fastarch/app:sha-abc1234。
+	Image    string
+	Username string
+	Password string
+}
+
+// SplitImageRef 把镜像引用拆成 name 与 tag；没有 tag 时 tag 返回空。
+func SplitImageRef(ref string) (name, tag string) {
+	name = ref
+	lastSlash := strings.LastIndex(ref, "/")
+	if i := strings.LastIndex(ref, ":"); i > lastSlash {
+		name = ref[:i]
+		tag = ref[i+1:]
+	}
+	return name, tag
+}
+
+// Push 调用 Engine /images/{name}/push 推送镜像，逐行回调进度输出。
+// 认证走 X-Registry-Auth（base64 JSON），与 docker CLI 的登录态无关，
+// 因此容器里不需要持久化 ~/.docker/config.json。
+func (c *Client) Push(ctx context.Context, opts PushOptions, emit func(string)) error {
+	name, tag := SplitImageRef(opts.Image)
+	if name == "" {
+		return fmt.Errorf("docker push: 镜像名为空")
+	}
+	q := url.Values{}
+	if tag != "" {
+		q.Set("tag", tag)
+	}
+	auth := struct {
+		Username      string `json:"username"`
+		Password      string `json:"password"`
+		ServerAddress string `json:"serveraddress"`
+	}{Username: opts.Username, Password: opts.Password}
+	// serveraddress 取仓库地址（name 的第一段），Harbor 用它匹配登录域。
+	if i := strings.Index(name, "/"); i > 0 {
+		auth.ServerAddress = name[:i]
+	}
+	raw, err := json.Marshal(auth)
+	if err != nil {
+		return fmt.Errorf("docker push: encode auth: %w", err)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint("/images/"+name+"/push", q), nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("X-Registry-Auth", base64.URLEncoding.EncodeToString(raw))
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return fmt.Errorf("docker push: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<10))
+		return fmt.Errorf("docker push: status %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+
+	dec := json.NewDecoder(resp.Body)
+	for {
+		var msg struct {
+			Status   string `json:"status"`
+			Progress string `json:"progress"`
+			ID       string `json:"id"`
+			Error    string `json:"error"`
+			Detail   struct {
+				Message string `json:"message"`
+			} `json:"errorDetail"`
+		}
+		if err := dec.Decode(&msg); err != nil {
+			if errors.Is(err, io.EOF) {
+				return nil
+			}
+			return fmt.Errorf("docker push: decode: %w", err)
+		}
+		if msg.Detail.Message != "" {
+			return fmt.Errorf("docker push failed: %s", msg.Detail.Message)
+		}
+		if msg.Error != "" {
+			return fmt.Errorf("docker push failed: %s", msg.Error)
+		}
+		if emit != nil && msg.Status != "" {
+			line := msg.Status
+			if msg.ID != "" {
+				line = msg.ID + ": " + line
+			}
+			if msg.Progress != "" {
+				line += " " + msg.Progress
+			}
+			emit(line)
+		}
+	}
 }

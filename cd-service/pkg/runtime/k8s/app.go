@@ -3,6 +3,7 @@ package k8s
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -23,6 +24,8 @@ type AppSpec struct {
 	IngressHost   string
 	// ServicePort 是 Service 暴露端口，Ingress 回源用它；留空默认 80。
 	ServicePort int
+	// ImagePullSecret 是私有仓库拉取凭据的 Secret 名（同命名空间），留空则沿用命名空间默认 SA 的配置。
+	ImagePullSecret string
 }
 
 // DeployApp 幂等地把应用发布到集群：命名空间 → Deployment → Service → Ingress。
@@ -76,6 +79,14 @@ func (c *Client) ensureNamespace(ctx context.Context, name string) error {
 	return nil
 }
 
+// imagePullSecrets 把 Secret 名包成 PodSpec 需要的结构；空名表示不额外指定。
+func imagePullSecrets(name string) []corev1.LocalObjectReference {
+	if strings.TrimSpace(name) == "" {
+		return nil
+	}
+	return []corev1.LocalObjectReference{{Name: name}}
+}
+
 func (c *Client) applyDeployment(ctx context.Context, spec AppSpec, labels map[string]string) error {
 	replicas := int32(1)
 	container := corev1.Container{
@@ -104,7 +115,10 @@ func (c *Client) applyDeployment(ctx context.Context, spec AppSpec, labels map[s
 			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": spec.Name}},
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: labels},
-				Spec:       corev1.PodSpec{Containers: []corev1.Container{container}},
+				Spec: corev1.PodSpec{
+					Containers: []corev1.Container{container},
+					ImagePullSecrets: imagePullSecrets(spec.ImagePullSecret),
+				},
 			},
 		},
 	}

@@ -70,6 +70,29 @@ func (r *DockerRunner) Build(ctx context.Context, spec BuildSpec) (string, error
 	return truncate(logs.String()), nil
 }
 
+// Push 把镜像推到远端仓库（Harbor 等）。认证走 Engine 的 X-Registry-Auth，
+// 不依赖容器内的 docker login 状态。
+func (r *DockerRunner) Push(ctx context.Context, spec PushSpec) (string, error) {
+	tctx, cancel := r.withTimeout(ctx)
+	defer cancel()
+
+	var logs strings.Builder
+	emit := func(line string) {
+		logs.WriteString(line)
+		logs.WriteString("\n")
+	}
+	emit(fmt.Sprintf("[push] docker push %s", spec.Image))
+	if err := r.Client.Push(tctx, docker.PushOptions{
+		Image:    spec.Image,
+		Username: spec.Username,
+		Password: spec.Password,
+	}, emit); err != nil {
+		return truncate(logs.String()), r.wrapErr("推送镜像失败", tctx, err)
+	}
+	emit(fmt.Sprintf("[push] 已推送到仓库：%s", spec.Image))
+	return truncate(logs.String()), nil
+}
+
 func (r *DockerRunner) Deploy(ctx context.Context, spec DeploySpec) (string, error) {
 	tctx, cancel := r.withTimeout(ctx)
 	defer cancel()
