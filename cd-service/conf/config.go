@@ -107,6 +107,8 @@ type SourceConfig struct {
 }
 
 type RuntimeConfig struct {
+	// CLI 是发布链路的执行载体：docker（Docker Engine API，镜像进 Docker 镜像库）
+	// 或 wslc（本机 CLI，镜像进 wslc 私有存储）。
 	CLI                   string `yaml:"cli"`
 	RegistryMirror        string `yaml:"registry_mirror"`
 	ImagePrefix           string `yaml:"image_prefix"`
@@ -139,7 +141,7 @@ func Load(path string) (*Config, error) {
 		c.Server.WorkDir = "."
 	}
 	if c.Runtime.CLI == "" {
-		c.Runtime.CLI = "wslc"
+		c.Runtime.CLI = "docker"
 	}
 	if c.Runtime.RegistryMirror == "" {
 		c.Runtime.RegistryMirror = "docker.1ms.run"

@@ -20,7 +20,9 @@ source:
   token: ""
 
 runtime:
-  cli: "wslc"
+  # docker：走 control.docker_host 的 Docker Engine API，构建产物进 Docker 镜像库
+  #         （docker images 可见、可 push）；wslc：走本机 CLI，产物在 wslc 私有存储。
+  cli: "docker"
   registry_mirror: "docker.1ms.run"
   image_prefix: "cicd"
   base_image: "docker.1ms.run/library/nginx:alpine"

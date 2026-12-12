@@ -2,6 +2,7 @@ package docker
 
 import (
 	"archive/tar"
+	"bytes"
 	"fmt"
 	"io"
 	"os"
@@ -12,9 +13,12 @@ import (
 // maxBuildContext 限制构建上下文大小，避免误把大目录打包上传。
 const maxBuildContext = 200 << 20
 
-// tarContext 把构建上下文目录打成 tar 流；dockerfile 指定 Dockerfile 文件名
+// tarContext 把构建上下文目录打成 tar；dockerfile 指定 Dockerfile 文件名
 // （默认 Dockerfile），必须是上下文根下的相对路径。
-func tarContext(dir, dockerfile string) (io.ReadCloser, error) {
+//
+// 返回定长 Reader（Content-Length 明确），不用 io.Pipe 边打边发：
+// 流式发送一旦引擎提前关连接，客户端只能看到 unexpected EOF，真正原因丢失。
+func tarContext(dir, dockerfile string) (io.Reader, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
 		return nil, fmt.Errorf("build context: %w", err)
@@ -30,12 +34,11 @@ func tarContext(dir, dockerfile string) (io.ReadCloser, error) {
 		return nil, fmt.Errorf("dockerfile %s not found in context: %w", name, err)
 	}
 
-	pr, pw := io.Pipe()
-	go func() {
-		defer func() { _ = recover() }()
-		_ = pw.CloseWithError(writeContext(pw, dir))
-	}()
-	return pr, nil
+	buf := &bytes.Buffer{}
+	if err := writeContext(buf, dir); err != nil {
+		return nil, fmt.Errorf("build context: %w", err)
+	}
+	return bytes.NewReader(buf.Bytes()), nil
 }
 
 func writeContext(w io.Writer, dir string) error {

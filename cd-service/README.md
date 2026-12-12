@@ -4,19 +4,25 @@ CICD 是面向小团队的轻量持续交付平台：Git push / tag 自动触发
 构建镜像 → 部署容器 → 健康校验一条链路跑完；生产环境内置人工审批，出错自动回退上一版本。
 发布链路与容器/K8s 管控面统一由 `admin-web` 的 `/cd` 控制台承载，不再有独立 8084 控制台。
 
-- 形态：Go 单二进制 + gRPC + grpc-gateway + MySQL，运行时用本机 `wslc`（WSL2 容器）创建容器
+- 形态：Go 单二进制 + gRPC + grpc-gateway + MySQL，运行时用本机 Docker Engine 创建容器
 - 监听：gRPC `127.0.0.1:9094`，gateway `0.0.0.0:8085`（让 WSL 容器能回调 Webhook；本机仍可用 `127.0.0.1`）
   - Windows 动态端口范围默认 `1024–15000`，Hyper-V/WSL 可能整段租走（如 `8051–8150`），
     导致 `8085` bind 失败（`WSAEACCES`）。此时用 `CD_HTTP_PORT=18085`、
     `CD_HTTP_ADDR=0.0.0.0` 覆盖，前端 vite 用 `CD_GATEWAY=http://127.0.0.1:18085` 指向同一端口。
-- 镜像与容器的位置：运行时是 `wslc`，镜像在 WSL 容器镜像库，**不在 Docker Engine 里**。
-  查看：`wslc image list`；`docker images` 看不到 `airepo/*` 是正常现象。
+- 镜像与容器的位置：`runtime.cli: docker` 时构建与部署都走 `control.docker_host` 指向的
+  Docker Engine API，镜像落在 Docker 自己的镜像库里（`docker images` 可见、可 push、
+  控制台镜像列表也能读到）。`runtime.cli: wslc` 是旧载体，镜像在 wslc 私有存储里，
+  `docker images` 看不到。
+- WSL2 里跑 dockerd 时注意 WSL 的空闲关机：VM 一停，`cicd-*` 容器全部变
+  `Exited (255)`、`127.0.0.1:2375` 也会连接被拒。放宽 `%USERPROFILE%\.wslconfig`
+  的 `[wsl2] vmIdleTimeout`，或保持一个常驻 WSL 会话即可。
 - 登录：IAM 统一登录（`admin-web` 登录态）；权限走 IAM 权限码，应用 `cd`
 - 触发：控制台「发起发布」，或 GitHub / GitLab / Gitea Webhook 签名校验后自动发 dev
 
 ## 快速开始
 
-前置：MySQL 可连、`wslc` 可用、`git` 可用、Go 1.23+、IAM gRPC（默认 `127.0.0.1:9090`）可连。
+前置：MySQL 可连、Docker Engine 可连（`control.docker_host`，WSL2 下把 dockerd 暴露到
+`127.0.0.1:2375`）、`git` 可用、Go 1.23+、IAM gRPC（默认 `127.0.0.1:9090`）可连。
 
 ```powershell
 # 1. 建库
@@ -357,7 +363,7 @@ cd-service/
 ├── conf/                   配置加载与 config.yaml
 ├── pkg/model/              7 张表：流水线/环境/运行/运行阶段/发布指针/审批/Webhook 审计
 ├── pkg/migrate/            内嵌 SQL 迁移与演示种子（含 000005 管控面、000006 发布菜单、000007 阶段表）
-├── pkg/runner/             Runner 接口 + wslc 实现（build/deploy/verify/stop）
+├── pkg/runner/             Runner 接口 + Docker/wslc 两种实现（build/deploy/verify/stop）
 ├── pkg/source/             Git 源码获取：URL 归一化、Token、浅克隆、精确提交 checkout
 ├── pkg/gitprovider/        GitHub/Gitea 仓库与分支 API + `git ls-remote` 分支兜底
 ├── pkg/release/            发布状态机、审批、回滚、并发控制、失败恢复、阶段写入
@@ -375,7 +381,7 @@ cd-service/
 | 现象 | 排查 |
 | --- | --- |
 | 启动报 `dial tcp 127.0.0.1:3306` | MySQL 未启动或 DSN 账号密码不对，检查 `conf/config.yaml` |
-| 发布卡在 build 或报 `wslc build` 失败 | `wslc version`、`wslc images` 是否正常；镜像站 `docker.1ms.run` 是否可达 |
+| 发布卡在 build | `runtime.cli: docker` 时确认 `control.docker_host`（如 `tcp://127.0.0.1:2375`）可连、`runtime.cli: wslc` 时确认 `wslc images` 正常；镜像站 `docker.1ms.run` 是否可达 |
 | `git clone` 失败 / 401 | 检查 `repo_url`、分支、代理与 `CD_GIT_TOKEN`；SSH 仓库确认当前用户 key/agent 可用 |
 | 构建上下文不存在或缺 Dockerfile | `build_context` 是仓库内相对路径，确认该目录有 `Dockerfile` |
 | 部署报 `WSAEADDRINUSE` | 目标端口被 Windows 保留/占用，换环境端口或清理占用进程 |
@@ -388,7 +394,7 @@ cd-service/
 - 仅监听回环地址，不提供公网入口；上公网前必须加反向代理与 TLS。
 - Webhook 必须验签；密钥只存库、不下发 API/页面/日志；审计只存 SHA-256 payload hash，不存原文。
 - 版本号白名单正则 `^[A-Za-z0-9._-]{1,32}$`，容器名由平台拼装，命令不经 shell 解释。
-- 镜像与容器操作全部走 `wslc` 子进程，参数以数组传递，避免命令注入。
+- 镜像与容器操作：`runtime.cli: docker` 走 Docker Engine HTTP API（tar 由进程内打包，不经 shell）；`wslc` 走子进程且参数以数组传递，均不拼接 shell 命令。
 
 ## 容器 / Kubernetes 管控面
 
@@ -414,3 +420,4 @@ cd-service/
   - Pod：列表、删除、日志跟随、一次性 exec；命名空间最近事件
 - 权限码与方法一一对应，见 `pkg/control/method_permissions.go`；流式方法（日志/构建）
   由自写 stream 拦截器补判权，未登记的方法一律拒绝（fail-closed）。
+

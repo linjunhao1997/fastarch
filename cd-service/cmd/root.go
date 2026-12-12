@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -91,10 +92,14 @@ func newHTTPCmd() *cobra.Command {
 				return err
 			}
 			defer closeDeps(dep)
+			rel, err := buildReleaseManager(dep, false)
+			if err != nil {
+				return err
+			}
 			cp := &server.ControlPlane{
 				Config:  dep.cfg,
 				DB:      dep.db,
-				Release: buildReleaseManager(dep, false),
+				Release: rel,
 			}
 			ctx, stop := signalContext()
 			defer stop()
@@ -161,21 +166,42 @@ func buildControlPlane(d *deps) (*server.ControlPlane, error) {
 	if len(clusters) == 0 {
 		return nil, errors.New("control.clusters 未配置任何集群")
 	}
+	rel, err := buildReleaseManager(d, true)
+	if err != nil {
+		return nil, err
+	}
 	return &server.ControlPlane{
 		Config: cfg, DB: d.db, Docker: dock, Clusters: k8s.NewRegistry(clusters),
-		Release: buildReleaseManager(d, true),
+		Release: rel,
 	}, nil
 }
 
 // buildReleaseManager 构造发布管理器。recover 仅由持有发布执行职责的进程开启
 // （serve/grpc），避免网关进程重复把在途运行标记为失败。
-func buildReleaseManager(d *deps, recover bool) *release.Manager {
-	r := runner.NewWSLCRunner(d.cfg.Runtime.CLI, d.cfg.Server.WorkDir,
-		time.Duration(d.cfg.Runtime.CommandTimeoutSeconds)*time.Second)
-	if recover {
-		return release.NewManager(d.db, r, d.cfg)
+//
+// runtime.cli 决定执行载体：docker 走 Docker Engine HTTP API（镜像进 Docker
+// 镜像库），其余值（wslc）走本地 CLI。
+func buildReleaseManager(d *deps, recover bool) (*release.Manager, error) {
+	workDir := d.cfg.Server.WorkDir
+	timeout := time.Duration(d.cfg.Runtime.CommandTimeoutSeconds) * time.Second
+	var r runner.Runner
+	switch strings.ToLower(strings.TrimSpace(d.cfg.Runtime.CLI)) {
+	case "docker":
+		if strings.TrimSpace(d.cfg.Control.DockerHost) == "" {
+			return nil, errors.New("runtime.cli=docker 需要配置 control.docker_host")
+		}
+		dc, err := docker.New(d.cfg.Control.DockerHost)
+		if err != nil {
+			return nil, fmt.Errorf("初始化 Docker 运行时失败：%w", err)
+		}
+		r = runner.NewDockerRunner(dc, workDir, timeout)
+	default:
+		r = runner.NewWSLCRunner(d.cfg.Runtime.CLI, workDir, timeout)
 	}
-	return release.NewManagerQuiet(d.db, r, d.cfg)
+	if recover {
+		return release.NewManager(d.db, r, d.cfg), nil
+	}
+	return release.NewManagerQuiet(d.db, r, d.cfg), nil
 }
 
 // signalContext 返回随 SIGINT/SIGTERM 取消的 ctx。

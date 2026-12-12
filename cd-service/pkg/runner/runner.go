@@ -103,6 +103,12 @@ func (r *WSLCRunner) Deploy(ctx context.Context, spec DeploySpec) (string, error
 }
 
 func (r *WSLCRunner) Verify(ctx context.Context, spec VerifySpec) error {
+	return verifyHTTP(ctx, r.HTTP, spec)
+}
+
+// verifyHTTP 轮询健康检查地址，直到 2xx 且命中期望子串，或超时。
+// 两个运行时实现（wslc CLI 与 Docker Engine API）共用这段逻辑。
+func verifyHTTP(ctx context.Context, client *http.Client, spec VerifySpec) error {
 	timeout := spec.Timeout
 	if timeout <= 0 {
 		timeout = 20 * time.Second
@@ -119,7 +125,7 @@ func (r *WSLCRunner) Verify(ctx context.Context, spec VerifySpec) error {
 		if err != nil {
 			return fmt.Errorf("构造健康检查请求失败：%w", err)
 		}
-		resp, err := r.HTTP.Do(req)
+		resp, err := client.Do(req)
 		if err == nil {
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 			resp.Body.Close()

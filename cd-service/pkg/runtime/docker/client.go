@@ -6,6 +6,7 @@
 package docker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -191,6 +193,71 @@ func (c *Client) InspectContainer(ctx context.Context, id string) (*Inspect, err
 		return nil, err
 	}
 	return &out, nil
+}
+
+// CreateSpec 是一次容器创建的输入；ContainerPort 为 0 时不发布端口。
+type CreateSpec struct {
+	Name          string
+	Image         string
+	Env           []string
+	Cmd           []string
+	HostIP        string
+	HostPort      int
+	ContainerPort int
+	Labels        map[string]string
+}
+
+// CreateContainer 创建容器并返回容器 ID；同名容器已存在时返回 Engine 的错误。
+func (c *Client) CreateContainer(ctx context.Context, spec CreateSpec) (string, error) {
+	if strings.TrimSpace(spec.Image) == "" {
+		return "", fmt.Errorf("docker create: image is required")
+	}
+	payload := map[string]any{"Image": spec.Image}
+	if len(spec.Env) > 0 {
+		payload["Env"] = spec.Env
+	}
+	if len(spec.Cmd) > 0 {
+		payload["Cmd"] = spec.Cmd
+	}
+	if len(spec.Labels) > 0 {
+		payload["Labels"] = spec.Labels
+	}
+	if spec.ContainerPort > 0 && spec.HostPort > 0 {
+		key := fmt.Sprintf("%d/tcp", spec.ContainerPort)
+		hostIP := spec.HostIP
+		if hostIP == "" {
+			hostIP = "127.0.0.1"
+		}
+		payload["ExposedPorts"] = map[string]any{key: struct{}{}}
+		payload["HostConfig"] = map[string]any{
+			"PortBindings": map[string]any{
+				key: []map[string]string{{"HostIp": hostIP, "HostPort": strconv.Itoa(spec.HostPort)}},
+			},
+		}
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("docker create: encode: %w", err)
+	}
+	q := url.Values{}
+	if spec.Name != "" {
+		q.Set("name", spec.Name)
+	}
+	var out struct {
+		ID string `json:"Id"`
+	}
+	if err := c.do(ctx, http.MethodPost, "/containers/create", q, bytes.NewReader(raw), &out); err != nil {
+		return "", err
+	}
+	if out.ID == "" {
+		return "", fmt.Errorf("docker create: empty container id")
+	}
+	return out.ID, nil
+}
+
+// StartContainer 启动容器。
+func (c *Client) StartContainer(ctx context.Context, id string) error {
+	return c.Action(ctx, id, "start", nil)
 }
 
 // Action 执行 start/stop/restart 这类无入参动作。
@@ -502,7 +569,6 @@ func (c *Client) Build(ctx context.Context, opts BuildOptions, emit func(string)
 	if err != nil {
 		return "", err
 	}
-	defer body.Close()
 
 	q := url.Values{}
 	// version 作为镜像标签：image:version；未给 version 时按 Docker 缺省打到 latest。
