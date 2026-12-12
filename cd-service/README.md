@@ -153,6 +153,8 @@ cd-service 的 Git 能力只有两条：按流水线 `clone` 指定分支/提交
 
    本机 Gitea 在 `127.0.0.1`，如果 shell 配了 `http_proxy`（例如 `127.0.0.1:7890`），
    `git` 会走代理并报连接失败；上面的 `http.proxy=` 与 `NO_PROXY` 是必需的。
+   WSL 镜像网络下明文 HTTP 走 h2c 可能报 `Empty reply from server`，
+   加 `-c http.version=HTTP/1.1` 即可。
 
 ### cd-service 侧需要配置什么
 
