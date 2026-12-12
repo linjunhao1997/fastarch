@@ -358,7 +358,7 @@ func releaseError(err error) error {
 	switch {
 	case errors.Is(err, release.ErrNotFound):
 		return status.Error(codes.NotFound, err.Error())
-	case errors.Is(err, release.ErrInvalidVersion):
+	case errors.Is(err, release.ErrInvalidVersion), errors.Is(err, release.ErrInvalidInput):
 		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, release.ErrEnvBusy), errors.Is(err, release.ErrStateConflict),
 		errors.Is(err, release.ErrNoPrevious), errors.Is(err, release.ErrPipelineOffline):

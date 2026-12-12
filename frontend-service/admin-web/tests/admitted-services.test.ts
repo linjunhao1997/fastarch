@@ -22,11 +22,16 @@ describe('应用入口按准入清单过滤（ADR-0010）', () => {
     expect(filterAdmittedServices(undefined)).toEqual([]);
   });
 
-  it('admin 全量接入时展示所有服务（含 CICD 独立部署）', () => {
-    const codes = ['iam', 'sender', 'flow', 'home', 'cicd'];
+  it('admin 全量接入时展示所有控制台（8084 下线后 CICD 并入 /cd 内部控制台）', () => {
+    const codes = ['iam', 'sender', 'flow', 'home', 'cd'];
     const services = filterAdmittedServices(codes.map((code) => app(code)));
     expect(services.map((s) => s.code)).toEqual(codes);
-    expect(services.find((s) => s.code === 'cicd')?.kind).toBe('external');
+    expect(services.every((s) => s.kind === 'internal')).toBe(true);
+  });
+
+  it('旧 cicd 外部入口 code 被忽略，不渲染幽灵入口（独立 8084 控制台已下线）', () => {
+    const services = filterAdmittedServices([app('cicd'), app('iam')]);
+    expect(services.map((s) => s.code)).toEqual(['iam']);
   });
 
   it('未知 code 被忽略，不渲染幽灵入口', () => {

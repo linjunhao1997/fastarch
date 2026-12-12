@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -588,7 +589,7 @@ func (s *TaskService) workPackageFromSnapshot(ctx context.Context, t *model.Task
 		}
 		arts = append(arts, stored)
 	}
-	role, err := s.host.roleByID(context.Background(), t.RoleId)
+	role, err := s.host.roleByID(ctx, t.RoleId)
 	if err != nil {
 		return nil, err
 	}
@@ -666,10 +667,13 @@ func (s *TaskService) acceptTaskTx(ctx context.Context, tx *gorm.DB, t *model.Ta
 func (s *TaskService) taskWithMeta(ctx context.Context, t *model.Task, roleName string, accountId int64, ownerName string) *flow_v1.Task {
 	meta := taskMeta{roleName: roleName, ownerName: ownerName}
 	var artCount int64
-	_ = s.host.DB.WithContext(ctx).Model(&model.Artifact{}).
+	if err := s.host.DB.WithContext(ctx).Model(&model.Artifact{}).
 		Where(model.ArtifactColumnTaskId, t.Id).
 		Where(model.ArtifactColumnIsDeleted, false).
-		Count(&artCount).Error
+		Count(&artCount).Error; err != nil {
+		// 计数失败不阻断任务返回，但必须留痕（宪法 XIV.4 禁止吞 error）
+		slog.Warn("count task artifacts failed", "task_id", t.Id, "error", err)
+	}
 	meta.artifactCount = int32(artCount)
 	return taskToPb(t, meta, nil)
 }

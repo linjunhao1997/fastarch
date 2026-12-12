@@ -106,6 +106,12 @@ func (a *AuthorizationService) UpdateRole(ctx context.Context, request *iam_v1.U
 	if err := requireRoleScope(ctx, a.db, role.ApplicationId); err != nil {
 		return nil, err
 	}
+	// 内置超管角色禁止修改（与 DeleteRole 同一保护口径，按 is_super_admin 标志判定；
+	// 防止 iam 数据范围内的非 admin 停用超管角色或改其挂码）
+	if role.IsSuperAdmin {
+		slog.Warn("update role rejected: super admin role protected", "role_id", request.Id, "role_code", role.Code)
+		return nil, ErrRoleAdminUpdateProtected
+	}
 	if err := loadRolePermissions(ctx, a.db, &role); err != nil {
 		return nil, err
 	}
@@ -258,6 +264,8 @@ func (a *AuthorizationService) DeleteRole(ctx context.Context, request *iam_v1.D
 		slog.Warn("delete role failed", "role_id", request.Id, "error", err)
 		return nil, err
 	}
+	// 物理删除审计日志（宪法 XIV.2：操作人 + 被删记录标识）
+	slog.Info("role deleted", "operator", auth.GetAccountId(ctx), "role_id", request.Id, "role_code", role.Code)
 	return &emptypb.Empty{}, nil
 }
 
@@ -297,6 +305,8 @@ func (a *AuthorizationService) DeletePermission(ctx context.Context, request *ia
 		slog.Warn("delete permission rejected: permission not found", "permission_id", request.Id)
 		return nil, gorm.ErrRecordNotFound
 	}
+	// 物理删除审计日志（宪法 XIV.2：操作人 + 被删记录标识）
+	slog.Info("permission deleted", "operator", auth.GetAccountId(ctx), "permission_id", request.Id, "permission_code", permission.Code)
 	return &emptypb.Empty{}, nil
 }
 

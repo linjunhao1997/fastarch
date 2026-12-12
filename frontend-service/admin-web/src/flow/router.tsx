@@ -7,6 +7,7 @@
 import { lazy } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { withSuspense } from '@/shared/components/withSuspense';
+import { PERMISSIONS } from '@/shared/types/permissions';
 
 const TaskWorkbenchPage = lazy(() => import('@/flow/pages/TaskWorkbenchPage'));
 const QuestionCenterPage = lazy(() => import('@/flow/pages/QuestionCenterPage'));
@@ -18,27 +19,27 @@ export const flowRoutes: RouteObject[] = [
   { index: true, element: withSuspense(<TaskWorkbenchPage />) },
   {
     path: 'tasks',
-    handle: { breadcrumb: '任务工作台', permission: 'flow.task.list' },
+    handle: { breadcrumb: '任务工作台', permission: PERMISSIONS.flowTaskList },
     element: withSuspense(<TaskWorkbenchPage />),
   },
   {
     path: 'questions',
-    handle: { breadcrumb: '问题中心', permission: 'flow.question.list' },
+    handle: { breadcrumb: '问题中心', permission: PERMISSIONS.flowQuestionList },
     element: withSuspense(<QuestionCenterPage />),
   },
   {
     path: 'members',
-    handle: { breadcrumb: '成员与角色', permission: 'flow.member.get' },
+    handle: { breadcrumb: '成员与角色', permission: PERMISSIONS.flowMemberGet },
     element: withSuspense(<MembersPage />),
   },
   {
     path: 'menu_management',
-    handle: { breadcrumb: '菜单管理', permission: 'flow.menu.list' },
+    handle: { breadcrumb: '菜单管理', permission: PERMISSIONS.flowMenuList },
     element: withSuspense(<MenuManagementPage />),
   },
   {
     path: 'dict_management',
-    handle: { breadcrumb: '字典管理', permission: 'flow.dict.list' },
+    handle: { breadcrumb: '字典管理', permission: PERMISSIONS.flowDictList },
     element: withSuspense(<DictManagementPage />),
   },
 ];

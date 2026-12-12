@@ -327,5 +327,8 @@ func (s *MenuService) DeleteMenu(ctx context.Context, request *common_menu_v1.De
 		slog.Warn("delete menu rejected: menu not found", "menu_id", request.Id)
 		return nil, ErrMenuNotFound
 	}
+	// 物理删除审计日志（宪法 XIV.2：操作人 + 被删记录标识）
+	slog.Info("menu deleted", "operator", s.cfg.AccountIdFromContext(ctx),
+		"menu_id", request.Id, "application_id", appId)
 	return &emptypb.Empty{}, nil
 }
