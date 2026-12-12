@@ -400,10 +400,11 @@ docker pull m.daocloud.io/registry.k8s.io/ingress-nginx/controller:v1.15.1
 docker tag  m.daocloud.io/registry.k8s.io/ingress-nginx/controller:v1.15.1 registry.k8s.io/ingress-nginx/controller:v1.15.1
 docker save registry.k8s.io/ingress-nginx/controller:v1.15.1 | docker exec -i dev-control-plane ctr -n k8s.io images import -
 
-# 2. Windows 侧可达的入口端口：kind 把 80 映射到宿主 8080，但 8080 落在
-#    Windows 动态/保留段（8051–8150），Windows 连不上；用 WSL 里的 socat 转发
-docker run -d --name ingress-entry --restart unless-stopped --network host \
-  alpine/socat:latest TCP-LISTEN:18080,fork,reuseaddr TCP:127.0.0.1:8080
+# 2. 入口端口：kind 集群配置里把节点 80 直接映射到宿主 18080
+#    （D:\wsl\k8s-kind\kind-config.yaml 的 extraPortMappings，宿主端口必须避开
+#    Windows 保留段，`netsh int ipv4 show excludedportrange protocol=tcp` 里
+#    8051–8150 / 13169–13268 等都不能用，所以不用 8080 而用 18080）
+#    端口映射是节点容器的创建参数，改完要 kind delete + create 重建集群
 ```
 
 浏览器需要一条 hosts（hosts 不支持通配，新流水线加一条；用管理员 PowerShell 执行）：
@@ -424,7 +425,7 @@ curl.exe -H "Host: fastarch-pipline.fastarch.local" http://127.0.0.1:18080/versi
 | --- | --- |
 | `runtime.cli` | `k8s` 发布成 Deployment；`docker` 发布成容器；`wslc` 为旧载体 |
 | `control.ingress_domain` | 入口域名后缀，默认 `fastarch.local` |
-| `control.ingress_port` | 入口端口，本机用 `18080`（经 socat 转发到 kind 的 8080） |
+| `control.ingress_port` | 入口端口，本机用 `18080`（= kind 节点 80 的宿主映射，无额外转发层） |
 | `control.kind_node` | kind 节点容器名，非空时发布前把镜像 `docker save \| ctr import` 灌进节点 |
 | `control.wsl_distro` | WSL 发行版名，kind 节点在 WSL 的 Docker 里时需要 |
 
