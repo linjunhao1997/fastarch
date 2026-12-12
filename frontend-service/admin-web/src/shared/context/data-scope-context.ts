@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react';
-import type { MyProfileNamespace } from '@/shared/types';
+import type { MyProfileApplication, MyProfileNamespace } from '@/shared/types';
 
 /**
  * 数据范围上下文（ADR-0010）：当前"看哪个数据命名空间的数据"。
@@ -26,6 +26,15 @@ export interface DataScopeContextValue {
   isAdmin: boolean;
   loading: boolean;
   setNamespaceCode: (code: string) => void;
+  /**
+   * IAM 管理域数据范围（ADR-0008/0010 双轨）：账号/角色/权限码/凭证按
+   * X-Fa-App-Code → dataAppId 隔离。仅在 IAM 控制台提供「管理范围」下拉，
+   * 无默认落地应用（未选择时后端 fail-closed）；超管恒为空且不下发（ADR-0009）。
+   */
+  applications: MyProfileApplication[];
+  appCode: string;
+  currentApplication: MyProfileApplication | undefined;
+  setAppCode: (code: string) => void;
 }
 
 export const DataScopeContext = createContext<DataScopeContextValue | undefined>(undefined);

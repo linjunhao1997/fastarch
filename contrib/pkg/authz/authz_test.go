@@ -18,6 +18,7 @@ import (
 type mockIAM struct {
 	ok      bool
 	err     error
+	nsId    int64 // CheckPermission 回传的数据命名空间 id（IAM 校验后注入）
 	gotCode string
 	gotMD   metadata.MD // 记录收到的出站 metadata，验证 JWT 透传
 }
@@ -28,7 +29,7 @@ func (m *mockIAM) CheckPermission(ctx context.Context, in *iam_v1.CheckPermissio
 	if m.err != nil {
 		return nil, m.err
 	}
-	return &iam_v1.CheckPermissionResponse{Ok: m.ok}, nil
+	return &iam_v1.CheckPermissionResponse{Ok: m.ok, DataNamespaceId: m.nsId}, nil
 }
 
 func jwtFor(payload string) string {
@@ -215,5 +216,83 @@ func TestInterceptorAuthOnlySkipsPermission(t *testing.T) {
 	}
 	if m.gotCode != "" {
 		t.Fatal("IAM must not be called for auth-only method")
+	}
+}
+
+// ---- RequireDataNamespace（ADR-0010 fail-closed 收口） ----
+
+func TestInterceptorRequireNamespaceDeniesNonAdminWithoutInjection(t *testing.T) {
+	// 已认证非 admin、IAM 判权通过但未注入 namespace（请求未带 x-fa-namespace-code）：
+	// 必须拒绝，不得回落默认命名空间——否则仅绑定其它 ns 的用户可无头读写默认 ns 数据。
+	m := &mockIAM{ok: true, nsId: 0}
+	c := newWithIamClient(m)
+	cfg := testConfig()
+	cfg.RequireDataNamespace = true
+	interceptor := Interceptor(c, cfg)
+	info := &grpc.UnaryServerInfo{FullMethod: testMethod}
+	called := false
+
+	_, err := interceptor(ctxWithJWT(jwtFor(`{"userId":"7","isAdmin":false}`)), nil, info,
+		func(context.Context, any) (any, error) { called = true; return nil, nil })
+	if status.Code(err) != codes.PermissionDenied {
+		t.Fatalf("expected PermissionDenied, got %v", err)
+	}
+	if called {
+		t.Fatal("handler must not be called when namespace missing")
+	}
+}
+
+func TestInterceptorRequireNamespaceAllowsAdmin(t *testing.T) {
+	// admin 不切数据范围（ADR-0009），不下发 namespace 头：守卫放行，宿主回落默认 ns。
+	m := &mockIAM{ok: true, nsId: 0}
+	c := newWithIamClient(m)
+	cfg := testConfig()
+	cfg.RequireDataNamespace = true
+	interceptor := Interceptor(c, cfg)
+	info := &grpc.UnaryServerInfo{FullMethod: testMethod}
+	called := false
+
+	_, err := interceptor(ctxWithJWT(jwtFor(`{"userId":"7","isAdmin":true}`)), nil, info,
+		func(context.Context, any) (any, error) { called = true; return nil, nil })
+	if err != nil || !called {
+		t.Fatalf("admin should pass guard: err=%v called=%v", err, called)
+	}
+}
+
+func TestInterceptorRequireNamespaceAllowsWhenIAMInjected(t *testing.T) {
+	// IAM 校验 namespaceCode ∈ 准入集合后回传注入：守卫放行且 ctx 携带 ns id。
+	m := &mockIAM{ok: true, nsId: 10}
+	c := newWithIamClient(m)
+	cfg := testConfig()
+	cfg.RequireDataNamespace = true
+	interceptor := Interceptor(c, cfg)
+	info := &grpc.UnaryServerInfo{FullMethod: testMethod}
+	var gotNs int64
+
+	_, err := interceptor(ctxWithJWT(jwtFor(`{"userId":"7","isAdmin":false}`)), nil, info,
+		func(ctx context.Context, _ any) (any, error) { gotNs = GetDataNamespaceId(ctx); return "ok", nil })
+	if err != nil {
+		t.Fatalf("expected allow, got %v", err)
+	}
+	if gotNs != 10 {
+		t.Fatalf("namespace not injected: %d", gotNs)
+	}
+}
+
+func TestInterceptorRequireNamespaceSkipsAuthOnly(t *testing.T) {
+	// AuthOnly 方法（菜单树/公开读）不经 CheckPermission，不受守卫约束。
+	m := &mockIAM{ok: true}
+	c := newWithIamClient(m)
+	cfg := testConfig()
+	cfg.RequireDataNamespace = true
+	cfg.AuthOnlyMethods = map[string]struct{}{"sender.v1.MenuService/ListMyMenuTree": {}}
+	interceptor := Interceptor(c, cfg)
+	info := &grpc.UnaryServerInfo{FullMethod: "sender.v1.MenuService/ListMyMenuTree"}
+	called := false
+
+	_, err := interceptor(ctxWithJWT(jwtFor(`{"userId":"7","isAdmin":false}`)), nil, info,
+		func(context.Context, any) (any, error) { called = true; return nil, nil })
+	if err != nil || !called {
+		t.Fatalf("auth-only should bypass namespace guard: err=%v called=%v", err, called)
 	}
 }

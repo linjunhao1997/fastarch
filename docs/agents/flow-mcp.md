@@ -30,6 +30,7 @@ POST http://127.0.0.1:8082/flow/mcp
 
 - AK/SK 在 IAM 控制台「访问凭证」创建，归属应用选 `flow`，SK 只显示一次。
 - 账号需要 `flow.mcp.connect` 权限，否则连 MCP 会 403。
+- MCP 转发只带 `X-Fa-App-Code: flow`、不带数据命名空间头：**超管**账号的业务数据操作落默认命名空间；**非超管**账号会因未注入 namespace 被 fail-closed 守卫拒绝（ADR-0010 收口，2026-12-13 起）。凭证携带 namespace 归属待后续 ADR 裁决，现阶段 MCP 请用超管凭证接入。
 - 不共享账号：任务 owner、`close_task` 的归属都按账号判定，共用会串。
 - 连接后先 `whoami`，看自己当前角色和可担任角色；不要假设自己拥有某个角色。
 

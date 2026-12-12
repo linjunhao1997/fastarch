@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Avatar, Button, Dropdown, Empty, Flex, Layout, Menu, Result, Select, Spin, Tooltip } from 'antd';
-import { AppstoreOutlined, MenuFoldOutlined, MenuUnfoldOutlined, UserOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, MenuFoldOutlined, MenuUnfoldOutlined, SafetyOutlined, UserOutlined } from '@ant-design/icons';
 import { Outlet, useLocation, useMatches, useNavigate } from 'react-router';
 import AutoBreadcrumb from '@/shared/components/AutoBreadcrumb';
 import ServiceNav from '@/app/ServiceNav';
@@ -14,7 +14,7 @@ import {
 import { usePermissions } from '@/shared/hooks/permission-context';
 import { authApi, profileApi } from '@/iam/api/iam';
 import { menuApi } from '@/shared/api/menu-dict-api';
-import { clearRequestDataScope } from '@/shared/api/request';
+import { clearRequestAppScope, clearRequestDataScope } from '@/shared/api/request';
 import { clearConsole, getConsole } from '@/shared/api/app-context';
 import { useConsole } from '@/shared/context/console-context';
 import { useDataScope } from '@/shared/context/data-scope-context';
@@ -37,6 +37,7 @@ async function handleLogout(navigate: ReturnType<typeof useNavigate>) {
     localStorage.removeItem('access_token');
     clearConsole();
     clearRequestDataScope();
+    clearRequestAppScope();
     navigate('/login');
   }
 }
@@ -96,6 +97,10 @@ export default function IndexPage() {
     isAdmin,
     loading: scopeLoading,
     setNamespaceCode,
+    applications,
+    appCode,
+    currentApplication,
+    setAppCode,
   } = useDataScope();
   // 右上角显示当前登录用户的昵称（缺失时回落用户名），与登录缓存同源。
   const { data: profile } = useQuery({ queryKey: ['profile', 'my'], queryFn: profileApi.get });
@@ -103,6 +108,13 @@ export default function IndexPage() {
   const enabledScopes = useMemo(
     () => namespaces.filter((space) => space.status === 'enabled'),
     [namespaces],
+  );
+  // 管理范围下拉仅 IAM 控制台展示：账号/角色/权限码/凭证按 X-Fa-App-Code 隔离
+  // （ADR-0008/0010 双轨），其它控制台的业务数据走 namespace 维度。
+  const isIamConsole = getConsole() === 'iam';
+  const enabledApplications = useMemo(
+    () => applications.filter((item) => item.status === 'enabled'),
+    [applications],
   );
 
   // 菜单树：服务端按宿主固定 appId 返回全量启用菜单（纯码门槛裁决）；
@@ -245,6 +257,50 @@ export default function IndexPage() {
                   placeholder="请选择数据范围"
                   style={{ width: '100%' }}
                   options={enabledScopes.map((space) => ({ value: space.code, label: space.name }))}
+                />
+              </>
+            )}
+          </div>
+        )}
+        {/* 管理范围（IAM 控制台专属，ADR-0008/0010 双轨）：选中项作为 X-Fa-App-Code 下发，
+            决定账号/角色/权限码/凭证列表过滤哪个应用的数据；无默认落地应用，
+            未选择时后端 fail-closed（列表为空）。超管旁路，不展示、不下发（ADR-0009）。 */}
+        {!isAdmin && isIamConsole && (
+          <div
+            style={{
+              padding: collapsed ? layoutTokens.sectionGap : `${layoutTokens.sectionGap}px ${layoutTokens.sectionGap * 2}px`,
+              borderBottom: `1px solid ${themeTokens.colorBorder}`,
+            }}
+          >
+            {collapsed ? (
+              <Dropdown
+                trigger={['click']}
+                placement="bottomLeft"
+                menu={{
+                  selectedKeys: appCode ? [appCode] : [],
+                  items: enabledApplications.map((item) => ({
+                    key: item.code,
+                    label: item.name,
+                    onClick: () => setAppCode(item.code),
+                  })),
+                }}
+              >
+                <Tooltip title={`管理范围：${currentApplication?.name ?? '未选择'}`} placement="right">
+                  <Button type="text" icon={<SafetyOutlined />} block />
+                </Tooltip>
+              </Dropdown>
+            ) : (
+              <>
+                <div style={{ fontSize: 12, color: 'rgba(0, 0, 0, 0.45)', marginBottom: 6 }}>
+                  管理范围
+                </div>
+                <Select
+                  value={appCode || undefined}
+                  onChange={setAppCode}
+                  loading={scopeLoading}
+                  placeholder="选择要管理的应用"
+                  style={{ width: '100%' }}
+                  options={enabledApplications.map((item) => ({ value: item.code, label: item.name }))}
                 />
               </>
             )}

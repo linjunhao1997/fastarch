@@ -410,6 +410,7 @@ authzClient, _ := authz.New(cfg.Sender.IamAddr)
 authInterceptor := authz.Interceptor(authzClient, authz.Config{
     ApplicationId: appId, AuthOnlyMethods: service.AuthOnlyMethods(),
     MethodPerms: service.MethodPermsFor, ErrorDomain: "sender-service",
+    RequireDataNamespace: true, // ADR-0010 fail-closed：非 admin 未带 namespace 头一律拒绝
 })
 srv, _ := grpcserver.New(addr, grpcserver.WithDefaultInterceptors(),
     grpcserver.WithServerOptions(grpc.ChainUnaryInterceptor(authInterceptor)))

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Flex, Spin } from 'antd';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { LOGIN_PATH } from '@/app/routes';
-import { clearRequestDataScope } from '@/shared/api/request';
+import { clearRequestAppScope, clearRequestDataScope } from '@/shared/api/request';
 import { profileApi } from '@/iam/api/iam';
 import { setConsole } from '@/shared/api/app-context';
 import { ConsoleProvider } from '@/shared/context/ConsoleContext';
@@ -35,6 +35,7 @@ export default function AuthWrapper({ consoleKind, children }: AuthWrapperProps)
         if (cancelled) return;
         // 统一登录：所有控制台共用 IAM 登录页。
         clearRequestDataScope();
+        clearRequestAppScope();
         const redirectPath = encodeURIComponent(window.location.pathname + window.location.search);
         navigate(`${LOGIN_PATH}?redirect=${redirectPath}`);
       });
