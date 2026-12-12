@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -216,6 +217,9 @@ func TestReleaseRetention(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 	for i := 0; i < maxHomepageReleases+1; i++ {
+		if _, err := svc.SaveDraft(operatorCtx(1), &home_v1.SaveDraftRequest{ContentJson: fmt.Sprintf(`{"brandName":"保留测试%d"}`, i)}); err != nil {
+			t.Fatalf("save %d: %v", i, err)
+		}
 		if _, err := svc.PublishHomepage(operatorCtx(1), &home_v1.PublishHomepageRequest{}); err != nil {
 			t.Fatalf("publish %d: %v", i, err)
 		}
@@ -229,12 +233,42 @@ func TestReleaseRetention(t *testing.T) {
 	}
 }
 
+// 幂等发布：草稿与线上一致时不再自增版本、不新增发布记录。
+func TestPublishIdempotentWhenDraftEqualsPublished(t *testing.T) {
+	db := setupHomepageTestDB(t)
+	svc := NewHomepageService(db, testApplicationId)
+	if _, err := svc.SaveDraft(operatorCtx(1), &home_v1.SaveDraftRequest{ContentJson: `{"brandName":"幂等"}`}); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	first, err := svc.PublishHomepage(operatorCtx(1), &home_v1.PublishHomepageRequest{})
+	if err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	second, err := svc.PublishHomepage(operatorCtx(1), &home_v1.PublishHomepageRequest{})
+	if err != nil {
+		t.Fatalf("republish: %v", err)
+	}
+	if second.Version != first.Version {
+		t.Fatalf("version bumped on no-op publish: %d -> %d", first.Version, second.Version)
+	}
+	var count int64
+	if err := db.Model(&model.HomepageRelease{}).Count(&count).Error; err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("releases = %d, want 1", count)
+	}
+}
+
 func TestListReleasesOrderAndCurrentVersion(t *testing.T) {
 	svc := NewHomepageService(setupHomepageTestDB(t), testApplicationId)
 	if _, err := svc.SaveDraft(operatorCtx(1), &home_v1.SaveDraftRequest{ContentJson: `{"brandName":"列表"}`}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	for i := 0; i < 3; i++ {
+		if _, err := svc.SaveDraft(operatorCtx(1), &home_v1.SaveDraftRequest{ContentJson: fmt.Sprintf(`{"brandName":"列表%d"}`, i)}); err != nil {
+			t.Fatalf("save %d: %v", i, err)
+		}
 		if _, err := svc.PublishHomepage(operatorCtx(1), &home_v1.PublishHomepageRequest{}); err != nil {
 			t.Fatalf("publish %d: %v", i, err)
 		}
@@ -249,7 +283,8 @@ func TestListReleasesOrderAndCurrentVersion(t *testing.T) {
 	if got.Releases[0].Version <= got.Releases[2].Version {
 		t.Fatalf("order wrong: first=%d last=%d", got.Releases[0].Version, got.Releases[2].Version)
 	}
-	if got.CurrentVersion != 4 {
-		t.Fatalf("current version = %d, want 4", got.CurrentVersion)
+	// 初始版本 v4（fixture），每次改草稿再发布各加 1，共 3 次发布 → v7。
+	if got.CurrentVersion != 7 {
+		t.Fatalf("current version = %d, want 7", got.CurrentVersion)
 	}
 }

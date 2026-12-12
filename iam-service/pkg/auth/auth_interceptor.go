@@ -45,6 +45,10 @@ var authOnlyMethods = map[string]struct{}{
 	iam_v1.AuthenticationService_Logout_FullMethodName: {},
 	// 菜单树自查：仅需登录态，按角色绑定服务端过滤（无需菜单权限）
 	iam_v1.MenuService_ListMyMenuTree_FullMethodName: {},
+	// 命名空间读接口：控制台顶部的"数据范围"选择器与账号命名空间绑定都要用，
+	// 任何登录用户都需要看到自己可用的范围（写操作仍由 requireAdminOperator 兜底）。
+	iam_v1.NamespaceService_ListNamespaces_FullMethodName: {},
+	iam_v1.NamespaceService_GetNamespace_FullMethodName:   {},
 }
 
 const contextIsAdmin = "auth.is_admin"
@@ -61,6 +65,7 @@ const contextIsAdmin = "auth.is_admin"
 // 双执行域判定（specs/005-typed-permission-model research.md D3）：
 //   - metadata 携带网关标记（gwlib 注入 x-gateway-origin: http）→ 校验 "http:<full_method>" 键；
 //   - 无标记（服务间直连 gRPC）→ 校验 "rpc:<full_method>" 键。
+//
 // hostAppId 是宿主固定 appId（iam=1），注入 ctx 供菜单/字典与管理域隔离使用；
 // 与令牌无关，不随用户 home 或请求 appCode 变化。
 func Interceptor(rdb *redis.Client, load PermissionLoader, store *SignatureStore, resolver AppResolver, nsResolver NamespaceResolver, hostAppId int64) grpc.UnaryServerInterceptor {

@@ -1,0 +1,66 @@
+# 测试栈的控制台：只跑 Deployment + Service，不建 Ingress。
+#
+# 为什么不建 Ingress：平台栈的 ingress 已经占了 console.fastarch.local 和 host-less `/`，
+# 测试栈再建同 host 的规则会和平台栈互相覆盖。测试栈用
+#   kubectl -n fastarch-test port-forward svc/console 8090:80
+# 在 http://127.0.0.1:8090 访问，前端请求的 /iam /cd /sender /flow /home 仍由
+# 本 Pod 的 nginx 反代到 fastarch-test 里的同名 Service。
+#
+# nginx 配置由 up.sh 生成 ConfigMap console-nginx（内容取自 admin-web/nginx.conf，
+# 只把 fastarch-platform 换成 fastarch-test），这里只挂载它。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: console
+  namespace: fastarch-test
+  labels:
+    app: console
+    app.kubernetes.io/managed-by: fastarch-test-stack
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: console
+  template:
+    metadata:
+      labels:
+        app: console
+        app.kubernetes.io/managed-by: fastarch-test-stack
+    spec:
+      containers:
+        - name: console
+          image: airepo/fastarch-console:1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 80
+          volumeMounts:
+            - name: nginx-conf
+              mountPath: /etc/nginx/conf.d/default.conf
+              subPath: default.conf
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 2
+            periodSeconds: 5
+      volumes:
+        - name: nginx-conf
+          configMap:
+            name: console-nginx
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: console
+  namespace: fastarch-test
+  labels:
+    app: console
+    app.kubernetes.io/managed-by: fastarch-test-stack
+spec:
+  type: ClusterIP
+  selector:
+    app: console
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80

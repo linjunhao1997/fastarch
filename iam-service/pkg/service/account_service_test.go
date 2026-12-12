@@ -84,9 +84,9 @@ func TestAccountUsernameUnique(t *testing.T) {
 	service := NewAccountService(db, nil)
 
 	_, err := service.CreateAccount(context.Background(), &iam_v1.CreateAccountRequest{
-		Username:          "alice",
-		Password:          "password123",
-		ApplicationIds:   []string{"900"},
+		Username:       "alice",
+		Password:       "password123",
+		ApplicationIds: []string{"900"},
 	})
 	if err != ErrUsernameDuplicated {
 		t.Fatalf("CreateAccount() error = %v, want %v", err, ErrUsernameDuplicated)
@@ -120,10 +120,10 @@ func TestCreateAccountHashesPassword(t *testing.T) {
 	service := NewAccountService(db, nil)
 
 	created, err := service.CreateAccount(context.Background(), &iam_v1.CreateAccountRequest{
-		Username:          "hashed",
-		Password:          "password123",
-		Nickname:          "Hashed User",
-		ApplicationIds:   []string{"900"},
+		Username:       "hashed",
+		Password:       "password123",
+		Nickname:       "Hashed User",
+		ApplicationIds: []string{"900"},
 	})
 	if err != nil {
 		t.Fatalf("CreateAccount() error = %v", err)
@@ -147,10 +147,10 @@ func TestCreateAccountEmailUnique(t *testing.T) {
 	service := NewAccountService(db, nil)
 
 	first, err := service.CreateAccount(context.Background(), &iam_v1.CreateAccountRequest{
-		Username:          "first",
-		Password:          "password123",
-		Email:             "first@example.com",
-		ApplicationIds:   []string{"900"},
+		Username:       "first",
+		Password:       "password123",
+		Email:          "first@example.com",
+		ApplicationIds: []string{"900"},
 	})
 	if err != nil {
 		t.Fatalf("CreateAccount() #1 error = %v", err)
@@ -161,10 +161,10 @@ func TestCreateAccountEmailUnique(t *testing.T) {
 
 	// 重复 email 被拒绝
 	_, err = service.CreateAccount(context.Background(), &iam_v1.CreateAccountRequest{
-		Username:          "second",
-		Password:          "password123",
-		Email:             "first@example.com",
-		ApplicationIds:   []string{"900"},
+		Username:       "second",
+		Password:       "password123",
+		Email:          "first@example.com",
+		ApplicationIds: []string{"900"},
 	})
 	if err != ErrEmailDuplicated {
 		t.Fatalf("CreateAccount() #2 error = %v, want %v", err, ErrEmailDuplicated)
@@ -173,9 +173,9 @@ func TestCreateAccountEmailUnique(t *testing.T) {
 	// 不传 email（NULL）的多个用户互不冲突
 	for _, username := range []string{"third", "fourth"} {
 		if _, err := service.CreateAccount(context.Background(), &iam_v1.CreateAccountRequest{
-			Username:          username,
-			Password:          "password123",
-			ApplicationIds:   []string{"900"},
+			Username:       username,
+			Password:       "password123",
+			ApplicationIds: []string{"900"},
 		}); err != nil {
 			t.Fatalf("CreateAccount() %s error = %v", username, err)
 		}
@@ -193,10 +193,10 @@ func TestCreateAccountWithRoleIds(t *testing.T) {
 	service := NewAccountService(db, nil)
 
 	created, err := service.CreateAccount(context.Background(), &iam_v1.CreateAccountRequest{
-		Username:          "with-roles",
-		Password:          "password123",
-		RoleIds:           []string{cast.ToString(role.Id)},
-		ApplicationIds:   []string{"900"},
+		Username:       "with-roles",
+		Password:       "password123",
+		RoleIds:        []string{cast.ToString(role.Id)},
+		ApplicationIds: []string{"900"},
 	})
 	if err != nil {
 		t.Fatalf("CreateAccount() error = %v", err)
@@ -218,6 +218,36 @@ func TestListAccountsKeyword(t *testing.T) {
 	}
 	if len(response.Accounts) != 1 || response.Accounts[0].Username != "alpha" {
 		t.Fatalf("ListAccounts() = %v, want alpha", response.Accounts)
+	}
+}
+
+// 新建账号必须落数据命名空间，否则登录时会被「无权访问任何数据命名空间」拒绝。
+func TestCreateAccountBindsDefaultNamespace(t *testing.T) {
+	db := setupAccountTestDB(t)
+	createTestApp(t, db, 910, "iam", model.StatusEnabled)
+	if err := db.Create(&model.Namespace{
+		Id: 7, Code: "default", Type: model.NamespaceTypeOrganization,
+		Name: "默认命名空间", Status: model.StatusEnabled,
+	}).Error; err != nil {
+		t.Fatalf("create namespace: %v", err)
+	}
+	service := NewAccountService(db, nil)
+
+	created, err := service.CreateAccount(context.Background(), &iam_v1.CreateAccountRequest{
+		Username:       "no-ns",
+		Password:       "password123",
+		ApplicationIds: []string{"910"},
+	})
+	if err != nil {
+		t.Fatalf("CreateAccount() error = %v", err)
+	}
+	var bindings []model.RUserNamespace
+	if err := db.Where(model.RUserNamespaceColumnUserId+" = ?", cast.ToInt64(created.Id)).
+		Find(&bindings).Error; err != nil {
+		t.Fatalf("query bindings: %v", err)
+	}
+	if len(bindings) != 1 || bindings[0].NamespaceId != 7 {
+		t.Fatalf("namespace bindings = %+v, want default(7)", bindings)
 	}
 }
 
@@ -432,7 +462,7 @@ func TestUpdateAccountRoles(t *testing.T) {
 	service := NewAccountService(db, nil)
 
 	_, err := service.UpdateAccountRoles(context.Background(), &iam_v1.UpdateAccountRolesRequest{
-		AccountId:     user.Id,
+		AccountId:    user.Id,
 		AddedRoleIds: []string{"1", "999"},
 	})
 	if err != ErrRoleNotFound {
@@ -440,7 +470,7 @@ func TestUpdateAccountRoles(t *testing.T) {
 	}
 
 	_, err = service.UpdateAccountRoles(context.Background(), &iam_v1.UpdateAccountRolesRequest{
-		AccountId:     user.Id,
+		AccountId:    user.Id,
 		AddedRoleIds: []string{"1", "2"},
 	})
 	if err != nil {
@@ -578,7 +608,7 @@ func TestUpdateAccountRolesInvalidatesPermissionCache(t *testing.T) {
 
 	service := NewAccountService(db, rdb)
 	if _, err := service.UpdateAccountRoles(ctx, &iam_v1.UpdateAccountRolesRequest{
-		AccountId:     user.Id,
+		AccountId:    user.Id,
 		AddedRoleIds: []string{"1"},
 	}); err != nil {
 		t.Fatalf("UpdateAccountRoles() error = %v", err)
@@ -599,7 +629,7 @@ func TestUpdateAccountRolesIdempotentNoDuplicateRows(t *testing.T) {
 
 	service := NewAccountService(db, nil)
 	request := &iam_v1.UpdateAccountRolesRequest{
-		AccountId:     user.Id,
+		AccountId:    user.Id,
 		AddedRoleIds: []string{"1"},
 	}
 	for i := 0; i < 2; i++ {
@@ -689,9 +719,9 @@ func TestAccountAuditFields(t *testing.T) {
 	service := NewAccountService(db, nil)
 
 	created, err := service.CreateAccount(createCtx, &iam_v1.CreateAccountRequest{
-		Username:          "audit-user",
-		Password:          "password123",
-		ApplicationIds:   []string{"900"},
+		Username:       "audit-user",
+		Password:       "password123",
+		ApplicationIds: []string{"900"},
 	})
 	if err != nil {
 		t.Fatalf("CreateAccount() error = %v", err)
@@ -746,9 +776,9 @@ func TestAccountAuditFieldsWithoutAuthContext(t *testing.T) {
 	service := NewAccountService(db, nil)
 
 	created, err := service.CreateAccount(context.Background(), &iam_v1.CreateAccountRequest{
-		Username:          "no-auth-user",
-		Password:          "password123",
-		ApplicationIds:   []string{"900"},
+		Username:       "no-auth-user",
+		Password:       "password123",
+		ApplicationIds: []string{"900"},
 	})
 	if err != nil {
 		t.Fatalf("CreateAccount() error = %v", err)
