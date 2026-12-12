@@ -1,0 +1,218 @@
+package k8s
+
+import (
+	"context"
+	"fmt"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/util/intstr"
+)
+
+// AppSpec 是一次「把镜像发成一个可访问应用」的输入。
+type AppSpec struct {
+	Namespace     string
+	Name          string
+	Image         string
+	Version       string
+	ContainerPort int
+	HealthPath    string
+	IngressHost   string
+	// ServicePort 是 Service 暴露端口，Ingress 回源用它；留空默认 80。
+	ServicePort int
+}
+
+// DeployApp 幂等地把应用发布到集群：命名空间 → Deployment → Service → Ingress。
+// 已存在的对象做原地更新（Deployment 换镜像、Service 保留 ClusterIP、Ingress 换 host），
+// 因此同一流水线重复发布会滚动更新而不是重建。
+func (c *Client) DeployApp(ctx context.Context, spec AppSpec) error {
+	if spec.Namespace == "" || spec.Name == "" || spec.Image == "" {
+		return fmt.Errorf("k8s deploy: namespace/name/image 均不能为空")
+	}
+	servicePort := spec.ServicePort
+	if servicePort <= 0 {
+		servicePort = 80
+	}
+	if spec.ContainerPort <= 0 {
+		spec.ContainerPort = servicePort
+	}
+	labels := map[string]string{"app": spec.Name, "app.kubernetes.io/managed-by": "fastarch-cd"}
+
+	if err := c.ensureNamespace(ctx, spec.Namespace); err != nil {
+		return err
+	}
+	if err := c.applyDeployment(ctx, spec, labels); err != nil {
+		return fmt.Errorf("apply deployment: %w", err)
+	}
+	if err := c.applyService(ctx, spec, labels, servicePort); err != nil {
+		return fmt.Errorf("apply service: %w", err)
+	}
+	if err := c.applyIngress(ctx, spec, servicePort); err != nil {
+		return fmt.Errorf("apply ingress: %w", err)
+	}
+	return nil
+}
+
+func (c *Client) ensureNamespace(ctx context.Context, name string) error {
+	_, err := c.cs.CoreV1().Namespaces().Get(ctx, name, metav1.GetOptions{})
+	if err == nil {
+		return nil
+	}
+	if !apierrors.IsNotFound(err) {
+		return fmt.Errorf("get namespace: %w", err)
+	}
+	_, err = c.cs.CoreV1().Namespaces().Create(ctx, &corev1.Namespace{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:   name,
+			Labels: map[string]string{"app.kubernetes.io/managed-by": "fastarch-cd"},
+		},
+	}, metav1.CreateOptions{})
+	if err != nil && !apierrors.IsAlreadyExists(err) {
+		return fmt.Errorf("create namespace: %w", err)
+	}
+	return nil
+}
+
+func (c *Client) applyDeployment(ctx context.Context, spec AppSpec, labels map[string]string) error {
+	replicas := int32(1)
+	container := corev1.Container{
+		Name:            spec.Name,
+		Image:           spec.Image,
+		ImagePullPolicy: corev1.PullIfNotPresent,
+		Env:             []corev1.EnvVar{{Name: "APP_VERSION", Value: spec.Version}},
+		Ports:           []corev1.ContainerPort{{ContainerPort: int32(spec.ContainerPort), Protocol: corev1.ProtocolTCP}},
+	}
+	if spec.HealthPath != "" {
+		container.ReadinessProbe = &corev1.Probe{
+			ProbeHandler: corev1.ProbeHandler{
+				HTTPGet: &corev1.HTTPGetAction{
+					Path: spec.HealthPath,
+					Port: intstr.FromInt32(int32(spec.ContainerPort)),
+				},
+			},
+			InitialDelaySeconds: 2,
+			PeriodSeconds:       5,
+		}
+	}
+	desired := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: spec.Namespace, Labels: labels},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &replicas,
+			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": spec.Name}},
+			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Labels: labels},
+				Spec:       corev1.PodSpec{Containers: []corev1.Container{container}},
+			},
+		},
+	}
+
+	existing, err := c.cs.AppsV1().Deployments(spec.Namespace).Get(ctx, spec.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		_, err = c.cs.AppsV1().Deployments(spec.Namespace).Create(ctx, desired, metav1.CreateOptions{})
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	// 选择器不可变，只替换模板与标签。
+	existing.Labels = labels
+	existing.Spec.Template = desired.Spec.Template
+	if existing.Spec.Replicas == nil {
+		existing.Spec.Replicas = &replicas
+	}
+	_, err = c.cs.AppsV1().Deployments(spec.Namespace).Update(ctx, existing, metav1.UpdateOptions{})
+	return err
+}
+
+func (c *Client) applyService(ctx context.Context, spec AppSpec, labels map[string]string, servicePort int) error {
+	desired := &corev1.Service{
+		ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: spec.Namespace, Labels: labels},
+		Spec: corev1.ServiceSpec{
+			Type:     corev1.ServiceTypeClusterIP,
+			Selector: map[string]string{"app": spec.Name},
+			Ports: []corev1.ServicePort{{
+				Name:       "http",
+				Port:       int32(servicePort),
+				TargetPort: intstr.FromInt32(int32(spec.ContainerPort)),
+				Protocol:   corev1.ProtocolTCP,
+			}},
+		},
+	}
+	existing, err := c.cs.CoreV1().Services(spec.Namespace).Get(ctx, spec.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		_, err = c.cs.CoreV1().Services(spec.Namespace).Create(ctx, desired, metav1.CreateOptions{})
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	// ClusterIP 与 ClusterIPs 不可变，保留原值后更新端口。
+	desired.Spec.ClusterIP = existing.Spec.ClusterIP
+	desired.Spec.ClusterIPs = existing.Spec.ClusterIPs
+	desired.ResourceVersion = existing.ResourceVersion
+	_, err = c.cs.CoreV1().Services(spec.Namespace).Update(ctx, desired, metav1.UpdateOptions{})
+	return err
+}
+
+func (c *Client) applyIngress(ctx context.Context, spec AppSpec, servicePort int) error {
+	if spec.IngressHost == "" {
+		return nil
+	}
+	pathType := networkingv1.PathTypePrefix
+	className := "nginx"
+	desired := &networkingv1.Ingress{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      spec.Name,
+			Namespace: spec.Namespace,
+			Labels:    map[string]string{"app": spec.Name, "app.kubernetes.io/managed-by": "fastarch-cd"},
+		},
+		Spec: networkingv1.IngressSpec{
+			IngressClassName: &className,
+			Rules: []networkingv1.IngressRule{{
+				Host: spec.IngressHost,
+				IngressRuleValue: networkingv1.IngressRuleValue{
+					HTTP: &networkingv1.HTTPIngressRuleValue{
+						Paths: []networkingv1.HTTPIngressPath{{
+							Path:     "/",
+							PathType: &pathType,
+							Backend: networkingv1.IngressBackend{
+								Service: &networkingv1.IngressServiceBackend{
+									Name: spec.Name,
+									Port: networkingv1.ServiceBackendPort{Number: int32(servicePort)},
+								},
+							},
+						}},
+					},
+				},
+			}},
+		},
+	}
+	existing, err := c.cs.NetworkingV1().Ingresses(spec.Namespace).Get(ctx, spec.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		_, err = c.cs.NetworkingV1().Ingresses(spec.Namespace).Create(ctx, desired, metav1.CreateOptions{})
+		return err
+	}
+	if err != nil {
+		return err
+	}
+	desired.ResourceVersion = existing.ResourceVersion
+	_, err = c.cs.NetworkingV1().Ingresses(spec.Namespace).Update(ctx, desired, metav1.UpdateOptions{})
+	return err
+}
+
+// DeleteApp 删除应用的 Deployment / Service / Ingress（命名空间保留，便于排障）。
+func (c *Client) DeleteApp(ctx context.Context, namespace, name string) error {
+	if err := c.cs.NetworkingV1().Ingresses(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	if err := c.cs.CoreV1().Services(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	if err := c.cs.AppsV1().Deployments(namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	return nil
+}

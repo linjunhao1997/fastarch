@@ -186,15 +186,39 @@ func buildReleaseManager(d *deps, recover bool) (*release.Manager, error) {
 	timeout := time.Duration(d.cfg.Runtime.CommandTimeoutSeconds) * time.Second
 	var r runner.Runner
 	switch strings.ToLower(strings.TrimSpace(d.cfg.Runtime.CLI)) {
-	case "docker":
+	case "docker", "k8s":
 		if strings.TrimSpace(d.cfg.Control.DockerHost) == "" {
-			return nil, errors.New("runtime.cli=docker 需要配置 control.docker_host")
+			return nil, fmt.Errorf("runtime.cli=%s 需要配置 control.docker_host", d.cfg.Runtime.CLI)
 		}
 		dc, err := docker.New(d.cfg.Control.DockerHost)
 		if err != nil {
 			return nil, fmt.Errorf("初始化 Docker 运行时失败：%w", err)
 		}
-		r = runner.NewDockerRunner(dc, workDir, timeout)
+		dockerRunner := runner.NewDockerRunner(dc, workDir, timeout)
+		if strings.ToLower(strings.TrimSpace(d.cfg.Runtime.CLI)) == "docker" {
+			r = dockerRunner
+			break
+		}
+		// k8s：构建复用 Docker，再发布成 Deployment/Service/Ingress。
+		clusters := make([]k8s.ClusterConfig, 0, len(d.cfg.Control.Clusters))
+		for _, c := range d.cfg.Control.Clusters {
+			clusters = append(clusters, k8s.ClusterConfig{
+				Name: c.Name, Kubeconfig: c.Kubeconfig, Context: c.Context, Default: c.Default,
+			})
+		}
+		if len(clusters) == 0 {
+			return nil, errors.New("runtime.cli=k8s 需要配置 control.clusters")
+		}
+		registry := k8s.NewRegistry(clusters)
+		kube, err := registry.Client(registry.DefaultName())
+		if err != nil {
+			return nil, fmt.Errorf("初始化 K8s 客户端失败：%w", err)
+		}
+		k8sRunner := runner.NewK8sRunner(dockerRunner, kube, workDir, timeout)
+		k8sRunner.KindNode = d.cfg.Control.KindNode
+		k8sRunner.WSLDistro = d.cfg.Control.WSLDistro
+		k8sRunner.IngressPort = d.cfg.Control.IngressPort
+		r = k8sRunner
 	default:
 		r = runner.NewWSLCRunner(d.cfg.Runtime.CLI, workDir, timeout)
 	}

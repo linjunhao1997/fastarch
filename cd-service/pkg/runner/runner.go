@@ -28,12 +28,18 @@ type DeploySpec struct {
 	HostPort      int
 	ContainerPort int
 	Version       string
+	// 以下字段仅 K8s 运行时使用；Docker 运行时忽略。
+	Namespace   string
+	IngressHost string
+	HealthPath  string
 }
 
 type VerifySpec struct {
 	URL          string
 	ExpectSubstr string
 	Timeout      time.Duration
+	// Host 非空时写入 Host 头，用于经统一入口按域名回源校验。
+	Host string
 }
 
 // Runner 是平台执行交付动作的接口。生产实现调用 wslc，测试用 FakeRunner。
@@ -124,6 +130,9 @@ func verifyHTTP(ctx context.Context, client *http.Client, spec VerifySpec) error
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, spec.URL, nil)
 		if err != nil {
 			return fmt.Errorf("构造健康检查请求失败：%w", err)
+		}
+		if spec.Host != "" {
+			req.Host = spec.Host
 		}
 		resp, err := client.Do(req)
 		if err == nil {

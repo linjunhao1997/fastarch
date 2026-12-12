@@ -20,9 +20,10 @@ source:
   token: ""
 
 runtime:
-  # docker：走 control.docker_host 的 Docker Engine API，构建产物进 Docker 镜像库
-  #         （docker images 可见、可 push）；wslc：走本机 CLI，产物在 wslc 私有存储。
-  cli: "docker"
+  # docker：走 control.docker_host，发布成 docker 容器；
+  # k8s：镜像仍构建进 Docker 库，发布成 Deployment+Service+Ingress（工作负载页可见）；
+  # wslc：旧载体，产物在 wslc 私有存储。
+  cli: "k8s"
   registry_mirror: "docker.1ms.run"
   image_prefix: "cicd"
   base_image: "docker.1ms.run/library/nginx:alpine"
@@ -54,3 +55,12 @@ control:
       kubeconfig: "D:\\wsl\\k8s-kind\\kubeconfig-dev.yaml"
       context: "kind-dev"
       default: true
+  # 发布到 K8s 时的统一入口：<流水线 code>.<ingress_domain>:<ingress_port>
+  # ingress-nginx 在 kind 节点里监听 80（宿主 8080），但 8080 落在 Windows 的
+  # 动态/保留端口段（8051–8150），Windows 侧连不上；用 WSL 里的 socat 容器
+  # 18080 → 127.0.0.1:8080 转发，Windows 访问 18080 即可。
+  ingress_domain: "fastarch.local"
+  ingress_port: 18080
+  # kind 节点容器名与 WSL 发行版：发布前把镜像 docker save | ctr import 灌进节点
+  kind_node: "dev-control-plane"
+  wsl_distro: "Ubuntu-24.04"

@@ -375,13 +375,7 @@ func (m *Manager) deployAndVerify(runID int64, p model.Pipeline, e model.Environ
 
 	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	deployLog, err := m.runner.Deploy(ctx, runner.DeploySpec{
-		ContainerName: containerName(p.Code, e.Code),
-		Image:         image,
-		HostPort:      e.Port,
-		ContainerPort: p.ContainerPort,
-		Version:       version,
-	})
+	deployLog, err := m.runner.Deploy(ctx, m.deploySpec(p, e, version, image))
 	cancel()
 	appendLog(logs, deployLog)
 	if err != nil {
@@ -391,14 +385,14 @@ func (m *Manager) deployAndVerify(runID int64, p model.Pipeline, e model.Environ
 	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
 
 	m.beginStage(runID, model.StageVerify, logs)
-	verifyURL := strings.TrimRight(e.URL, "/") + p.HealthPath
-	err = m.runner.Verify(context.Background(), runner.VerifySpec{URL: verifyURL, Timeout: 20 * time.Second})
-	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verifyURL))
+	verify := m.verifySpec(p, e)
+	err = m.runner.Verify(context.Background(), verify)
+	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verify.URL))
 	if err != nil {
 		m.failRun(runID, model.StageVerify, logs.String(), err, e, true)
 		return
 	}
-	appendLog(logs, fmt.Sprintf("[verify] 健康检查通过：%s\n", verifyURL))
+	appendLog(logs, fmt.Sprintf("[verify] 健康检查通过：%s\n", verify.URL))
 	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
 	m.completeRun(runID, p, e, version, image, logs.String())
 }
@@ -535,10 +529,7 @@ func (m *Manager) executeRollback(runID int64, p model.Pipeline, e model.Environ
 
 	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	deployLog, err := m.runner.Deploy(ctx, runner.DeploySpec{
-		ContainerName: containerName(p.Code, e.Code),
-		Image:         prev.Image, HostPort: e.Port, ContainerPort: p.ContainerPort, Version: prev.Version,
-	})
+	deployLog, err := m.runner.Deploy(ctx, m.deploySpec(p, e, prev.Version, prev.Image))
 	cancel()
 	appendLog(logs, deployLog)
 	if err != nil {
@@ -547,14 +538,14 @@ func (m *Manager) executeRollback(runID int64, p model.Pipeline, e model.Environ
 	}
 	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
 	m.beginStage(runID, model.StageVerify, logs)
-	verifyURL := strings.TrimRight(e.URL, "/") + p.HealthPath
-	err = m.runner.Verify(context.Background(), runner.VerifySpec{URL: verifyURL, Timeout: 20 * time.Second})
-	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verifyURL))
+	verify := m.verifySpec(p, e)
+	err = m.runner.Verify(context.Background(), verify)
+	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verify.URL))
 	if err != nil {
 		m.failRun(runID, model.StageVerify, logs.String(), err, e, false)
 		return
 	}
-	appendLog(logs, fmt.Sprintf("[verify] 健康检查通过：%s\n", verifyURL))
+	appendLog(logs, fmt.Sprintf("[verify] 健康检查通过：%s\n", verify.URL))
 	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
 
 	now := time.Now()
@@ -649,14 +640,12 @@ func (m *Manager) failRun(runID int64, stage, logs string, cause error, e model.
 			if err := m.db.First(&p, prev.PipelineID).Error; err == nil {
 				timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
 				ctx, cancel := context.WithTimeout(context.Background(), timeout)
-				_, derr := m.runner.Deploy(ctx, runner.DeploySpec{
-					ContainerName: containerName(p.Code, e.Code),
-					Image:         prev.Image, HostPort: e.Port, ContainerPort: p.ContainerPort, Version: prev.Version,
-				})
+				_, derr := m.runner.Deploy(ctx, m.deploySpec(p, e, prev.Version, prev.Image))
 				cancel()
 				if derr == nil {
-					verifyURL := strings.TrimRight(e.URL, "/") + p.HealthPath
-					if verr := m.runner.Verify(context.Background(), runner.VerifySpec{URL: verifyURL, Timeout: 15 * time.Second}); verr == nil {
+					verify := m.verifySpec(p, e)
+					verify.Timeout = 15 * time.Second
+					if verr := m.runner.Verify(context.Background(), verify); verr == nil {
 						m.setEnvStatus(e.ID, model.EnvStatusDegraded)
 						m.appendError(runID, "已自动恢复上一版本 "+prev.Version)
 						return
@@ -741,4 +730,50 @@ func clip(s string, max int) string {
 
 func containerName(pipelineCode, envCode string) string {
 	return fmt.Sprintf("cicd-%s-%s", pipelineCode, envCode)
+}
+
+// k8sRuntime 判断发布目标是 Kubernetes（工作负载页可见）。
+func (m *Manager) k8sRuntime() bool {
+	return strings.EqualFold(strings.TrimSpace(m.cfg.Runtime.CLI), "k8s")
+}
+
+// deploySpec 按运行时组装部署参数：K8s 带上命名空间、入口域名与探针路径。
+func (m *Manager) deploySpec(p model.Pipeline, e model.Environment, version, image string) runner.DeploySpec {
+	spec := runner.DeploySpec{
+		ContainerName: containerName(p.Code, e.Code),
+		Image:         image,
+		HostPort:      e.Port,
+		ContainerPort: p.ContainerPort,
+		Version:       version,
+	}
+	if m.k8sRuntime() {
+		spec.Namespace = "fastarch-" + e.Code
+		spec.IngressHost = m.ingressHost(p)
+		spec.HealthPath = p.HealthPath
+	}
+	return spec
+}
+
+// verifySpec 按运行时组装健康检查：K8s 经统一入口、按 Host 头回源到对应应用。
+func (m *Manager) verifySpec(p model.Pipeline, e model.Environment) runner.VerifySpec {
+	if m.k8sRuntime() {
+		port := m.cfg.Control.IngressPort
+		if port <= 0 {
+			port = 80
+		}
+		return runner.VerifySpec{
+			URL:     fmt.Sprintf("http://127.0.0.1:%d%s", port, p.HealthPath),
+			Host:    m.ingressHost(p),
+			Timeout: 20 * time.Second,
+		}
+	}
+	return runner.VerifySpec{URL: strings.TrimRight(e.URL, "/") + p.HealthPath, Timeout: 20 * time.Second}
+}
+
+func (m *Manager) ingressHost(p model.Pipeline) string {
+	domain := strings.TrimSpace(m.cfg.Control.IngressDomain)
+	if domain == "" {
+		domain = "fastarch.local"
+	}
+	return p.Code + "." + domain
 }

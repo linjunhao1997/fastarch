@@ -73,6 +73,13 @@ type ControlConfig struct {
 	IAMAddr         string          `yaml:"iam_addr"`
 	DockerHost      string          `yaml:"docker_host"`
 	Clusters        []ClusterConfig `yaml:"clusters"`
+	// 发布到 K8s 时用的统一入口：<流水线 code>.<ingress_domain>:<ingress_port>。
+	IngressDomain string `yaml:"ingress_domain"`
+	IngressPort   int    `yaml:"ingress_port"`
+	// kind 节点容器名；非空时发布前把镜像 docker save | ctr import 灌进节点。
+	KindNode string `yaml:"kind_node"`
+	// WSL 发行版名，kind 节点在 WSL 的 Docker 里时需要。
+	WSLDistro string `yaml:"wsl_distro"`
 }
 
 // ClusterConfig 是一个 K8s 集群的接入配置；Kubeconfig 只在服务端使用，不下发前端。

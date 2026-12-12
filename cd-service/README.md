@@ -376,6 +376,62 @@ cd-service/
 └── examples/demo-web/      演示站点（nginx:alpine，构建时注入版本号）
 ```
 
+## 发布到 Kubernetes（工作负载页 + 统一入口）
+
+`runtime.cli: k8s` 时发布链路是：**Docker 构建镜像 → 灌进 kind 节点 → apply
+Deployment/Service/Ingress → 经统一入口做健康校验**。镜像仍在 Docker 镜像库，
+工作负载落在 `fastarch-<环境>` 命名空间，控制台「工作负载」页因此能看到 Deployment/Pod。
+
+每个流水线占一个入口域名，由流水线 code 自动生成：
+
+```
+http://<pipeline-code>.<control.ingress_domain>:<control.ingress_port>/
+例：http://fastarch-pipline.fastarch.local:18080/
+```
+
+一次性的环境准备（本机 kind）：
+
+```bash
+# 1. ingress-nginx（kind 专用清单，节点里用 hostPort 80/443）
+kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml
+# 镜像拉不动时用国内源，再直接灌进节点（kind load docker-image 在多架构清单会报
+# content digest not found，用 docker save | ctr import 更稳）
+docker pull m.daocloud.io/registry.k8s.io/ingress-nginx/controller:v1.15.1
+docker tag  m.daocloud.io/registry.k8s.io/ingress-nginx/controller:v1.15.1 registry.k8s.io/ingress-nginx/controller:v1.15.1
+docker save registry.k8s.io/ingress-nginx/controller:v1.15.1 | docker exec -i dev-control-plane ctr -n k8s.io images import -
+
+# 2. Windows 侧可达的入口端口：kind 把 80 映射到宿主 8080，但 8080 落在
+#    Windows 动态/保留段（8051–8150），Windows 连不上；用 WSL 里的 socat 转发
+docker run -d --name ingress-entry --restart unless-stopped --network host \
+  alpine/socat:latest TCP-LISTEN:18080,fork,reuseaddr TCP:127.0.0.1:8080
+```
+
+浏览器需要一条 hosts（hosts 不支持通配，新流水线加一条；用管理员 PowerShell 执行）：
+
+```powershell
+Add-Content "$env:windir\System32\drivers\etc\hosts" "127.0.0.1 fastarch-pipline.fastarch.local"
+```
+
+不想改 hosts 时，接口层可以用 Host 头直达，功能等价：
+
+```powershell
+curl.exe -H "Host: fastarch-pipline.fastarch.local" http://127.0.0.1:18080/version
+```
+
+配置项（`conf/config.yaml`）：
+
+| 键 | 说明 |
+| --- | --- |
+| `runtime.cli` | `k8s` 发布成 Deployment；`docker` 发布成容器；`wslc` 为旧载体 |
+| `control.ingress_domain` | 入口域名后缀，默认 `fastarch.local` |
+| `control.ingress_port` | 入口端口，本机用 `18080`（经 socat 转发到 kind 的 8080） |
+| `control.kind_node` | kind 节点容器名，非空时发布前把镜像 `docker save \| ctr import` 灌进节点 |
+| `control.wsl_distro` | WSL 发行版名，kind 节点在 WSL 的 Docker 里时需要 |
+
+发布日志里能看到 `[deploy] 导入镜像到节点 …`、`[deploy] 入口 http://<host>:<port>/`，
+健康校验走 `[verify] GET http://127.0.0.1:<ingress_port><health_path>` + Host 头。
+回滚与失败自动恢复同样走 `Deploy`，只是换成上一版镜像，Deployment 会滚动更新。
+
 ## 常见故障
 
 | 现象 | 排查 |
