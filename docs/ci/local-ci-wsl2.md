@@ -17,6 +17,8 @@
 | WSL2（Ubuntu-24.04） | 构建、单测、启动服务、QA 测试 | 把 Windows `localhost` 的测试结果当证据 |
 | flow-service MCP | 任务、角色、工件入库 | 用本地文件代替 `content_md` 工件 |
 
+> **cd-service 运行形态例外（2026-12-13 裁决）**：因 Git Webhook 需从 WSL/容器网络回调宿主机、构建依赖本机 Docker Engine / kind 集群，cd-service 的**本地调试运行**允许在 Windows 宿主或集群内进行（见 `cd-service/README.md`）。例外仅限运行形态——cd-service 的构建、单测与一切验收证据仍以本规范为准，必须由 WSL2 内 `scripts/ci-wsl2.sh` 产出。
+
 ## 3. 标准流程
 
 ```text

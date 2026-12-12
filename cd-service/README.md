@@ -21,6 +21,9 @@ CICD 是面向小团队的轻量持续交付平台：Git push / tag 自动触发
 
 ## 快速开始
 
+> 本节为**本地调试**流程（Windows 宿主形态），属 `docs/ci/local-ci-wsl2.md` §2 注记的运行形态例外；
+> 构建、单测与验收证据仍必须在 WSL2 内经 `scripts/ci-wsl2.sh` 产出。
+
 前置：MySQL 可连、Docker Engine 可连（`control.docker_host`，WSL2 下把 dockerd 暴露到
 `127.0.0.1:2375`）、`git` 可用、Go 1.23+、IAM gRPC（默认 `127.0.0.1:9090`）可连。
 

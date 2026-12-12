@@ -1,22 +1,21 @@
 <!--
 == Sync Impact Report ==
-Version change: 1.6.0 → 1.7.0
+Version change: 1.7.0 → 1.7.1
 Modified principles:
-  - 原则 VIII（技术裁决权）：新增第三方依赖引入裁决边界——引入前提为方案
-    更通用、更能降低心智负担、减少自维护投入
-  - 原则 XIV（Go 后端工程规范）二、数据库模型与审计字段：软删除适用范围
-    重新裁决——业务型模型（订单等需历史回溯）强制软删除；基础架构层模型
-    （用户、角色、权限等治理配置数据）不强制软删除，允许物理删除，但删除
-    前必须由应用代码完成引用完整性校验并记录审计日志
+  - 原则 XIV（Go 后端工程规范）一、HTTP 接口设计：更新动词裁决放宽——
+    PUT（全量）与 PATCH（部分）均为合法更新动词；契约先行服务按根 README
+    约定默认 PATCH，存量 PUT 接口（如 cd-service）合法保留，不追溯改造
+  - 项目结构与仓库约束·目录职责：前端目录由「app/」修正为实际落地的
+    「frontend-service/admin-web/」；xxx-service 示例补齐现有五个服务
 Added sections: none
 Removed sections: none
 Follow-up TODOs: none
-Amendment: v1.7.0 — ① 原则 VIII 增补依赖引入门槛；② 原则 XIV 软删除
-条款按模型性质细分适用范围（业务型强制 / 基础架构型豁免）
+Amendment: v1.7.1 — ① 目录职责表对齐仓库现状（治理责任人 2026-12-13 授权）；
+② XIV.1 更新动词 PUT/PATCH 并存裁决，消除宪法与根 README §8.1 的冲突
 -->
 
 # Universal AI-Driven Engineering Constitution
-**Constitution v1.7.0（Tool-Agnostic · Project-Agnostic）**
+**Constitution v1.7.1（Tool-Agnostic · Project-Agnostic）**
 
 > **权威声明（Source of Truth）**
 > 本文件定义 AI 与人类在软件工程中的协作治理原则，
@@ -381,6 +380,9 @@ Amendment: v1.7.0 — ① 原则 VIII 增补依赖引入门槛；② 原则 XIV 
   - `GET`：资源查询，只读，无业务副作用
   - `POST`：创建资源实例
   - `PUT`：对目标资源执行全量更新
+  - `PATCH`：对目标资源执行部分更新（PUT/PATCH 均为合法更新动词；
+    契约先行服务按根 README §8.1 约定默认 PATCH，存量 PUT 接口
+    （如 cd-service）合法保留，不追溯改造；同一资源域内保持一致）
   - `DELETE`：仅允许触发逻辑删除（见二），禁止物理删除业务数据
 - 非 CRUD 业务动作（启用/禁用、审核、提交、取消、导出、下发、重置、
   校验等）必须使用 HTTP POST：
@@ -531,8 +533,8 @@ Amendment: v1.7.0 — ① 原则 VIII 增补依赖引入门槛；② 原则 XIV 
 ### 目录职责
 | 目录 | 职责 |
 | --- | --- |
-| `app/` | 前端应用（唯一前端目录） |
-| `xxx-service/` | 后端微服务，如已实现的 `iam-service/` |
+| `frontend-service/admin-web/` | 前端应用（唯一前端工程；`src/` 按 app / shared / 各服务域垂直切片） |
+| `xxx-service/` | 后端微服务（已实现：`iam-service/`、`sender-service/`、`flow-service/`、`home-service/`、`cd-service/`） |
 | `contrib/` | 后端通用功能包，由后端服务抽取共享 |
 | `idl/` | proto 协议与契约定义 |
 
@@ -580,4 +582,4 @@ Amendment: v1.7.0 — ① 原则 VIII 增补依赖引入门槛；② 原则 XIV 
 
 ---
 
-**Version**: 1.7.0 | **Ratified**: 2026-09-05 | **Last Amended**: 2026-09-05
+**Version**: 1.7.1 | **Ratified**: 2026-09-05 | **Last Amended**: 2026-12-13
