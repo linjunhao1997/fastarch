@@ -3,7 +3,7 @@
  * 覆盖 deployment/statefulset/daemonset 的查看、创建、扩缩容、滚动重启、删除，
  * 以及 Pod 的日志跟随、一次性 exec、删除与命名空间最近事件。
  */
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -29,6 +29,7 @@ import { clusterApi } from '@/cd/api/cd';
 import type { K8sEvent, Pod, Workload } from '@/cd/types/cd';
 import StreamLogDrawer from '@/cd/components/StreamLogDrawer';
 import ExecModal from '@/cd/components/ExecModal';
+import WorkloadManifestDrawer from '@/cd/components/WorkloadManifestDrawer';
 import { PERMISSIONS } from '@/shared/types/permissions';
 import { usePermissions } from '@/shared/hooks/permission-context';
 
@@ -82,12 +83,13 @@ export default function WorkloadsPage() {
   const { message } = App.useApp();
   const { hasPermission } = usePermissions();
   const [cluster, setCluster] = useState('');
-  const [namespace, setNamespace] = useState('default');
+  const [namespace, setNamespace] = useState('');
   const [kind, setKind] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [scaling, setScaling] = useState<Workload | null>(null);
   const [scaleValue, setScaleValue] = useState(1);
   const [podTarget, setPodTarget] = useState<Workload | null>(null);
+  const [manifestTarget, setManifestTarget] = useState<Workload | null>(null);
   const [logsPod, setLogsPod] = useState<Pod | null>(null);
   const [execPod, setExecPod] = useState<Pod | null>(null);
   const [form] = Form.useForm<CreateFormValues>();
@@ -106,6 +108,17 @@ export default function WorkloadsPage() {
     enabled: Boolean(currentCluster),
   });
   const namespaces = (namespacesQuery.data?.items ?? []).map((n) => n.name);
+
+  // 命名空间第一次加载后挑一个真正有负载的：平台服务在 fastarch-platform，
+  // 流水线应用在 fastarch-<env>，比默认落到空的 default 更有用。
+  const namespacePicked = useRef(false);
+  useEffect(() => {
+    if (namespacePicked.current || namespaces.length === 0) return;
+    const preferred = ['fastarch-platform', 'fastarch-dev', 'default'].find((n) => namespaces.includes(n));
+    setNamespace(preferred ?? namespaces[0]);
+    namespacePicked.current = true;
+  }, [namespaces]);
+
 
   const workloadsQuery = useQuery({
     queryKey: ['cd', 'workloads', currentCluster, namespace, kind],
@@ -209,6 +222,9 @@ export default function WorkloadsPage() {
       width: 300,
       render: (_, record) => (
         <Space size={4} wrap>
+          <Button size="small" type="link" onClick={() => setManifestTarget(record)}>
+            清单
+          </Button>
           {hasPermission(PERMISSIONS.cdPodList) ? (
             <Button size="small" type="link" onClick={() => setPodTarget(record)}>
               Pod
@@ -456,6 +472,13 @@ export default function WorkloadsPage() {
           />
         </Space>
       </Drawer>
+
+      <WorkloadManifestDrawer
+        open={Boolean(manifestTarget)}
+        cluster={manifestTarget?.cluster || currentCluster}
+        target={manifestTarget}
+        onClose={() => setManifestTarget(null)}
+      />
 
       <StreamLogDrawer
         title={`Pod 日志 · ${logsPod?.name ?? ''}`}

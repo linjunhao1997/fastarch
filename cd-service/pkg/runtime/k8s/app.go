@@ -26,6 +26,26 @@ type AppSpec struct {
 	ServicePort int
 	// ImagePullSecret 是私有仓库拉取凭据的 Secret 名（同命名空间），留空则沿用命名空间默认 SA 的配置。
 	ImagePullSecret string
+	// Replicas 是期望副本数，<=0 时按 1 处理。
+	Replicas int
+}
+
+// withDefaults 把留空的端口、副本数补成默认值，保证 apply 与渲染结果一致。
+func (spec AppSpec) withDefaults() AppSpec {
+	if spec.ServicePort <= 0 {
+		spec.ServicePort = 80
+	}
+	if spec.ContainerPort <= 0 {
+		spec.ContainerPort = spec.ServicePort
+	}
+	if spec.Replicas <= 0 {
+		spec.Replicas = 1
+	}
+	return spec
+}
+
+func appLabels(name string) map[string]string {
+	return map[string]string{"app": name, "app.kubernetes.io/managed-by": "fastarch-cd"}
 }
 
 // DeployApp 幂等地把应用发布到集群：命名空间 → Deployment → Service → Ingress。
@@ -35,14 +55,8 @@ func (c *Client) DeployApp(ctx context.Context, spec AppSpec) error {
 	if spec.Namespace == "" || spec.Name == "" || spec.Image == "" {
 		return fmt.Errorf("k8s deploy: namespace/name/image 均不能为空")
 	}
-	servicePort := spec.ServicePort
-	if servicePort <= 0 {
-		servicePort = 80
-	}
-	if spec.ContainerPort <= 0 {
-		spec.ContainerPort = servicePort
-	}
-	labels := map[string]string{"app": spec.Name, "app.kubernetes.io/managed-by": "fastarch-cd"}
+	spec = spec.withDefaults()
+	labels := appLabels(spec.Name)
 
 	if err := c.ensureNamespace(ctx, spec.Namespace); err != nil {
 		return err
@@ -50,10 +64,10 @@ func (c *Client) DeployApp(ctx context.Context, spec AppSpec) error {
 	if err := c.applyDeployment(ctx, spec, labels); err != nil {
 		return fmt.Errorf("apply deployment: %w", err)
 	}
-	if err := c.applyService(ctx, spec, labels, servicePort); err != nil {
+	if err := c.applyService(ctx, spec, labels); err != nil {
 		return fmt.Errorf("apply service: %w", err)
 	}
-	if err := c.applyIngress(ctx, spec, servicePort); err != nil {
+	if err := c.applyIngress(ctx, spec); err != nil {
 		return fmt.Errorf("apply ingress: %w", err)
 	}
 	return nil
@@ -87,8 +101,9 @@ func imagePullSecrets(name string) []corev1.LocalObjectReference {
 	return []corev1.LocalObjectReference{{Name: name}}
 }
 
-func (c *Client) applyDeployment(ctx context.Context, spec AppSpec, labels map[string]string) error {
-	replicas := int32(1)
+// buildDeployment 由 spec 渲染 Deployment；apply 与「期望 YAML」预览共用同一份逻辑。
+func buildDeployment(spec AppSpec, labels map[string]string) *appsv1.Deployment {
+	replicas := int32(spec.Replicas)
 	container := corev1.Container{
 		Name:            spec.Name,
 		Image:           spec.Image,
@@ -108,7 +123,8 @@ func (c *Client) applyDeployment(ctx context.Context, spec AppSpec, labels map[s
 			PeriodSeconds:       5,
 		}
 	}
-	desired := &appsv1.Deployment{
+	return &appsv1.Deployment{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"},
 		ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: spec.Namespace, Labels: labels},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,
@@ -116,12 +132,71 @@ func (c *Client) applyDeployment(ctx context.Context, spec AppSpec, labels map[s
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: labels},
 				Spec: corev1.PodSpec{
-					Containers: []corev1.Container{container},
+					Containers:       []corev1.Container{container},
 					ImagePullSecrets: imagePullSecrets(spec.ImagePullSecret),
 				},
 			},
 		},
 	}
+}
+
+// buildService 由 spec 渲染 Service。
+func buildService(spec AppSpec, labels map[string]string) *corev1.Service {
+	return &corev1.Service{
+		TypeMeta:   metav1.TypeMeta{APIVersion: "v1", Kind: "Service"},
+		ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: spec.Namespace, Labels: labels},
+		Spec: corev1.ServiceSpec{
+			Type:     corev1.ServiceTypeClusterIP,
+			Selector: map[string]string{"app": spec.Name},
+			Ports: []corev1.ServicePort{{
+				Name:       "http",
+				Port:       int32(spec.ServicePort),
+				TargetPort: intstr.FromInt32(int32(spec.ContainerPort)),
+				Protocol:   corev1.ProtocolTCP,
+			}},
+		},
+	}
+}
+
+// buildIngress 由 spec 渲染 Ingress；没配域名时返回 nil。
+func buildIngress(spec AppSpec) *networkingv1.Ingress {
+	if spec.IngressHost == "" {
+		return nil
+	}
+	pathType := networkingv1.PathTypePrefix
+	className := "nginx"
+	return &networkingv1.Ingress{
+		TypeMeta: metav1.TypeMeta{APIVersion: "networking.k8s.io/v1", Kind: "Ingress"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      spec.Name,
+			Namespace: spec.Namespace,
+			Labels:    appLabels(spec.Name),
+		},
+		Spec: networkingv1.IngressSpec{
+			IngressClassName: &className,
+			Rules: []networkingv1.IngressRule{{
+				Host: spec.IngressHost,
+				IngressRuleValue: networkingv1.IngressRuleValue{
+					HTTP: &networkingv1.HTTPIngressRuleValue{
+						Paths: []networkingv1.HTTPIngressPath{{
+							Path:     "/",
+							PathType: &pathType,
+							Backend: networkingv1.IngressBackend{
+								Service: &networkingv1.IngressServiceBackend{
+									Name: spec.Name,
+									Port: networkingv1.ServiceBackendPort{Number: int32(spec.ServicePort)},
+								},
+							},
+						}},
+					},
+				},
+			}},
+		},
+	}
+}
+
+func (c *Client) applyDeployment(ctx context.Context, spec AppSpec, labels map[string]string) error {
+	desired := buildDeployment(spec, labels)
 
 	existing, err := c.cs.AppsV1().Deployments(spec.Namespace).Get(ctx, spec.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
@@ -131,30 +206,16 @@ func (c *Client) applyDeployment(ctx context.Context, spec AppSpec, labels map[s
 	if err != nil {
 		return err
 	}
-	// 选择器不可变，只替换模板与标签。
+	// 选择器不可变，只替换模板、标签与副本数（副本数以期望状态为准）。
 	existing.Labels = labels
 	existing.Spec.Template = desired.Spec.Template
-	if existing.Spec.Replicas == nil {
-		existing.Spec.Replicas = &replicas
-	}
+	existing.Spec.Replicas = desired.Spec.Replicas
 	_, err = c.cs.AppsV1().Deployments(spec.Namespace).Update(ctx, existing, metav1.UpdateOptions{})
 	return err
 }
 
-func (c *Client) applyService(ctx context.Context, spec AppSpec, labels map[string]string, servicePort int) error {
-	desired := &corev1.Service{
-		ObjectMeta: metav1.ObjectMeta{Name: spec.Name, Namespace: spec.Namespace, Labels: labels},
-		Spec: corev1.ServiceSpec{
-			Type:     corev1.ServiceTypeClusterIP,
-			Selector: map[string]string{"app": spec.Name},
-			Ports: []corev1.ServicePort{{
-				Name:       "http",
-				Port:       int32(servicePort),
-				TargetPort: intstr.FromInt32(int32(spec.ContainerPort)),
-				Protocol:   corev1.ProtocolTCP,
-			}},
-		},
-	}
+func (c *Client) applyService(ctx context.Context, spec AppSpec, labels map[string]string) error {
+	desired := buildService(spec, labels)
 	existing, err := c.cs.CoreV1().Services(spec.Namespace).Get(ctx, spec.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		_, err = c.cs.CoreV1().Services(spec.Namespace).Create(ctx, desired, metav1.CreateOptions{})
@@ -171,38 +232,10 @@ func (c *Client) applyService(ctx context.Context, spec AppSpec, labels map[stri
 	return err
 }
 
-func (c *Client) applyIngress(ctx context.Context, spec AppSpec, servicePort int) error {
-	if spec.IngressHost == "" {
+func (c *Client) applyIngress(ctx context.Context, spec AppSpec) error {
+	desired := buildIngress(spec)
+	if desired == nil {
 		return nil
-	}
-	pathType := networkingv1.PathTypePrefix
-	className := "nginx"
-	desired := &networkingv1.Ingress{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      spec.Name,
-			Namespace: spec.Namespace,
-			Labels:    map[string]string{"app": spec.Name, "app.kubernetes.io/managed-by": "fastarch-cd"},
-		},
-		Spec: networkingv1.IngressSpec{
-			IngressClassName: &className,
-			Rules: []networkingv1.IngressRule{{
-				Host: spec.IngressHost,
-				IngressRuleValue: networkingv1.IngressRuleValue{
-					HTTP: &networkingv1.HTTPIngressRuleValue{
-						Paths: []networkingv1.HTTPIngressPath{{
-							Path:     "/",
-							PathType: &pathType,
-							Backend: networkingv1.IngressBackend{
-								Service: &networkingv1.IngressServiceBackend{
-									Name: spec.Name,
-									Port: networkingv1.ServiceBackendPort{Number: int32(servicePort)},
-								},
-							},
-						}},
-					},
-				},
-			}},
-		},
 	}
 	existing, err := c.cs.NetworkingV1().Ingresses(spec.Namespace).Get(ctx, spec.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {

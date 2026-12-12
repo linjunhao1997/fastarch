@@ -157,6 +157,18 @@ export interface ListWorkloadsResponse {
   total: number;
 }
 
+/** 工作负载清单对照：期望（cd 渲染）与实际（集群对象）。 */
+export interface WorkloadManifest {
+  desiredYaml: string;
+  actualYaml: string;
+  specFound: boolean;
+  desiredReplicas: number;
+  containerPort: number;
+  image: string;
+  /** platform（只登记） / pipeline（cd 发布） */
+  source: string;
+}
+
 export interface Pod {
   cluster: string;
   namespace: string;

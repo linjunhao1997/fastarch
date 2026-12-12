@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"cd-service/conf"
 	"cd-service/pkg/model"
@@ -395,6 +396,7 @@ func (m *Manager) deployAndVerify(runID int64, p model.Pipeline, e model.Environ
 
 	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	m.recordWorkloadSpec(p, e, image)
 	deployLog, err := m.runner.Deploy(ctx, m.deploySpec(p, e, version, image))
 	cancel()
 	appendLog(logs, deployLog)
@@ -775,6 +777,46 @@ func (m *Manager) deploySpec(p model.Pipeline, e model.Environment, version, ima
 		}
 	}
 	return spec
+}
+
+// recordWorkloadSpec 把本次发布的期望状态（镜像/端口/副本/探针/域名）写进 t_workload_spec，
+// 作为控制台「期望 YAML」的来源；集群里的实际对象仍靠回读，不落库。
+// wslc 运行时没有 K8s 对象，跳过。
+func (m *Manager) recordWorkloadSpec(p model.Pipeline, e model.Environment, image string) {
+	if !m.k8sRuntime() || m.db == nil {
+		return
+	}
+	containerPort := p.ContainerPort
+	if containerPort <= 0 {
+		containerPort = 80
+	}
+	spec := &model.WorkloadSpec{
+		Namespace:     "fastarch-" + e.Code,
+		Name:          containerName(p.Code, e.Code),
+		Kind:          "deployment",
+		AppCode:       p.Code,
+		Image:         image,
+		Replicas:      1,
+		ContainerPort: int32(containerPort),
+		ServicePort:   int32(containerPort),
+		HealthPath:    p.HealthPath,
+		IngressHost:   m.ingressHost(p),
+		Source:        model.WorkloadSourcePipeline,
+	}
+	if m.cfg.Control.Registry.Enabled() {
+		spec.ImagePullSecret = m.cfg.Control.Registry.PullSecret
+	}
+	spec.CreateTime = time.Now()
+	spec.UpdateTime = spec.CreateTime
+	if err := m.db.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "namespace"}, {Name: "name"}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"kind", "app_code", "image", "replicas", "container_port", "service_port",
+			"health_path", "ingress_host", "image_pull_secret", "source", "update_time",
+		}),
+	}).Create(spec).Error; err != nil {
+		log.Printf("[release] 记录工作负载期望状态失败: %v", err)
+	}
 }
 
 // imageRef 生成一次发布使用的完整镜像引用。

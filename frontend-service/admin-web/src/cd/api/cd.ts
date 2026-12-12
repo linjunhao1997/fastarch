@@ -35,6 +35,7 @@ import type {
   Run,
   RunDetail,
   Workload,
+  WorkloadManifest,
 } from '@/cd/types/cd';
 
 const query = (base: string, params: Record<string, string | number | boolean | undefined>) => {
@@ -279,6 +280,11 @@ export const clusterApi = {
     request<void>(
       query(`/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/workloads/${enc(name)}`, { kind }),
       { method: 'DELETE' },
+    ),
+  /** 期望 YAML（cd 按 t_workload_spec 渲染）与实际 YAML（集群对象）对照。 */
+  workloadManifest: (cluster: string, namespace: string, name: string, kind?: string) =>
+    request<WorkloadManifest>(
+      query(`/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/workloads/${enc(name)}/manifest`, { kind }),
     ),
   pods: (cluster: string, namespace: string, workload?: string) =>
     request<ListPodsResponse>(

@@ -65,7 +65,7 @@ func RunControlGrpcServer(ctx context.Context, cp *ControlPlane) error {
 
 	appID := cp.Config.Control.ApplicationID
 	cd_v1.RegisterContainerServiceServer(srv.Grpc(), control.NewContainerService(cp.Docker, cp.Config.Server.WorkDir))
-	cd_v1.RegisterClusterServiceServer(srv.Grpc(), control.NewClusterService(cp.Clusters))
+	cd_v1.RegisterClusterServiceServer(srv.Grpc(), control.NewClusterService(cp.Clusters, control.NewWorkloadSpecStore(cp.DB)))
 	if cp.Release != nil {
 		gitSvc := gitprovider.NewService(
 			cp.Config.Source.Provider,

@@ -20,20 +20,21 @@ import (
 const _ = grpc.SupportPackageIsVersion7
 
 const (
-	ClusterService_ListClusters_FullMethodName      = "/cd.v1.ClusterService/ListClusters"
-	ClusterService_GetClusterSummary_FullMethodName = "/cd.v1.ClusterService/GetClusterSummary"
-	ClusterService_ListNamespaces_FullMethodName    = "/cd.v1.ClusterService/ListNamespaces"
-	ClusterService_ListNodes_FullMethodName         = "/cd.v1.ClusterService/ListNodes"
-	ClusterService_ListWorkloads_FullMethodName     = "/cd.v1.ClusterService/ListWorkloads"
-	ClusterService_CreateWorkload_FullMethodName    = "/cd.v1.ClusterService/CreateWorkload"
-	ClusterService_ScaleWorkload_FullMethodName     = "/cd.v1.ClusterService/ScaleWorkload"
-	ClusterService_RestartWorkload_FullMethodName   = "/cd.v1.ClusterService/RestartWorkload"
-	ClusterService_DeleteWorkload_FullMethodName    = "/cd.v1.ClusterService/DeleteWorkload"
-	ClusterService_ListPods_FullMethodName          = "/cd.v1.ClusterService/ListPods"
-	ClusterService_DeletePod_FullMethodName         = "/cd.v1.ClusterService/DeletePod"
-	ClusterService_StreamPodLogs_FullMethodName     = "/cd.v1.ClusterService/StreamPodLogs"
-	ClusterService_ExecPod_FullMethodName           = "/cd.v1.ClusterService/ExecPod"
-	ClusterService_ListEvents_FullMethodName        = "/cd.v1.ClusterService/ListEvents"
+	ClusterService_ListClusters_FullMethodName        = "/cd.v1.ClusterService/ListClusters"
+	ClusterService_GetClusterSummary_FullMethodName   = "/cd.v1.ClusterService/GetClusterSummary"
+	ClusterService_ListNamespaces_FullMethodName      = "/cd.v1.ClusterService/ListNamespaces"
+	ClusterService_ListNodes_FullMethodName           = "/cd.v1.ClusterService/ListNodes"
+	ClusterService_ListWorkloads_FullMethodName       = "/cd.v1.ClusterService/ListWorkloads"
+	ClusterService_GetWorkloadManifest_FullMethodName = "/cd.v1.ClusterService/GetWorkloadManifest"
+	ClusterService_CreateWorkload_FullMethodName      = "/cd.v1.ClusterService/CreateWorkload"
+	ClusterService_ScaleWorkload_FullMethodName       = "/cd.v1.ClusterService/ScaleWorkload"
+	ClusterService_RestartWorkload_FullMethodName     = "/cd.v1.ClusterService/RestartWorkload"
+	ClusterService_DeleteWorkload_FullMethodName      = "/cd.v1.ClusterService/DeleteWorkload"
+	ClusterService_ListPods_FullMethodName            = "/cd.v1.ClusterService/ListPods"
+	ClusterService_DeletePod_FullMethodName           = "/cd.v1.ClusterService/DeletePod"
+	ClusterService_StreamPodLogs_FullMethodName       = "/cd.v1.ClusterService/StreamPodLogs"
+	ClusterService_ExecPod_FullMethodName             = "/cd.v1.ClusterService/ExecPod"
+	ClusterService_ListEvents_FullMethodName          = "/cd.v1.ClusterService/ListEvents"
 )
 
 // ClusterServiceClient is the client API for ClusterService service.
@@ -47,6 +48,9 @@ type ClusterServiceClient interface {
 	ListNodes(ctx context.Context, in *ClusterRef, opts ...grpc.CallOption) (*ListNodesResponse, error)
 	// 工作负载：支持 deployment / statefulset / daemonset 三种类型。
 	ListWorkloads(ctx context.Context, in *ListWorkloadsRequest, opts ...grpc.CallOption) (*ListWorkloadsResponse, error)
+	// 工作负载清单对照：desired 是 cd 里登记的期望状态渲染结果，
+	// actual 是集群里真实对象的 YAML（已去掉 managedFields）。
+	GetWorkloadManifest(ctx context.Context, in *WorkloadRef, opts ...grpc.CallOption) (*WorkloadManifest, error)
 	CreateWorkload(ctx context.Context, in *CreateWorkloadRequest, opts ...grpc.CallOption) (*Workload, error)
 	ScaleWorkload(ctx context.Context, in *ScaleWorkloadRequest, opts ...grpc.CallOption) (*Workload, error)
 	// 滚动重启：写入重启注解触发控制器重建 Pod，不发新版本。
@@ -108,6 +112,15 @@ func (c *clusterServiceClient) ListNodes(ctx context.Context, in *ClusterRef, op
 func (c *clusterServiceClient) ListWorkloads(ctx context.Context, in *ListWorkloadsRequest, opts ...grpc.CallOption) (*ListWorkloadsResponse, error) {
 	out := new(ListWorkloadsResponse)
 	err := c.cc.Invoke(ctx, ClusterService_ListWorkloads_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *clusterServiceClient) GetWorkloadManifest(ctx context.Context, in *WorkloadRef, opts ...grpc.CallOption) (*WorkloadManifest, error) {
+	out := new(WorkloadManifest)
+	err := c.cc.Invoke(ctx, ClusterService_GetWorkloadManifest_FullMethodName, in, out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -229,6 +242,9 @@ type ClusterServiceServer interface {
 	ListNodes(context.Context, *ClusterRef) (*ListNodesResponse, error)
 	// 工作负载：支持 deployment / statefulset / daemonset 三种类型。
 	ListWorkloads(context.Context, *ListWorkloadsRequest) (*ListWorkloadsResponse, error)
+	// 工作负载清单对照：desired 是 cd 里登记的期望状态渲染结果，
+	// actual 是集群里真实对象的 YAML（已去掉 managedFields）。
+	GetWorkloadManifest(context.Context, *WorkloadRef) (*WorkloadManifest, error)
 	CreateWorkload(context.Context, *CreateWorkloadRequest) (*Workload, error)
 	ScaleWorkload(context.Context, *ScaleWorkloadRequest) (*Workload, error)
 	// 滚动重启：写入重启注解触发控制器重建 Pod，不发新版本。
@@ -261,6 +277,9 @@ func (UnimplementedClusterServiceServer) ListNodes(context.Context, *ClusterRef)
 }
 func (UnimplementedClusterServiceServer) ListWorkloads(context.Context, *ListWorkloadsRequest) (*ListWorkloadsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListWorkloads not implemented")
+}
+func (UnimplementedClusterServiceServer) GetWorkloadManifest(context.Context, *WorkloadRef) (*WorkloadManifest, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetWorkloadManifest not implemented")
 }
 func (UnimplementedClusterServiceServer) CreateWorkload(context.Context, *CreateWorkloadRequest) (*Workload, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CreateWorkload not implemented")
@@ -387,6 +406,24 @@ func _ClusterService_ListWorkloads_Handler(srv interface{}, ctx context.Context,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ClusterServiceServer).ListWorkloads(ctx, req.(*ListWorkloadsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ClusterService_GetWorkloadManifest_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WorkloadRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServiceServer).GetWorkloadManifest(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterService_GetWorkloadManifest_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServiceServer).GetWorkloadManifest(ctx, req.(*WorkloadRef))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -582,6 +619,10 @@ var ClusterService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListWorkloads",
 			Handler:    _ClusterService_ListWorkloads_Handler,
+		},
+		{
+			MethodName: "GetWorkloadManifest",
+			Handler:    _ClusterService_GetWorkloadManifest_Handler,
 		},
 		{
 			MethodName: "CreateWorkload",

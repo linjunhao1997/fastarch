@@ -435,6 +435,53 @@ curl.exe -H "Host: fastarch-pipline.fastarch.local" http://127.0.0.1:18080/versi
 在集群形态走 `[verify] GET http://<workload>.<ns>.svc.cluster.local:<port><health_path>`。
 回滚与失败自动恢复同样走 `Deploy`，只是换成上一版镜像，Deployment 会滚动更新。
 
+## 期望状态与 YAML 对照（谁说了算）
+
+原先副本数在代码里写死 1、端口只存在于流水线里，集群里到底跑成什么样只能 `kubectl get -o yaml`
+自己看。现在把「通用配置」收进 cd 的库，K8s 清单由它渲染，集群里的真实对象则回读对照。
+
+**职责划分（两档）**
+
+| 对象 | 期望状态 | 谁 apply |
+| --- | --- | --- |
+| 平台自身 6 个服务（console/cd/iam/sender/flow/home） | 只登记（`source=platform`） | 仍走 `kubectl apply`，避免 cd 托管自己造成自举问题 |
+| 流水线发布的应用（`cicd-<pipeline>-<env>`） | 发布时 upsert（`source=pipeline`） | cd 自己 apply |
+
+**表 `t_workload_spec`（迁移 `000009_workload_spec.sql`）**
+
+| 列 | 说明 |
+| --- | --- |
+| `namespace` + `name` | 唯一键，一行一个工作负载 |
+| `image` / `replicas` | 期望镜像与副本数（发布时按流水线写入，`replicas` 默认 1） |
+| `container_port` / `service_port` | 主容器端口与 Service 端口，探针和 Ingress 回源都用它 |
+| `health_path` | 就绪探针路径，空表示不配探针 |
+| `ingress_host` | 入口域名，空表示不建 Ingress |
+| `image_pull_secret` | 私有仓库拉取凭据 Secret 名 |
+| `source` | `platform`（只登记）/ `pipeline`（cd 发布） |
+
+写入时机只有两处：迁移里的 seed（6 个平台服务），以及 `release.Manager.recordWorkloadSpec`
+在每次发布 deploy 阶段前 upsert 一行。集群里的对象从不落库。
+
+**对照接口**
+
+```
+GET /cd/clusters/{cluster}/namespaces/{ns}/workloads/{name}/manifest?kind=deployment
+```
+
+返回 `desiredYaml`（按 spec 渲染的 Deployment+Service[+Ingress]，与真正 apply 的是同一套
+`buildDeployment/buildService/buildIngress`，不会出现「预览和实际不一致」）、`actualYaml`
+（K8s API 回读，已剔除 `managedFields`）、`specFound`、`desiredReplicas`、`containerPort`、
+`image`、`source`。没登记的对象只返回 `actualYaml`（`specFound=false`），不会伪造期望值。
+
+控制台「工作负载」页每行多了「清单」按钮，抽屉里是 **期望 YAML / 实际 YAML / 差异** 三个 tab，
+差异是逐行计数做差集（忽略顺序），集群注入的 `uid/resourceVersion` 之类会出现在「只在实际」侧，属正常噪声。
+
+**语义变化**：`DeployApp` 现在以 spec 为准设置副本数，手工 `kubectl scale` 出来的副本数在下一次发布时会被拉回期望值；
+要长期改副本数，应该改 spec（后续再做编辑入口），而不是只改集群。
+
+**踩过的坑**：迁移执行器 `splitStatements` 原来把「以 `--` 开头的片段」整段丢弃，于是「文件头注释 + CREATE TABLE」
+会被整条跳过——版本号记上了、表却没建。现在只剥掉语句前的注释行（`stripLeadingComments`），并有单测覆盖。
+
 ## 把 cd-service 自己搬进集群（docker.sock 方案）
 
 宿主形态下 webhook 是「Gitea → `172.28.16.1:18085`」，cd-service 作为 Windows 进程

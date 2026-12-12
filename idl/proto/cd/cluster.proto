@@ -46,6 +46,14 @@ service ClusterService {
     };
   }
 
+  // 工作负载清单对照：desired 是 cd 里登记的期望状态渲染结果，
+  // actual 是集群里真实对象的 YAML（已去掉 managedFields）。
+  rpc GetWorkloadManifest(WorkloadRef) returns (WorkloadManifest) {
+    option (google.api.http) = {
+      get: "/cd/clusters/{cluster}/namespaces/{namespace}/workloads/{name}/manifest"
+    };
+  }
+
   rpc CreateWorkload(CreateWorkloadRequest) returns (Workload) {
     option (google.api.http) = {
       post: "/cd/clusters/{cluster}/namespaces/{namespace}/workloads"
@@ -206,6 +214,21 @@ message WorkloadRef {
   string name = 3 [(buf.validate.field).required = true];
   // 空表示 deployment
   string kind = 4;
+}
+
+// 工作负载清单对照：期望状态（cd 渲染）与集群实际对象。
+message WorkloadManifest {
+  // cd 里登记的期望状态渲染出的 YAML；未登记为空
+  string desired_yaml = 1;
+  // 集群里实际对象的 YAML（已去掉 managedFields）
+  string actual_yaml = 2;
+  bool spec_found = 3;
+  // spec 摘要，前端不必解析 YAML
+  int32 desired_replicas = 4;
+  int32 container_port = 5;
+  string image = 6;
+  // platform / pipeline
+  string source = 7;
 }
 
 message ScaleWorkloadRequest {

@@ -159,3 +159,34 @@ type WebhookEvent struct {
 }
 
 func (WebhookEvent) TableName() string { return "t_webhook_event" }
+
+// WorkloadSpec 是工作负载的「期望状态」：端口、副本数、资源等通用配置的唯一来源。
+// 集群里的实际对象不落库，用 K8s API 回读后与这里的渲染结果对比。
+type WorkloadSpec struct {
+	ID              int64     `gorm:"column:id;primaryKey" json:"id"`
+	Namespace       string    `gorm:"column:namespace;size:64" json:"namespace"`
+	Name            string    `gorm:"column:name;size:128" json:"name"`
+	Kind            string    `gorm:"column:kind;size:32" json:"kind"`
+	AppCode         string    `gorm:"column:app_code;size:64" json:"app_code"`
+	Image           string    `gorm:"column:image;size:255" json:"image"`
+	Replicas        int32     `gorm:"column:replicas" json:"replicas"`
+	ContainerPort   int32     `gorm:"column:container_port" json:"container_port"`
+	ServicePort     int32     `gorm:"column:service_port" json:"service_port"`
+	HealthPath      string    `gorm:"column:health_path;size:128" json:"health_path"`
+	IngressHost     string    `gorm:"column:ingress_host;size:255" json:"ingress_host"`
+	ImagePullSecret string    `gorm:"column:image_pull_secret;size:64" json:"image_pull_secret"`
+	EnvJSON         string    `gorm:"column:env_json;type:text" json:"env_json"`
+	ResourcesJSON   string    `gorm:"column:resources_json;type:text" json:"resources_json"`
+	LabelsJSON      string    `gorm:"column:labels_json;type:text" json:"labels_json"`
+	Source          string    `gorm:"column:source;size:32" json:"source"`
+	CreateTime      time.Time `gorm:"column:create_time" json:"create_time"`
+	UpdateTime      time.Time `gorm:"column:update_time" json:"update_time"`
+}
+
+func (WorkloadSpec) TableName() string { return "t_workload_spec" }
+
+// 工作负载期望状态的来源：平台自身（只登记）或流水线（cd 负责发布）。
+const (
+	WorkloadSourcePlatform = "platform"
+	WorkloadSourcePipeline = "pipeline"
+)

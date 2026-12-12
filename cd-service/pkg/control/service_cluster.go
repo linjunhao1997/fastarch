@@ -17,12 +17,13 @@ import (
 // ClusterService 实现 cd.v1.ClusterService：集群、命名空间、节点、工作负载、Pod、
 // 事件与一次性 exec。集群清单来自服务端配置，不提供运行时注册。
 type ClusterService struct {
-	reg *k8s.Registry
+	reg   *k8s.Registry
+	specs *WorkloadSpecStore
 }
 
-// NewClusterService 构造 K8s 管控面服务。
-func NewClusterService(reg *k8s.Registry) *ClusterService {
-	return &ClusterService{reg: reg}
+// NewClusterService 构造 K8s 管控面服务；specs 是工作负载期望状态存储（可为 nil）。
+func NewClusterService(reg *k8s.Registry, specs *WorkloadSpecStore) *ClusterService {
+	return &ClusterService{reg: reg, specs: specs}
 }
 
 // ListClusters 返回配置中的集群，并逐个探活。

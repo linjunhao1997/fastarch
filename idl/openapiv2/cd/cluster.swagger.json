@@ -511,6 +511,56 @@
         ]
       }
     },
+    "/cd/clusters/{cluster}/namespaces/{namespace}/workloads/{name}/manifest": {
+      "get": {
+        "summary": "工作负载清单对照：desired 是 cd 里登记的期望状态渲染结果，\nactual 是集群里真实对象的 YAML（已去掉 managedFields）。",
+        "operationId": "ClusterService_GetWorkloadManifest",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1WorkloadManifest"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "cluster",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "namespace",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "kind",
+            "description": "空表示 deployment",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ClusterService"
+        ]
+      }
+    },
     "/cd/clusters/{cluster}/namespaces/{namespace}/workloads/{name}/restart": {
       "post": {
         "summary": "滚动重启：写入重启注解触发控制器重建 Pod，不发新版本。",
@@ -1038,6 +1088,39 @@
           }
         }
       }
+    },
+    "v1WorkloadManifest": {
+      "type": "object",
+      "properties": {
+        "desiredYaml": {
+          "type": "string",
+          "title": "cd 里登记的期望状态渲染出的 YAML；未登记为空"
+        },
+        "actualYaml": {
+          "type": "string",
+          "title": "集群里实际对象的 YAML（已去掉 managedFields）"
+        },
+        "specFound": {
+          "type": "boolean"
+        },
+        "desiredReplicas": {
+          "type": "integer",
+          "format": "int32",
+          "title": "spec 摘要，前端不必解析 YAML"
+        },
+        "containerPort": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "image": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "title": "platform / pipeline"
+        }
+      },
+      "title": "工作负载清单对照：期望状态（cd 渲染）与集群实际对象。"
     }
   }
 }
