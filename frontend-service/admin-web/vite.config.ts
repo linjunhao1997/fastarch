@@ -1,6 +1,9 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+// IAM 网关地址：本机 8080 落在 Windows 保留段，IAM 改监听 18081，用 IAM_BASE 覆盖。
+const iamBase = process.env.IAM_BASE || 'http://127.0.0.1:8080'
+
 export default defineConfig({
   plugins: [react()],
   resolve: {
@@ -14,25 +17,28 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 4173,
     strictPort: true,
+    // 经 ingress 用 console.fastarch.local 访问时，Vite 的 Host 校验会 403；
+    // 放行本机入口域及其子域（前导点表示子域通配）。
+    allowedHosts: ['.fastarch.local', 'localhost', '127.0.0.1'],
     proxy: {
       '/authorization/': {
-        target: 'http://127.0.0.1:8080',
+        target: iamBase,
         changeOrigin: true,
       },
       '/account/': {
-        target: 'http://127.0.0.1:8080',
+        target: iamBase,
         changeOrigin: true,
       },
       '/application/': {
-        target: 'http://127.0.0.1:8080',
+        target: iamBase,
         changeOrigin: true,
       },
       '/authentication/': {
-        target: 'http://127.0.0.1:8080',
+        target: iamBase,
         changeOrigin: true,
       },
       '/iam/': {
-        target: 'http://127.0.0.1:8080',
+        target: iamBase,
         changeOrigin: true,
       },
       // sender 服务网关；路由 path /sender/records 与 API 前缀重合，

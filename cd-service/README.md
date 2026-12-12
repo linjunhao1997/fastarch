@@ -432,6 +432,42 @@ curl.exe -H "Host: fastarch-pipline.fastarch.local" http://127.0.0.1:18080/versi
 健康校验走 `[verify] GET http://127.0.0.1:<ingress_port><health_path>` + Host 头。
 回滚与失败自动恢复同样走 `Deploy`，只是换成上一版镜像，Deployment 会滚动更新。
 
+## 本机一体化入口（控制台 + 应用同一个 18080）
+
+除了业务应用，控制台本身也挂进同一个入口，两条域名各走各的后端：
+
+| 入口 | 去处 |
+| --- | --- |
+| `http://console.fastarch.local:18080/` | admin-web dev server（`/iam/**`、`/cd/**` 由 vite 代理） |
+| `http://<pipeline-code>.fastarch.local:18080/` | 该流水线发布出来的应用（Deployment） |
+
+启动顺序（本机）：
+
+```powershell
+# 1. IAM：gRPC 9090 + HTTP 18081（8080 在 Windows 保留段，conf/config.yaml 已改 18081）
+#    口令/密钥不要在仓库里写明文：复制一份到 .tmp 再填
+Copy-Item iam-service\conf\config.yaml .tmp\iam-config.yaml   # 把 ${MYSQL_PASSWORD} 换成真实口令
+.\tmp\run\iam-service.exe grpc -c .tmp\iam-config.yaml
+.\tmp\run\iam-service.exe http -c .tmp\iam-config.yaml
+
+# 2. 前端 dev：必须 --host 0.0.0.0，否则 ingress 从 Pod 里回源不到
+$env:IAM_BASE='http://127.0.0.1:18081'; $env:CD_GATEWAY='http://127.0.0.1:18085'
+npm run dev -- --host 0.0.0.0
+
+# 3. 控制台入口（只需一次）：Service + Endpoints(宿主 IP:4173) + Ingress
+kubectl --context kind-dev apply -f deploy\console-ingress.yaml
+```
+
+vite 侧两处配套：IAM 代理地址用 `IAM_BASE` 覆盖（默认仍是 8080），
+`server.allowedHosts` 放行 `.fastarch.local`（否则经 ingress 访问会 403）。
+
+hosts（管理员 PowerShell，一条一次）：
+
+```powershell
+Add-Content "$env:windir\System32\drivers\etc\hosts" "127.0.0.1 console.fastarch.local"
+Add-Content "$env:windir\System32\drivers\etc\hosts" "127.0.0.1 fastarch-pipline.fastarch.local"
+```
+
 ## 常见故障
 
 | 现象 | 排查 |

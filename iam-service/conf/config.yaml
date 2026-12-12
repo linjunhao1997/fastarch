@@ -11,7 +11,8 @@ grpc:
 
 http:
   addr: "127.0.0.1"
-  port: 8080
+  # 8080 落在 Windows 保留段（8051-8150），本机改用 18081；前端 IAM_BASE 同步
+  port: 18081
   endpoint: "127.0.0.1:9090"
 
 jwt:
