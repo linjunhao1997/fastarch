@@ -1,0 +1,47 @@
+# IAM 的集群内配置。
+#
+# 与 Windows 宿主形态的差异：
+#   - MySQL / Redis 在 WSL 的 docker compose 里（172.17.0.1 = WSL docker0 网关）
+#   - grpc / http 都绑 0.0.0.0，由 Service 暴露给 console（http 18081）和 cd（grpc 9090）
+#   - 口令/密钥不在本文件：MYSQL_PASSWORD / FA_JWT_SECRET / IAM_CREDENTIAL_ENCRYPT_KEY 走 Secret
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: iam-config
+  namespace: fastarch-platform
+  labels:
+    app: iam
+    app.kubernetes.io/managed-by: fastarch-cd
+data:
+  config.yaml: |
+    database:
+      dsn: "root:${MYSQL_PASSWORD}@tcp(172.17.0.1:3306)/fastarch_dev?charset=utf8mb4&parseTime=True&loc=Local"
+
+    redis:
+      addr: "172.17.0.1:6379"
+
+    grpc:
+      addr: "0.0.0.0"
+      port: 9090
+
+    http:
+      addr: "0.0.0.0"
+      port: 18081
+      # http 网关回连本 Pod 的 gRPC
+      endpoint: "127.0.0.1:9090"
+
+    jwt:
+      secret: ""
+      expiration_hours: 24
+
+    app:
+      name: "iam-service"
+      mode: "release"
+
+    iam:
+      application_id: 1
+
+    credential:
+      timestamp_window_seconds: 300
+      max_credentials_per_account: 20
+      encrypt_key: ""

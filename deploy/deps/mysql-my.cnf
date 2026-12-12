@@ -1,0 +1,16 @@
+# fastarch 的 MySQL 覆盖配置（挂到 /etc/mysql/conf.d/，只读）
+# 只写需要覆盖镜像默认值的项，其余保持官方默认。
+#
+# 注意：不要写 log-error = /dev/stderr —— mysqld 会当成文件名拼成 /dev/stderr.err
+# 然后报 Permission denied 直接退出；容器里错误日志本来就进 docker logs。
+[mysqld]
+bind-address = 0.0.0.0
+skip-name-resolve
+character-set-server = utf8mb4
+collation-server = utf8mb4_unicode_ci
+
+# 时区与业务库对齐（Go 侧 DSN 用 loc=Local + parseTime）
+default-time-zone = '+08:00'
+
+[client]
+default-character-set = utf8mb4
