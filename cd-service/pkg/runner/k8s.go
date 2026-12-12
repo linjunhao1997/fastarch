@@ -77,6 +77,10 @@ func (r *K8sRunner) Deploy(ctx context.Context, spec DeploySpec) (string, error)
 		HealthPath:      spec.HealthPath,
 		IngressHost:     spec.IngressHost,
 		ImagePullSecret: spec.ImagePullSecret,
+		Replicas:        spec.Replicas,
+		Env:             spec.Env,
+		ResourcesJSON:   spec.ResourcesJSON,
+		ExtraLabels:     spec.Labels,
 	}); err != nil {
 		return truncate(logs.String()), fmt.Errorf("发布到 Kubernetes 失败：%w", err)
 	}

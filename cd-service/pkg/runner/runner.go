@@ -34,6 +34,12 @@ type DeploySpec struct {
 	HealthPath  string
 	// ImagePullSecret 是拉取私有仓库镜像用的 Secret 名（同命名空间内）。
 	ImagePullSecret string
+	// Replicas/Env/ResourcesJSON/Labels 来自期望状态（t_workload_spec）：
+	// 流水线发布也以登记为准，避免「控制台改过的副本数/配额」在下次发布被冲掉。
+	Replicas      int
+	Env           map[string]string
+	ResourcesJSON string
+	Labels        map[string]string
 }
 
 // PushSpec 是把构建产物推到镜像仓库的输入。

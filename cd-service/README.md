@@ -476,8 +476,27 @@ GET /cd/clusters/{cluster}/namespaces/{ns}/workloads/{name}/manifest?kind=deploy
 控制台「工作负载」页每行多了「清单」按钮，抽屉里是 **期望 YAML / 实际 YAML / 差异** 三个 tab，
 差异是逐行计数做差集（忽略顺序），集群注入的 `uid/resourceVersion` 之类会出现在「只在实际」侧，属正常噪声。
 
-**语义变化**：`DeployApp` 现在以 spec 为准设置副本数，手工 `kubectl scale` 出来的副本数在下一次发布时会被拉回期望值；
-要长期改副本数，应该改 spec（后续再做编辑入口），而不是只改集群。
+**编辑入口**
+
+```
+GET /cd/clusters/{cluster}/namespaces/{ns}/workloads/{name}/spec   # 权限 cd.workload.list
+PUT /cd/clusters/{cluster}/namespaces/{ns}/workloads/{name}/spec   # 权限 cd.workload.spec.update
+```
+
+控制台「清单」抽屉右上角有「编辑期望状态」：镜像、副本数、容器端口、Service 端口、健康检查路径、
+入口域名、拉取 Secret、环境变量（JSON）、资源配额（JSON）、额外标签（JSON）。保存只写库，
+立刻影响「期望 YAML」与差异对比，**不会**直接 apply 集群：
+
+- `source=platform`（平台服务）：需要自己 `kubectl apply` 落盘，cd 不托管自己；
+- `source=pipeline`（流水线应用）：下次发布时按新配置渲染，`DeployApp` 会带上副本数、环境变量
+  （与 `APP_VERSION` 一起）、`resources.requests/limits` 和额外标签。
+
+入库前校验：副本数 1~200、端口 1~65535、健康检查路径以 `/` 开头、入口域名不带协议/路径、
+三个 JSON 字段必须是合法结构（env/labels 为扁平 map，resources 只接受 requests/limits）。
+流水线发布时**只覆盖镜像与流水线带来的字段**，手工改过的副本数/环境变量/资源配额/标签会保留，
+不会因为跑一次流水线被重置。
+
+**语义变化**：`DeployApp` 现在以 spec 为准设置副本数，手工 `kubectl scale` 出来的副本数在下一次发布时会被拉回期望值。
 
 **踩过的坑**：迁移执行器 `splitStatements` 原来把「以 `--` 开头的片段」整段丢弃，于是「文件头注释 + CREATE TABLE」
 会被整条跳过——版本号记上了、表却没建。现在只剥掉语句前的注释行（`stripLeadingComments`），并有单测覆盖。

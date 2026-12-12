@@ -21,6 +21,8 @@ var methodPermissions = map[string][]string{
 	"/cd.v1.ClusterService/ListNodes":           {"cd.node.list"},
 	"/cd.v1.ClusterService/ListWorkloads":       {"cd.workload.list"},
 	"/cd.v1.ClusterService/GetWorkloadManifest": {"cd.workload.list"},
+	"/cd.v1.ClusterService/GetWorkloadSpec":     {"cd.workload.list"},
+	"/cd.v1.ClusterService/UpdateWorkloadSpec":  {"cd.workload.spec.update"},
 	"/cd.v1.ClusterService/CreateWorkload":      {"cd.workload.create"},
 	"/cd.v1.ClusterService/ScaleWorkload":       {"cd.workload.scale"},
 	"/cd.v1.ClusterService/RestartWorkload":     {"cd.workload.restart"},

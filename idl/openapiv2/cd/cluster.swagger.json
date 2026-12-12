@@ -671,6 +671,142 @@
         ]
       }
     },
+    "/cd/clusters/{cluster}/namespaces/{namespace}/workloads/{name}/spec": {
+      "get": {
+        "summary": "工作负载期望状态的读写入口。改这里只改 cd 里的登记（并影响「期望 YAML」），\n不直接 apply 集群：平台服务仍由 kubectl 落盘，流水线应用在下次发布时生效。",
+        "operationId": "ClusterService_GetWorkloadSpec",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1WorkloadSpec"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "cluster",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "namespace",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "kind",
+            "description": "空表示 deployment",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "ClusterService"
+        ]
+      },
+      "put": {
+        "operationId": "ClusterService_UpdateWorkloadSpec",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1WorkloadSpec"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "cluster",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "namespace",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "image": {
+                  "type": "string"
+                },
+                "replicas": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "containerPort": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "servicePort": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "healthPath": {
+                  "type": "string"
+                },
+                "ingressHost": {
+                  "type": "string"
+                },
+                "imagePullSecret": {
+                  "type": "string"
+                },
+                "envJson": {
+                  "type": "string"
+                },
+                "resourcesJson": {
+                  "type": "string"
+                },
+                "labelsJson": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        ],
+        "tags": [
+          "ClusterService"
+        ]
+      }
+    },
     "/cd/clusters/{cluster}/nodes": {
       "get": {
         "operationId": "ClusterService_ListNodes",
@@ -1121,6 +1257,72 @@
         }
       },
       "title": "工作负载清单对照：期望状态（cd 渲染）与集群实际对象。"
+    },
+    "v1WorkloadSpec": {
+      "type": "object",
+      "properties": {
+        "cluster": {
+          "type": "string",
+          "title": "集群只用于接口寻址；期望状态本身按 namespace+name 存，不区分集群。"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "appCode": {
+          "type": "string"
+        },
+        "image": {
+          "type": "string"
+        },
+        "replicas": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "containerPort": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "servicePort": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "healthPath": {
+          "type": "string"
+        },
+        "ingressHost": {
+          "type": "string"
+        },
+        "imagePullSecret": {
+          "type": "string"
+        },
+        "envJson": {
+          "type": "string"
+        },
+        "resourcesJson": {
+          "type": "string"
+        },
+        "labelsJson": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string",
+          "title": "platform：只登记，kubectl apply；pipeline：cd 负责发布"
+        },
+        "found": {
+          "type": "boolean",
+          "title": "false 表示这个工作负载还没登记过期望状态"
+        },
+        "updateTime": {
+          "type": "string"
+        }
+      },
+      "title": "工作负载期望状态：端口、副本数、镜像这些通用配置存在 cd 里，K8s 清单由它渲染。"
     }
   }
 }

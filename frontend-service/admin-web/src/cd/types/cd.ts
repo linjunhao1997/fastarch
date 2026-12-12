@@ -157,6 +157,44 @@ export interface ListWorkloadsResponse {
   total: number;
 }
 
+/** 工作负载期望状态：端口、副本数、探针、域名这些通用配置存在 cd 里。 */
+export interface WorkloadSpec {
+  cluster: string;
+  namespace: string;
+  name: string;
+  kind: string;
+  appCode: string;
+  image: string;
+  replicas: number;
+  containerPort: number;
+  servicePort: number;
+  healthPath: string;
+  ingressHost: string;
+  imagePullSecret: string;
+  envJson: string;
+  resourcesJson: string;
+  labelsJson: string;
+  /** platform（只登记） / pipeline（cd 发布） */
+  source: string;
+  /** false 表示还没登记过期望状态 */
+  found: boolean;
+  updateTime: string;
+}
+
+export interface UpdateWorkloadSpecRequest {
+  kind?: string;
+  image: string;
+  replicas: number;
+  containerPort: number;
+  servicePort: number;
+  healthPath?: string;
+  ingressHost?: string;
+  imagePullSecret?: string;
+  envJson?: string;
+  resourcesJson?: string;
+  labelsJson?: string;
+}
+
 /** 工作负载清单对照：期望（cd 渲染）与实际（集群对象）。 */
 export interface WorkloadManifest {
   desiredYaml: string;

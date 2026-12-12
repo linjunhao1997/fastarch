@@ -2,6 +2,7 @@ package release
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -775,8 +776,31 @@ func (m *Manager) deploySpec(p model.Pipeline, e model.Environment, version, ima
 		if m.cfg.Control.Registry.Enabled() {
 			spec.ImagePullSecret = m.cfg.Control.Registry.PullSecret
 		}
+		// 副本数、环境变量、资源配额、额外标签以期望状态为准：控制台改过的值
+		// 不会因为跑一次流水线就被重置。
+		spec.Replicas, spec.Env, spec.ResourcesJSON, spec.Labels = m.workloadExtras(spec.Namespace, spec.ContainerName)
 	}
 	return spec
+}
+
+// workloadExtras 读期望状态里那些「流水线配置之外」的字段。
+func (m *Manager) workloadExtras(namespace, name string) (int, map[string]string, string, map[string]string) {
+	if m.db == nil {
+		return 0, nil, "", nil
+	}
+	var spec model.WorkloadSpec
+	if err := m.db.Where("namespace = ? AND name = ?", namespace, name).Take(&spec).Error; err != nil {
+		return 0, nil, "", nil
+	}
+	var env map[string]string
+	if spec.EnvJSON != "" {
+		_ = json.Unmarshal([]byte(spec.EnvJSON), &env)
+	}
+	var labels map[string]string
+	if spec.LabelsJSON != "" {
+		_ = json.Unmarshal([]byte(spec.LabelsJSON), &labels)
+	}
+	return int(spec.Replicas), env, spec.ResourcesJSON, labels
 }
 
 // recordWorkloadSpec 把本次发布的期望状态（镜像/端口/副本/探针/域名）写进 t_workload_spec，
@@ -806,13 +830,25 @@ func (m *Manager) recordWorkloadSpec(p model.Pipeline, e model.Environment, imag
 	if m.cfg.Control.Registry.Enabled() {
 		spec.ImagePullSecret = m.cfg.Control.Registry.PullSecret
 	}
+	// 控制台里手工调过的副本数、环境变量、资源配额要留住：发布只覆盖镜像与流水线带来的字段，
+	// 否则每次发布都会把手改的期望状态冲掉。
+	var existing model.WorkloadSpec
+	if err := m.db.Where("namespace = ? AND name = ?", spec.Namespace, spec.Name).Take(&existing).Error; err == nil {
+		if existing.Replicas > 0 {
+			spec.Replicas = existing.Replicas
+		}
+		spec.EnvJSON = existing.EnvJSON
+		spec.ResourcesJSON = existing.ResourcesJSON
+		spec.LabelsJSON = existing.LabelsJSON
+	}
 	spec.CreateTime = time.Now()
 	spec.UpdateTime = spec.CreateTime
 	if err := m.db.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "namespace"}, {Name: "name"}},
 		DoUpdates: clause.AssignmentColumns([]string{
 			"kind", "app_code", "image", "replicas", "container_port", "service_port",
-			"health_path", "ingress_host", "image_pull_secret", "source", "update_time",
+			"health_path", "ingress_host", "image_pull_secret", "env_json",
+			"resources_json", "labels_json", "source", "update_time",
 		}),
 	}).Create(spec).Error; err != nil {
 		log.Printf("[release] 记录工作负载期望状态失败: %v", err)

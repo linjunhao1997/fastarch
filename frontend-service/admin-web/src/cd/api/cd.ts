@@ -34,8 +34,10 @@ import type {
   ReleaseOverview,
   Run,
   RunDetail,
+  UpdateWorkloadSpecRequest,
   Workload,
   WorkloadManifest,
+  WorkloadSpec,
 } from '@/cd/types/cd';
 
 const query = (base: string, params: Record<string, string | number | boolean | undefined>) => {
@@ -281,6 +283,21 @@ export const clusterApi = {
       query(`/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/workloads/${enc(name)}`, { kind }),
       { method: 'DELETE' },
     ),
+  /** 期望状态的读与写：写只改 cd 里的登记，不直接 apply 集群。 */
+  workloadSpec: (cluster: string, namespace: string, name: string, kind?: string) =>
+    request<WorkloadSpec>(
+      query(`/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/workloads/${enc(name)}/spec`, { kind }),
+    ),
+  updateWorkloadSpec: (
+    cluster: string,
+    namespace: string,
+    name: string,
+    body: UpdateWorkloadSpecRequest,
+  ) =>
+    request<WorkloadSpec>(`/cd/clusters/${enc(cluster)}/namespaces/${enc(namespace)}/workloads/${enc(name)}/spec`, {
+      method: 'PUT',
+      body,
+    }),
   /** 期望 YAML（cd 按 t_workload_spec 渲染）与实际 YAML（集群对象）对照。 */
   workloadManifest: (cluster: string, namespace: string, name: string, kind?: string) =>
     request<WorkloadManifest>(

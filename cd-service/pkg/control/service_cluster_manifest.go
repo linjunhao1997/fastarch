@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"encoding/json"
 	"strings"
 
 	cd_v1 "github.com/linjunhao1997/idl/pb/cd"
@@ -62,6 +63,14 @@ func appSpecOf(spec *model.WorkloadSpec) k8s.AppSpec {
 	if idx := strings.LastIndex(spec.Image, ":"); idx >= 0 && idx > strings.LastIndex(spec.Image, "/") {
 		version = spec.Image[idx+1:]
 	}
+	var env map[string]string
+	if strings.TrimSpace(spec.EnvJSON) != "" {
+		_ = json.Unmarshal([]byte(spec.EnvJSON), &env)
+	}
+	var labels map[string]string
+	if strings.TrimSpace(spec.LabelsJSON) != "" {
+		_ = json.Unmarshal([]byte(spec.LabelsJSON), &labels)
+	}
 	return k8s.AppSpec{
 		Namespace:       spec.Namespace,
 		Name:            spec.Name,
@@ -73,5 +82,8 @@ func appSpecOf(spec *model.WorkloadSpec) k8s.AppSpec {
 		HealthPath:      spec.HealthPath,
 		IngressHost:     spec.IngressHost,
 		ImagePullSecret: spec.ImagePullSecret,
+		Env:             env,
+		ExtraLabels:     labels,
+		ResourcesJSON:   spec.ResourcesJSON,
 	}
 }

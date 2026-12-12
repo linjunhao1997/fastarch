@@ -41,6 +41,34 @@ func TestRenderAppYAML(t *testing.T) {
 	}
 }
 
+// 期望状态里的环境变量、资源配额、额外标签要真的进清单，否则编辑入口等于白改。
+func TestRenderAppYAMLExtras(t *testing.T) {
+	out, err := RenderAppYAML(AppSpec{
+		Namespace:     "ns",
+		Name:          "demo",
+		Image:         "img:2",
+		Replicas:      2,
+		ContainerPort: 8080,
+		ServicePort:   8080,
+		Env:           map[string]string{"LOG_LEVEL": "debug", "TZ": "Asia/Shanghai"},
+		ResourcesJSON: `{"requests":{"cpu":"100m","memory":"128Mi"},"limits":{"cpu":"500m"}}`,
+		ExtraLabels:   map[string]string{"team": "platform"},
+	})
+	if err != nil {
+		t.Fatalf("render: %v", err)
+	}
+	for _, want := range []string{
+		"name: LOG_LEVEL", "value: debug",
+		"name: TZ", "value: Asia/Shanghai",
+		"cpu: 100m", "memory: 128Mi", "cpu: 500m",
+		"team: platform",
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("期望 YAML 缺少 %q:\n%s", want, out)
+		}
+	}
+}
+
 // 副本数与端口留空时必须落成 1/80，保证预览与 apply 结果一致。
 func TestRenderAppYAMLDefaults(t *testing.T) {
 	out, err := RenderAppYAML(AppSpec{Namespace: "ns", Name: "app", Image: "img:1"})

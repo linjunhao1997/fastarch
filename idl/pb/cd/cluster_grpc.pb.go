@@ -26,6 +26,8 @@ const (
 	ClusterService_ListNodes_FullMethodName           = "/cd.v1.ClusterService/ListNodes"
 	ClusterService_ListWorkloads_FullMethodName       = "/cd.v1.ClusterService/ListWorkloads"
 	ClusterService_GetWorkloadManifest_FullMethodName = "/cd.v1.ClusterService/GetWorkloadManifest"
+	ClusterService_GetWorkloadSpec_FullMethodName     = "/cd.v1.ClusterService/GetWorkloadSpec"
+	ClusterService_UpdateWorkloadSpec_FullMethodName  = "/cd.v1.ClusterService/UpdateWorkloadSpec"
 	ClusterService_CreateWorkload_FullMethodName      = "/cd.v1.ClusterService/CreateWorkload"
 	ClusterService_ScaleWorkload_FullMethodName       = "/cd.v1.ClusterService/ScaleWorkload"
 	ClusterService_RestartWorkload_FullMethodName     = "/cd.v1.ClusterService/RestartWorkload"
@@ -51,6 +53,10 @@ type ClusterServiceClient interface {
 	// 工作负载清单对照：desired 是 cd 里登记的期望状态渲染结果，
 	// actual 是集群里真实对象的 YAML（已去掉 managedFields）。
 	GetWorkloadManifest(ctx context.Context, in *WorkloadRef, opts ...grpc.CallOption) (*WorkloadManifest, error)
+	// 工作负载期望状态的读写入口。改这里只改 cd 里的登记（并影响「期望 YAML」），
+	// 不直接 apply 集群：平台服务仍由 kubectl 落盘，流水线应用在下次发布时生效。
+	GetWorkloadSpec(ctx context.Context, in *WorkloadRef, opts ...grpc.CallOption) (*WorkloadSpec, error)
+	UpdateWorkloadSpec(ctx context.Context, in *UpdateWorkloadSpecRequest, opts ...grpc.CallOption) (*WorkloadSpec, error)
 	CreateWorkload(ctx context.Context, in *CreateWorkloadRequest, opts ...grpc.CallOption) (*Workload, error)
 	ScaleWorkload(ctx context.Context, in *ScaleWorkloadRequest, opts ...grpc.CallOption) (*Workload, error)
 	// 滚动重启：写入重启注解触发控制器重建 Pod，不发新版本。
@@ -121,6 +127,24 @@ func (c *clusterServiceClient) ListWorkloads(ctx context.Context, in *ListWorklo
 func (c *clusterServiceClient) GetWorkloadManifest(ctx context.Context, in *WorkloadRef, opts ...grpc.CallOption) (*WorkloadManifest, error) {
 	out := new(WorkloadManifest)
 	err := c.cc.Invoke(ctx, ClusterService_GetWorkloadManifest_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *clusterServiceClient) GetWorkloadSpec(ctx context.Context, in *WorkloadRef, opts ...grpc.CallOption) (*WorkloadSpec, error) {
+	out := new(WorkloadSpec)
+	err := c.cc.Invoke(ctx, ClusterService_GetWorkloadSpec_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *clusterServiceClient) UpdateWorkloadSpec(ctx context.Context, in *UpdateWorkloadSpecRequest, opts ...grpc.CallOption) (*WorkloadSpec, error) {
+	out := new(WorkloadSpec)
+	err := c.cc.Invoke(ctx, ClusterService_UpdateWorkloadSpec_FullMethodName, in, out, opts...)
 	if err != nil {
 		return nil, err
 	}
@@ -245,6 +269,10 @@ type ClusterServiceServer interface {
 	// 工作负载清单对照：desired 是 cd 里登记的期望状态渲染结果，
 	// actual 是集群里真实对象的 YAML（已去掉 managedFields）。
 	GetWorkloadManifest(context.Context, *WorkloadRef) (*WorkloadManifest, error)
+	// 工作负载期望状态的读写入口。改这里只改 cd 里的登记（并影响「期望 YAML」），
+	// 不直接 apply 集群：平台服务仍由 kubectl 落盘，流水线应用在下次发布时生效。
+	GetWorkloadSpec(context.Context, *WorkloadRef) (*WorkloadSpec, error)
+	UpdateWorkloadSpec(context.Context, *UpdateWorkloadSpecRequest) (*WorkloadSpec, error)
 	CreateWorkload(context.Context, *CreateWorkloadRequest) (*Workload, error)
 	ScaleWorkload(context.Context, *ScaleWorkloadRequest) (*Workload, error)
 	// 滚动重启：写入重启注解触发控制器重建 Pod，不发新版本。
@@ -280,6 +308,12 @@ func (UnimplementedClusterServiceServer) ListWorkloads(context.Context, *ListWor
 }
 func (UnimplementedClusterServiceServer) GetWorkloadManifest(context.Context, *WorkloadRef) (*WorkloadManifest, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetWorkloadManifest not implemented")
+}
+func (UnimplementedClusterServiceServer) GetWorkloadSpec(context.Context, *WorkloadRef) (*WorkloadSpec, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetWorkloadSpec not implemented")
+}
+func (UnimplementedClusterServiceServer) UpdateWorkloadSpec(context.Context, *UpdateWorkloadSpecRequest) (*WorkloadSpec, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateWorkloadSpec not implemented")
 }
 func (UnimplementedClusterServiceServer) CreateWorkload(context.Context, *CreateWorkloadRequest) (*Workload, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CreateWorkload not implemented")
@@ -424,6 +458,42 @@ func _ClusterService_GetWorkloadManifest_Handler(srv interface{}, ctx context.Co
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(ClusterServiceServer).GetWorkloadManifest(ctx, req.(*WorkloadRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ClusterService_GetWorkloadSpec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(WorkloadRef)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServiceServer).GetWorkloadSpec(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterService_GetWorkloadSpec_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServiceServer).GetWorkloadSpec(ctx, req.(*WorkloadRef))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ClusterService_UpdateWorkloadSpec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateWorkloadSpecRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ClusterServiceServer).UpdateWorkloadSpec(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ClusterService_UpdateWorkloadSpec_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ClusterServiceServer).UpdateWorkloadSpec(ctx, req.(*UpdateWorkloadSpecRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -623,6 +693,14 @@ var ClusterService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetWorkloadManifest",
 			Handler:    _ClusterService_GetWorkloadManifest_Handler,
+		},
+		{
+			MethodName: "GetWorkloadSpec",
+			Handler:    _ClusterService_GetWorkloadSpec_Handler,
+		},
+		{
+			MethodName: "UpdateWorkloadSpec",
+			Handler:    _ClusterService_UpdateWorkloadSpec_Handler,
 		},
 		{
 			MethodName: "CreateWorkload",

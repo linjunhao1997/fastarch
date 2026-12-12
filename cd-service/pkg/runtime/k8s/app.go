@@ -2,7 +2,9 @@ package k8s
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -28,6 +30,12 @@ type AppSpec struct {
 	ImagePullSecret string
 	// Replicas 是期望副本数，<=0 时按 1 处理。
 	Replicas int
+	// Env 是额外注入的环境变量，与 APP_VERSION 一起进容器。
+	Env map[string]string
+	// ResourcesJSON 是资源配额的 JSON（corev1.ResourceRequirements 结构），空表示不设。
+	ResourcesJSON string
+	// ExtraLabels 合并进对象与 Pod 模板标签。
+	ExtraLabels map[string]string
 }
 
 // withDefaults 把留空的端口、副本数补成默认值，保证 apply 与渲染结果一致。
@@ -46,6 +54,37 @@ func (spec AppSpec) withDefaults() AppSpec {
 
 func appLabels(name string) map[string]string {
 	return map[string]string{"app": name, "app.kubernetes.io/managed-by": "fastarch-cd"}
+}
+
+// mergeLabels 把期望状态里的额外标签并进基础标签（不覆盖 app / managed-by）。
+func mergeLabels(base, extra map[string]string) map[string]string {
+	out := make(map[string]string, len(base)+len(extra))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range extra {
+		if _, exists := out[k]; !exists {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// containerEnv 拼出容器环境变量：APP_VERSION 固定在前，其余按 key 排序，保证渲染结果稳定。
+func containerEnv(spec AppSpec) []corev1.EnvVar {
+	env := []corev1.EnvVar{{Name: "APP_VERSION", Value: spec.Version}}
+	keys := make([]string, 0, len(spec.Env))
+	for k := range spec.Env {
+		if k == "" || k == "APP_VERSION" {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		env = append(env, corev1.EnvVar{Name: k, Value: spec.Env[k]})
+	}
+	return env
 }
 
 // DeployApp 幂等地把应用发布到集群：命名空间 → Deployment → Service → Ingress。
@@ -104,12 +143,19 @@ func imagePullSecrets(name string) []corev1.LocalObjectReference {
 // buildDeployment 由 spec 渲染 Deployment；apply 与「期望 YAML」预览共用同一份逻辑。
 func buildDeployment(spec AppSpec, labels map[string]string) *appsv1.Deployment {
 	replicas := int32(spec.Replicas)
+	labels = mergeLabels(labels, spec.ExtraLabels)
 	container := corev1.Container{
 		Name:            spec.Name,
 		Image:           spec.Image,
 		ImagePullPolicy: corev1.PullIfNotPresent,
-		Env:             []corev1.EnvVar{{Name: "APP_VERSION", Value: spec.Version}},
+		Env:             containerEnv(spec),
 		Ports:           []corev1.ContainerPort{{ContainerPort: int32(spec.ContainerPort), Protocol: corev1.ProtocolTCP}},
+	}
+	if strings.TrimSpace(spec.ResourcesJSON) != "" {
+		var resources corev1.ResourceRequirements
+		if err := json.Unmarshal([]byte(spec.ResourcesJSON), &resources); err == nil {
+			container.Resources = resources
+		}
 	}
 	if spec.HealthPath != "" {
 		container.ReadinessProbe = &corev1.Probe{

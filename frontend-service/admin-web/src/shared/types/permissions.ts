@@ -127,6 +127,7 @@ export const PERMISSIONS = {
   cdWorkloadScale: 'cd.workload.scale',
   cdWorkloadRestart: 'cd.workload.restart',
   cdWorkloadDelete: 'cd.workload.delete',
+  cdWorkloadSpecUpdate: 'cd.workload.spec.update',
   cdPodList: 'cd.pod.list',
   cdPodDelete: 'cd.pod.delete',
   cdPodLogs: 'cd.pod.logs',

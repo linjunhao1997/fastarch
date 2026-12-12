@@ -54,6 +54,21 @@ service ClusterService {
     };
   }
 
+  // 工作负载期望状态的读写入口。改这里只改 cd 里的登记（并影响「期望 YAML」），
+  // 不直接 apply 集群：平台服务仍由 kubectl 落盘，流水线应用在下次发布时生效。
+  rpc GetWorkloadSpec(WorkloadRef) returns (WorkloadSpec) {
+    option (google.api.http) = {
+      get: "/cd/clusters/{cluster}/namespaces/{namespace}/workloads/{name}/spec"
+    };
+  }
+
+  rpc UpdateWorkloadSpec(UpdateWorkloadSpecRequest) returns (WorkloadSpec) {
+    option (google.api.http) = {
+      put: "/cd/clusters/{cluster}/namespaces/{namespace}/workloads/{name}/spec"
+      body: "*"
+    };
+  }
+
   rpc CreateWorkload(CreateWorkloadRequest) returns (Workload) {
     option (google.api.http) = {
       post: "/cd/clusters/{cluster}/namespaces/{namespace}/workloads"
@@ -229,6 +244,48 @@ message WorkloadManifest {
   string image = 6;
   // platform / pipeline
   string source = 7;
+}
+
+// 工作负载期望状态：端口、副本数、镜像这些通用配置存在 cd 里，K8s 清单由它渲染。
+message WorkloadSpec {
+  // 集群只用于接口寻址；期望状态本身按 namespace+name 存，不区分集群。
+  string cluster = 1;
+  string namespace = 2;
+  string name = 3;
+  string kind = 4;
+  string app_code = 5;
+  string image = 6;
+  int32 replicas = 7;
+  int32 container_port = 8;
+  int32 service_port = 9;
+  string health_path = 10;
+  string ingress_host = 11;
+  string image_pull_secret = 12;
+  string env_json = 13;
+  string resources_json = 14;
+  string labels_json = 15;
+  // platform：只登记，kubectl apply；pipeline：cd 负责发布
+  string source = 16;
+  // false 表示这个工作负载还没登记过期望状态
+  bool found = 17;
+  string update_time = 18;
+}
+
+message UpdateWorkloadSpecRequest {
+  string cluster = 1 [(buf.validate.field).required = true];
+  string namespace = 2 [(buf.validate.field).required = true];
+  string name = 3 [(buf.validate.field).required = true];
+  string kind = 4;
+  string image = 5;
+  int32 replicas = 6;
+  int32 container_port = 7;
+  int32 service_port = 8;
+  string health_path = 9;
+  string ingress_host = 10;
+  string image_pull_secret = 11;
+  string env_json = 12;
+  string resources_json = 13;
+  string labels_json = 14;
 }
 
 message ScaleWorkloadRequest {

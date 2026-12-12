@@ -8,6 +8,9 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Descriptions, Drawer, Flex, Space, Spin, Tabs, Tag, Typography } from 'antd';
 import { clusterApi } from '@/cd/api/cd';
 import type { Workload } from '@/cd/types/cd';
+import WorkloadSpecModal from '@/cd/components/WorkloadSpecModal';
+import { PERMISSIONS } from '@/shared/types/permissions';
+import { usePermissions } from '@/shared/hooks/permission-context';
 
 const { Text } = Typography;
 
@@ -57,7 +60,9 @@ const diffLines = (desired: string, actual: string): DiffLine[] => {
 
 export default function WorkloadManifestDrawer({ open, cluster, target, onClose }: Props) {
   const { message } = App.useApp();
+  const { hasPermission } = usePermissions();
   const [tab, setTab] = useState('desired');
+  const [editOpen, setEditOpen] = useState(false);
 
   const manifestQuery = useQuery({
     queryKey: ['cd', 'workload-manifest', cluster, target?.namespace, target?.name, target?.kind],
@@ -112,6 +117,13 @@ export default function WorkloadManifestDrawer({ open, cluster, target, onClose 
       onClose={onClose}
       width={980}
       destroyOnClose
+      extra={
+        hasPermission(PERMISSIONS.cdWorkloadSpecUpdate) ? (
+          <Button type="primary" size="small" onClick={() => setEditOpen(true)} disabled={!target?.name}>
+            编辑期望状态
+          </Button>
+        ) : null
+      }
     >
       <Spin spinning={manifestQuery.isLoading}>
         <Space direction="vertical" style={{ width: '100%' }} size={16}>
@@ -204,6 +216,15 @@ export default function WorkloadManifestDrawer({ open, cluster, target, onClose 
           />
         </Space>
       </Spin>
+
+      <WorkloadSpecModal
+        open={editOpen}
+        cluster={cluster}
+        namespace={target?.namespace ?? ''}
+        name={target?.name ?? ''}
+        kind={target?.kind}
+        onClose={() => setEditOpen(false)}
+      />
     </Drawer>
   );
 }
