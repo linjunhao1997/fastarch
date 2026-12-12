@@ -14,7 +14,8 @@
 #   ~/fastarch-data/mysql/data    数据文件（InnoDB）—— 唯一不能丢的东西
 #   ~/fastarch-data/mysql/conf    my.cnf（挂只读，改配置重启容器即可）
 #   ~/fastarch-data/mysql/backup  放 dump 文件（导入时容器内能直接 source）
-#   ~/fastarch-data/redis          AOF + RDB
+#   ~/fastarch-data/redis          AOF + RDB（属主同样要 999，否则 bgsave 报 Permission denied，
+#                                  客户端侧表现为登录 500 + MISCONF Redis … bgsave error）
 #
 # 端口：MySQL 3306 / Redis 6379 都发布在 WSL 的 0.0.0.0，
 #       Windows 侧因 3306 已被本机 MySQL 占用则不会镜像过去，但集群内 Pod

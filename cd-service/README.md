@@ -510,14 +510,18 @@ Deployment 跑在集群里；nginx 负责托管 SPA 并反代各服务 API。两
 启动顺序（本机）：
 
 ```powershell
-# 1. IAM：gRPC 0.0.0.0:9090 + HTTP 0.0.0.0:18081
-#    （8080 在 Windows 保留段；绑 0.0.0.0 是为了让集群里的 console / cd 容器访问得到）
-Copy-Item iam-service\conf\config.yaml .tmp\iam-config.yaml   # 把 ${MYSQL_PASSWORD} 换成真实口令
-.\tmp\run\iam-service.exe grpc -c .tmp\iam-config.yaml
-.\tmp\run\iam-service.exe http -c .tmp\iam-config.yaml
+# 0. 基础依赖（WSL docker）：MySQL + Redis，数据与配置都 bind mount 在 ~/fastarch-data
+#    编排文件在 deploy/deps/docker-compose.yml（细节见其中的注释）
+wsl -e sh -lc 'cd ~/fastarch-data && docker compose up -d'
+
+# 1. IAM 镜像：集群内跑，grpc 9090（供 cd 判权）+ http 18081（供 console 反代）
+cd iam-service
+$env:GOOS="linux"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"; go build -o bin/iam-service-linux .
+docker build -t airepo/fastarch-iam:1 .
+docker save airepo/fastarch-iam:1 | docker exec -i dev-control-plane ctr -n k8s.io images import -
 
 # 2. 控制台镜像：先出静态产物，再打 nginx 镜像（不再跑 dev server）
-cd frontend-service\admin-web
+cd ..\frontend-service\admin-web
 npm ci; npm run build
 docker build -t airepo/fastarch-console:1 .
 docker save airepo/fastarch-console:1 | docker exec -i dev-control-plane ctr -n k8s.io images import -
@@ -528,14 +532,84 @@ $env:GOOS="linux"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"; go build -o bin/cd
 docker build -t airepo/fastarch-cd:1 .
 docker save airepo/fastarch-cd:1 | docker exec -i dev-control-plane ctr -n k8s.io images import -
 
-# 4. 部署控制台 + cd（Deployment + Service + Ingress）
-kubectl --context kind-dev apply -f deploy\console-app.yaml -f deploy\cd-config.yaml -f deploy\cd-app.yaml
+# 3b. sender / flow / home：三个业务后端，同构（一个 Pod 双容器 grpc+http）
+foreach ($s in "sender","flow","home") {
+  cd "..\$s-service"
+  $env:GOOS="linux"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"; go build -o "bin/$s-service-linux" .
+  docker build -t "airepo/fastarch-$s:1" .
+  docker save "airepo/fastarch-$s:1" | docker exec -i dev-control-plane ctr -n k8s.io images import -
+}
+
+# 4. 密钥 + 部署（Namespace 由 console-app.yaml 建）
+kubectl --context kind-dev apply -f deploy\console-app.yaml
+kubectl --context kind-dev -n fastarch-platform create secret generic iam-secrets `
+  --from-literal=MYSQL_PASSWORD=<db 口令> --from-literal=FA_JWT_SECRET=<32 字节> `
+  --from-literal=IAM_CREDENTIAL_ENCRYPT_KEY=<32 字节> --dry-run=client -o yaml | kubectl apply -f -
+kubectl --context kind-dev -n fastarch-platform create secret generic cd-secrets `
+  --from-literal=MYSQL_PASSWORD=<db 口令> --from-literal=CD_GIT_TOKEN=<gitea token> `
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl --context kind-dev apply -f deploy\iam-config.yaml -f deploy\iam-app.yaml `
+  -f deploy\cd-config.yaml -f deploy\cd-app.yaml `
+  -f deploy\sender-app.yaml -f deploy\flow-app.yaml -f deploy\home-app.yaml
 ```
 
-nginx 侧的反代上游集中在 `frontend-service/admin-web/nginx.conf`：cd 已经进集群，
-走 `cd.fastarch-platform.svc.cluster.local:8085`；IAM / sender / flow / home 仍在
-Windows 宿主，走 `172.28.16.1` 的 `18081/8081/8082/8083`（宿主 IP 变了改这一处）。
-前端只在本地开发时才用 `npm run dev`，那时用 `IAM_BASE` 覆盖 IAM 地址（默认仍是 8080）。
+nginx 侧的反代上游集中在 `frontend-service/admin-web/nginx.conf`：IAM、cd、sender、
+flow、home 全部在集群里，一律走 Service DNS（`<svc>.fastarch-platform.svc.cluster.local`），
+不再出现 Windows 宿主 IP。前端只在本地开发时才用 `npm run dev`，那时用 `IAM_BASE`
+覆盖 IAM 地址（默认仍是 8080）。
+
+**改完 nginx.conf 必须重打控制台镜像**：这份配置是 `COPY` 进镜像的，不是挂载的，
+`kubectl rollout restart` 不会带上新配置。
+
+## 基础依赖容器化（MySQL / Redis）
+
+Windows 上的 MySQL 已经整库迁到 WSL 的容器里，数据和配置都不在容器可写层：
+
+```text
+~/fastarch-data/
+├── docker-compose.yml        # 编排（仓库副本：deploy/deps/docker-compose.yml）
+├── mysql/
+│   ├── data/                 # InnoDB 数据文件（属主必须是容器里的 mysql=999）
+│   ├── conf/my.cnf           # 挂到 /etc/mysql/conf.d/fastarch.cnf（只读）
+│   └── backup/dump-all.sql   # 迁移时的全量 dump，留作回滚
+└── redis/                    # AOF + RDB
+```
+
+迁移与回滚：
+
+```bash
+# 迁出（Windows mysql 客户端）
+mysqldump -h127.0.0.1 -uroot -p --databases cd_dev fastarch_dev flow_dev home_dev sender_dev \
+  --single-transaction --routines --triggers --set-gtid-purged=OFF > dump-all.sql
+
+# 迁入（容器）
+docker exec -i fastarch-mysql mysql -uroot -p < ~/fastarch-data/mysql/backup/dump-all.sql
+
+# 回滚就是把消费方指回 Windows：win 上 `net start MySQL80`，再把 deploy/*.yaml 的连接串改回 172.28.16.1
+```
+
+两个坑已经写进注释：
+
+1. **datadir 属主**：容器里 mysql 是 uid 999，`chown` 成普通用户会报
+   `Failed to create schema directory (errno: 13)`，必须 `wsl -u root chown -R 999:999 .../mysql/data`。
+2. **别写 `log-error = /dev/stderr`**：mysqld 会拼成 `/dev/stderr.err` 并因权限退出，
+   容器里错误日志本来就在 `docker logs`。
+
+第三个坑是 Redis 的（同一个根因）：`~/fastarch-data/redis` 若是宿主用户（uid 1000）建的，
+Redis 容器（uid 999）写不了 RDB，日志刷 `Failed opening the temp RDB file ... Permission denied`，
+客户端侧表现为 **登录直接 500**，错误信息是
+`MISCONF Redis is configured to save RDB snapshots...stop-writes-on-bgsave-error`。
+修法（不用 sudo 也能改，借 docker 的 root 身份）：
+
+```bash
+docker stop fastarch-redis
+docker run --rm -v /home/<user>/fastarch-data/redis:/data alpine chown -R 999:999 /data
+docker start fastarch-redis
+docker exec fastarch-redis redis-cli set fa:selftest 1 && docker exec fastarch-redis redis-cli bgsave   # 验证
+```
+
+Pod 访问这两个依赖走 `172.17.0.1`（WSL 的 docker0 网关），不是 `127.0.0.1`。
+
 
 hosts（管理员 PowerShell，一条一次）：
 
@@ -561,6 +635,8 @@ Add-Content "$env:windir\System32\drivers\etc\hosts" "127.0.0.1 fastarch-pipline
 | 报 `Access denied for user 'root'@'172.x.x.x'` | MySQL 缺远端账号，补 `'root'@'%'` 或改用专用账号 |
 | 报 `dial tcp 172.17.0.1:3000: connection refused` | Gitea compose 只绑了 `127.0.0.1`，改成 `3000:3000` 后 `docker compose up -d` |
 | 构建报上下文不存在 | Pod 是 Linux：`build_context` 必须用正斜杠，且是仓库内相对路径 |
+| Pod 起来就 `home.application_id must be positive` | 配置里明明写了值：容器有 `HOME=/root`，viper 的 `AutomaticEnv` 把顶层键 `home` 抢成字符串 `/root`，整段反序列化退化成零值。`contrib/pkg/config` 已去掉 `AutomaticEnv`，别再打开 |
+| 登录 500 + `MISCONF Redis ... bgsave error` | Redis 数据目录属主不是 999，RDB 写不进去（见「基础依赖容器化」第三个坑） |
 
 ## 安全说明
 

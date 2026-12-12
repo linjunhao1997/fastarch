@@ -1,0 +1,128 @@
+# sender-service（消息中心）：集群内运行，grpc 9091 + http 8081。
+#
+# 依赖：
+#   MySQL sender_dev → 172.17.0.1:3306（WSL docker compose）
+#   Redis            → 172.17.0.1:6379
+#   IAM 判权         → iam.fastarch-platform.svc.cluster.local:9090
+#   MYSQL_PASSWORD 走 iam-secrets（与 iam/cd 共用同一份口令）
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: sender-config
+  namespace: fastarch-platform
+  labels:
+    app: sender
+    app.kubernetes.io/managed-by: fastarch-cd
+data:
+  config.yaml: |
+    database:
+      dsn: "root:${MYSQL_PASSWORD}@tcp(172.17.0.1:3306)/sender_dev?charset=utf8mb4&parseTime=True&loc=Local"
+
+    redis:
+      addr: "172.17.0.1:6379"
+
+    grpc:
+      addr: "0.0.0.0"
+      port: 9091
+
+    http:
+      addr: "0.0.0.0"
+      port: 8081
+      endpoint: "127.0.0.1:9091"
+
+    app:
+      name: "sender-service"
+      mode: "release"
+
+    sender:
+      application_id: 2
+      application_code: "sender"
+      application_name: "消息中心"
+      iam_addr: "iam.fastarch-platform.svc.cluster.local:9090"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sender
+  namespace: fastarch-platform
+  labels:
+    app: sender
+    app.kubernetes.io/managed-by: fastarch-cd
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: sender
+  template:
+    metadata:
+      labels:
+        app: sender
+        app.kubernetes.io/managed-by: fastarch-cd
+    spec:
+      containers:
+        - name: sender-grpc
+          image: airepo/fastarch-sender:1
+          imagePullPolicy: IfNotPresent
+          args: ["grpc", "-c", "/etc/sender/config.yaml"]
+          envFrom:
+            - secretRef:
+                name: iam-secrets
+          ports:
+            - name: grpc
+              containerPort: 9091
+          readinessProbe:
+            tcpSocket:
+              port: 9091
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          volumeMounts:
+            - name: config
+              mountPath: /etc/sender
+              readOnly: true
+
+        - name: sender-http
+          image: airepo/fastarch-sender:1
+          imagePullPolicy: IfNotPresent
+          args: ["http", "-c", "/etc/sender/config.yaml"]
+          envFrom:
+            - secretRef:
+                name: iam-secrets
+          ports:
+            - name: http
+              containerPort: 8081
+          readinessProbe:
+            tcpSocket:
+              port: 8081
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          volumeMounts:
+            - name: config
+              mountPath: /etc/sender
+              readOnly: true
+
+      volumes:
+        - name: config
+          configMap:
+            name: sender-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: sender
+  namespace: fastarch-platform
+  labels:
+    app: sender
+    app.kubernetes.io/managed-by: fastarch-cd
+spec:
+  type: ClusterIP
+  selector:
+    app: sender
+  ports:
+    - name: http
+      port: 8081
+      targetPort: 8081
+    - name: grpc
+      port: 9091
+      targetPort: 9091
