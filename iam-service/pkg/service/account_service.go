@@ -505,6 +505,34 @@ func (service *AccountService) UpdateAccountRoles(ctx context.Context, request *
 				return err
 			}
 		}
+		// 角色所属应用即隐含准入：只给角色不给应用，会出现"有权限码但没有入口"
+		// 的裂缝，接口层也能绕开准入直接访问（实测：只准入 sender 的账号绑了
+		// iam_user 角色后，/account/accounts 返回 200）。绑定时同步补齐准入应用；
+		// 解绑不回收应用，避免误伤同应用其它角色带来的准入。
+		if len(addedRoleIds) > 0 {
+			appIds := make([]int64, 0, len(addedRoleIds))
+			seenApp := make(map[int64]struct{}, len(addedRoleIds))
+			for _, id := range addedRoleIds {
+				appId := roleById[id].ApplicationId
+				if appId <= 0 {
+					continue
+				}
+				if _, dup := seenApp[appId]; dup {
+					continue
+				}
+				seenApp[appId] = struct{}{}
+				appIds = append(appIds, appId)
+			}
+			if len(appIds) > 0 {
+				appRows := make([]model.RUserApplication, 0, len(appIds))
+				for _, appId := range appIds {
+					appRows = append(appRows, model.RUserApplication{UserId: user.Id, ApplicationId: appId})
+				}
+				if err := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&appRows).Error; err != nil {
+					return err
+				}
+			}
+		}
 		return nil
 	})
 	if err != nil {
