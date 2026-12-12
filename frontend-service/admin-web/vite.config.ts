@@ -1,6 +1,10 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+// vite.config.ts 由 tsconfig.node.json 编译，未引入 @types/node，这里显式声明
+// 用到的 process.env（构建脚本通过它注入代理地址）。
+declare const process: { env: Record<string, string | undefined> }
+
 // IAM 网关地址：本机 8080 落在 Windows 保留段，IAM 改监听 18081，用 IAM_BASE 覆盖。
 const iamBase = process.env.IAM_BASE || 'http://127.0.0.1:8080'
 

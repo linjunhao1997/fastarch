@@ -434,32 +434,37 @@ curl.exe -H "Host: fastarch-pipline.fastarch.local" http://127.0.0.1:18080/versi
 
 ## 本机一体化入口（控制台 + 应用同一个 18080）
 
-除了业务应用，控制台本身也挂进同一个入口，两条域名各走各的后端：
+控制台不再是 vite dev server，而是**静态产物 + nginx 打成镜像**，作为一个普通
+Deployment 跑在集群里；nginx 负责托管 SPA 并反代各服务 API。两条域名各走各的后端：
 
 | 入口 | 去处 |
 | --- | --- |
-| `http://console.fastarch.local:18080/` | admin-web dev server（`/iam/**`、`/cd/**` 由 vite 代理） |
+| `http://console.fastarch.local:18080/` | Deployment `fastarch-platform/console`（nginx 托管 dist，反代 API） |
 | `http://<pipeline-code>.fastarch.local:18080/` | 该流水线发布出来的应用（Deployment） |
 
 启动顺序（本机）：
 
 ```powershell
-# 1. IAM：gRPC 9090 + HTTP 18081（8080 在 Windows 保留段，conf/config.yaml 已改 18081）
-#    口令/密钥不要在仓库里写明文：复制一份到 .tmp 再填
+# 1. IAM：gRPC 9090 + HTTP 0.0.0.0:18081
+#    （8080 在 Windows 保留段；0.0.0.0 是为了让集群里的控制台容器反代得到）
 Copy-Item iam-service\conf\config.yaml .tmp\iam-config.yaml   # 把 ${MYSQL_PASSWORD} 换成真实口令
 .\tmp\run\iam-service.exe grpc -c .tmp\iam-config.yaml
 .\tmp\run\iam-service.exe http -c .tmp\iam-config.yaml
 
-# 2. 前端 dev：必须 --host 0.0.0.0，否则 ingress 从 Pod 里回源不到
-$env:IAM_BASE='http://127.0.0.1:18081'; $env:CD_GATEWAY='http://127.0.0.1:18085'
-npm run dev -- --host 0.0.0.0
+# 2. 控制台镜像：先出静态产物，再打 nginx 镜像（不再跑 dev server）
+cd frontend-service\admin-web
+npm ci; npm run build
+docker build -t airepo/fastarch-console:1 .
+docker save airepo/fastarch-console:1 | docker exec -i dev-control-plane ctr -n k8s.io images import -
 
-# 3. 控制台入口（只需一次）：Service + Endpoints(宿主 IP:4173) + Ingress
-kubectl --context kind-dev apply -f deploy\console-ingress.yaml
+# 3. 部署控制台（Deployment + Service + Ingress）
+kubectl --context kind-dev apply -f deploy\console-app.yaml
 ```
 
-vite 侧两处配套：IAM 代理地址用 `IAM_BASE` 覆盖（默认仍是 8080），
-`server.allowedHosts` 放行 `.fastarch.local`（否则经 ingress 访问会 403）。
+nginx 侧的反代上游集中在 `frontend-service/admin-web/nginx.conf`：IAM 走
+`172.28.16.1:18081`，cd 走 `18085`，sender/flow/home 分别是 `8081/8082/8083`
+（都是 Windows 宿主上的服务，宿主 IP 变了改这一处）。前端只在本地开发时才用
+`npm run dev`，那时用 `IAM_BASE` 覆盖 IAM 地址（默认仍是 8080）。
 
 hosts（管理员 PowerShell，一条一次）：
 

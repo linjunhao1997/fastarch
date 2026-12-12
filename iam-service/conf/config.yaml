@@ -10,7 +10,8 @@ grpc:
   port: 9090
 
 http:
-  addr: "127.0.0.1"
+  # 0.0.0.0 让集群里的控制台容器能反代到 IAM；仅本机测试可改回 127.0.0.1
+  addr: "0.0.0.0"
   # 8080 落在 Windows 保留段（8051-8150），本机改用 18081；前端 IAM_BASE 同步
   port: 18081
   endpoint: "127.0.0.1:9090"
@@ -36,3 +37,4 @@ credential:
   max_credentials_per_account: 20
   # 本地开发密钥经环境变量 IAM_CREDENTIAL_ENCRYPT_KEY 注入；轮换后已落库的旧密文将无法解密
   encrypt_key: ""
+
