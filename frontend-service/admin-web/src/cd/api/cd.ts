@@ -352,6 +352,7 @@ export const releaseApi = {
   pipelines: () => request<ListPipelinesResponse>('/cd/pipelines'),
   createPipeline: (body: PipelineInput) =>
     request<Pipeline>('/cd/pipelines', { method: 'POST', body }),
+  // 后端 body 规则是 body:"pipeline"：请求体就是 PipelineInput 本身，code 由路径决定。
   updatePipeline: (code: string, body: PipelineInput) =>
     request<Pipeline>(`/cd/pipelines/${enc(code)}`, { method: 'PUT', body }),
   disablePipeline: (code: string) =>

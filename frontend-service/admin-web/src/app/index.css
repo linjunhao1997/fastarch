@@ -2,3 +2,35 @@ body {
   margin: 0 auto;
   padding: 0;
 }
+
+/* 表格固定列（操作列 / 左侧固定列）必须有和表格一致的实心底色。
+   antd 只会给固定列加 position: sticky，底色默认透明，
+   横向滚动时下层单元格和表头就会透出来，看起来像"操作列背景和左边不一样"。 */
+.ant-table-thead > tr > th.ant-table-cell-fix-right,
+.ant-table-thead > tr > th.ant-table-cell-fix-left {
+  background: #fafafa;
+}
+
+.ant-table-tbody > tr > td.ant-table-cell-fix-right,
+.ant-table-tbody > tr > td.ant-table-cell-fix-left {
+  background: #ffffff;
+}
+
+.ant-table-tbody > tr.ant-table-row:hover > td.ant-table-cell-fix-right,
+.ant-table-tbody > tr.ant-table-row:hover > td.ant-table-cell-fix-left {
+  background: #fafafa;
+}
+
+.ant-table-tbody > tr.ant-table-row-selected > td.ant-table-cell-fix-right,
+.ant-table-tbody > tr.ant-table-row-selected > td.ant-table-cell-fix-left {
+  background: #e6f4ff;
+}
+
+/* 固定列与滚动区之间的分隔阴影，滚动时才出现，避免静态截图出现一条硬边。 */
+.ant-table-ping-right .ant-table-cell-fix-right-first::after {
+  box-shadow: inset -10px 0 8px -8px rgba(0, 0, 0, 0.15);
+}
+
+.ant-table-ping-left .ant-table-cell-fix-left-last::after {
+  box-shadow: inset 10px 0 8px -8px rgba(0, 0, 0, 0.15);
+}
