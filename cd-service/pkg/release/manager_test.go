@@ -107,7 +107,7 @@ func setup(t *testing.T) (*Manager, *FakeRunner, *gorm.DB) {
 	}
 	sqlDB, _ := db.DB()
 	sqlDB.SetMaxOpenConns(1)
-	if err := db.AutoMigrate(&model.Pipeline{}, &model.Environment{}, &model.Run{}, &model.Release{}, &model.Approval{}, &model.RunStage{}); err != nil {
+	if err := db.AutoMigrate(&model.Pipeline{}, &model.Environment{}, &model.Run{}, &model.Release{}, &model.Approval{}, &model.RunStage{}, &model.Artifact{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	now := time.Now()
@@ -184,19 +184,51 @@ func TestDevReleaseSucceeds(t *testing.T) {
 		t.Fatalf("releases=%d", releases)
 	}
 	var stages []model.RunStage
-	db.Where("run_id = ?", run.ID).Find(&stages)
-	if len(stages) != 3 {
-		t.Fatalf("stages=%d want 3: %+v", len(stages), stages)
+	db.Where("run_id = ?", run.ID).Order("seq").Find(&stages)
+	// checkout → build → push（没配仓库为 skipped）→ deploy → verify，阶段粒度可用于逐段追溯。
+	wantStages := []struct {
+		name   string
+		status string
+	}{
+		{model.StageCheckout, model.StageStatusSucceeded},
+		{model.StageBuild, model.StageStatusSucceeded},
+		{model.StagePush, model.StageStatusSkipped},
+		{model.StageDeploy, model.StageStatusSucceeded},
+		{model.StageVerify, model.StageStatusSucceeded},
 	}
-	for i, want := range []string{model.StageBuild, model.StageDeploy, model.StageVerify} {
-		if stages[i].Name != want || stages[i].Status != model.StageStatusSucceeded {
-			t.Fatalf("stage[%d]=%s/%s want %s/succeeded", i, stages[i].Name, stages[i].Status, want)
+	if len(stages) != len(wantStages) {
+		t.Fatalf("stages=%d want %d: %+v", len(stages), len(wantStages), stages)
+	}
+	for i, want := range wantStages {
+		if stages[i].Name != want.name || stages[i].Status != want.status {
+			t.Fatalf("stage[%d]=%s/%s want %s/%s", i, stages[i].Name, stages[i].Status, want.name, want.status)
+		}
+		if stages[i].Seq != i+1 {
+			t.Fatalf("stage[%d] seq=%d want %d", i, stages[i].Seq, i+1)
 		}
 		if stages[i].StartedAt == nil || stages[i].FinishedAt == nil {
 			t.Fatalf("stage[%d] missing timestamps", i)
 		}
 		if stages[i].Log == "" {
-			t.Fatalf("stage[%d] %s missing log", i, want)
+			t.Fatalf("stage[%d] %s missing log", i, want.name)
+		}
+		if stages[i].OutputsJSON == "" {
+			t.Fatalf("stage[%d] %s missing outputs", i, want.name)
+		}
+	}
+	// 产物台账：源码提交、镜像、部署目标、入口地址各一条。
+	var artifacts []model.Artifact
+	db.Where("run_id = ?", run.ID).Order("id").Find(&artifacts)
+	kinds := map[string]bool{}
+	for _, a := range artifacts {
+		kinds[a.Kind] = true
+	}
+	for _, want := range []string{
+		model.ArtifactKindCommit, model.ArtifactKindImage,
+		model.ArtifactKindDeployment, model.ArtifactKindEndpoint,
+	} {
+		if !kinds[want] {
+			t.Fatalf("缺少产物 %s：%+v", want, artifacts)
 		}
 	}
 }

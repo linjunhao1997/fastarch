@@ -11,7 +11,9 @@ const (
 	RunStatusRejected         = "rejected"
 
 	StageQueued   = "queued"
+	StageCheckout = "checkout"
 	StageBuild    = "build"
+	StagePush     = "push"
 	StageApproval = "approval"
 	StageDeploy   = "deploy"
 	StageVerify   = "verify"
@@ -100,19 +102,46 @@ func (Run) TableName() string { return "t_run" }
 
 // RunStage 是运行的分阶段执行记录；删除策略: 随运行记录保留，不单独删除。
 type RunStage struct {
-	ID         int64      `gorm:"column:id;primaryKey" json:"id"`
-	RunID      int64      `gorm:"column:run_id;index" json:"run_id"`
-	Name       string     `gorm:"column:name;size:32" json:"name"`
-	Status     string     `gorm:"column:status;size:32" json:"status"`
-	Log        string     `gorm:"column:log;type:longtext" json:"log"`
-	Error      string     `gorm:"column:error;type:text" json:"error"`
-	StartedAt  *time.Time `gorm:"column:started_at" json:"started_at"`
-	FinishedAt *time.Time `gorm:"column:finished_at" json:"finished_at"`
-	CreateTime time.Time  `gorm:"column:create_time" json:"create_time"`
-	UpdateTime time.Time  `gorm:"column:update_time" json:"update_time"`
+	ID          int64      `gorm:"column:id;primaryKey" json:"id"`
+	RunID       int64      `gorm:"column:run_id;index" json:"run_id"`
+	Seq         int        `gorm:"column:seq" json:"seq"`
+	Name        string     `gorm:"column:name;size:32" json:"name"`
+	Status      string     `gorm:"column:status;size:32" json:"status"`
+	Log         string     `gorm:"column:log;type:longtext" json:"log"`
+	Error       string     `gorm:"column:error;type:text" json:"error"`
+	OutputsJSON string     `gorm:"column:outputs_json;type:text" json:"outputs_json"`
+	StartedAt   *time.Time `gorm:"column:started_at" json:"started_at"`
+	FinishedAt  *time.Time `gorm:"column:finished_at" json:"finished_at"`
+	CreateTime  time.Time  `gorm:"column:create_time" json:"create_time"`
+	UpdateTime  time.Time  `gorm:"column:update_time" json:"update_time"`
 }
 
 func (RunStage) TableName() string { return "t_run_stage" }
+
+// 运行产物：一次发布从头到尾留下的可核对凭据。
+const (
+	ArtifactKindCommit     = "commit"
+	ArtifactKindImage      = "image"
+	ArtifactKindDeployment = "deployment"
+	ArtifactKindEndpoint   = "endpoint"
+)
+
+// Artifact 是一份产物台账记录（同一次运行内 kind+name 唯一，可被后续阶段回填）。
+type Artifact struct {
+	ID         int64     `gorm:"column:id;primaryKey" json:"id"`
+	RunID      int64     `gorm:"column:run_id;index;uniqueIndex:uk_run_kind_name" json:"run_id"`
+	Stage      string    `gorm:"column:stage;size:32" json:"stage"`
+	Kind       string    `gorm:"column:kind;size:32;uniqueIndex:uk_run_kind_name" json:"kind"`
+	Name       string    `gorm:"column:name;size:128;uniqueIndex:uk_run_kind_name" json:"name"`
+	Ref        string    `gorm:"column:ref;size:512" json:"ref"`
+	Digest     string    `gorm:"column:digest;size:160" json:"digest"`
+	SizeBytes  int64     `gorm:"column:size_bytes" json:"size_bytes"`
+	MetaJSON   string    `gorm:"column:meta_json;type:text" json:"meta_json"`
+	CreateTime time.Time `gorm:"column:create_time" json:"create_time"`
+	UpdateTime time.Time `gorm:"column:update_time" json:"update_time"`
+}
+
+func (Artifact) TableName() string { return "t_artifact" }
 
 type Release struct {
 	ID            int64     `gorm:"column:id;primaryKey" json:"id"`

@@ -1,6 +1,7 @@
 package release
 
 import (
+	"encoding/json"
 	"log"
 	"strings"
 	"time"
@@ -16,8 +17,14 @@ func (m *Manager) beginStage(runID int64, name string, logs *strings.Builder) {
 	if logs != nil {
 		offset = logs.Len()
 	}
+	var maxSeq int
+	if err := m.db.Model(&model.RunStage{}).Where("run_id = ?", runID).
+		Select("COALESCE(MAX(seq),0)").Scan(&maxSeq).Error; err != nil {
+		log.Printf("WARN next stage seq run=%d: %v", runID, err)
+	}
 	st := model.RunStage{
 		RunID:      runID,
+		Seq:        maxSeq + 1,
 		Name:       name,
 		Status:     model.StageStatusRunning,
 		StartedAt:  &now,
@@ -37,6 +44,12 @@ func (m *Manager) beginStage(runID int64, name string, logs *strings.Builder) {
 
 // endStage 关闭当前阶段：按开始偏移切出本阶段日志，写入状态/错误/结束时间。
 func (m *Manager) endStage(runID int64, status, errMsg, fullLog string) {
+	m.endStageWithOutputs(runID, status, errMsg, fullLog, nil)
+}
+
+// endStageWithOutputs 在关闭阶段时顺带落一份结构化产出（阶段自己的证据摘要），
+// 控制台不用解析日志就能看到「提交、镜像、部署目标、校验结果」。
+func (m *Manager) endStageWithOutputs(runID int64, status, errMsg, fullLog string, outputs map[string]any) {
 	m.mu.Lock()
 	id := m.stageIDs[runID]
 	offset := m.stageOffsets[runID]
@@ -50,14 +63,19 @@ func (m *Manager) endStage(runID int64, status, errMsg, fullLog string) {
 	if offset >= 0 && offset < len(fullLog) {
 		stageLog = capLog(fullLog[offset:])
 	}
-	now := time.Now()
-	if err := m.db.Model(&model.RunStage{}).Where("id = ?", id).Updates(map[string]any{
+	updates := map[string]any{
 		"status":      status,
 		"log":         stageLog,
 		"error":       errMsg,
-		"finished_at": now,
-		"update_time": now,
-	}).Error; err != nil {
+		"finished_at": time.Now(),
+		"update_time": time.Now(),
+	}
+	if len(outputs) > 0 {
+		if raw, err := json.Marshal(outputs); err == nil {
+			updates["outputs_json"] = string(raw)
+		}
+	}
+	if err := m.db.Model(&model.RunStage{}).Where("id = ?", id).Updates(updates).Error; err != nil {
 		log.Printf("WARN close run stage run=%d id=%d: %v", runID, id, err)
 	}
 }

@@ -94,6 +94,7 @@ func (s *ReleaseService) GetRun(ctx context.Context, req *cd_v1.GetRunRequest) (
 		Environment: toPBEnvironment(d.Environment),
 		Log:         d.Run.Log,
 		Stages:      toPBRunStages(d.Stages),
+		Artifacts:   toPBArtifacts(d.Artifacts),
 	}
 	if d.Approval != nil {
 		out.Approval = &cd_v1.Approval{
@@ -268,13 +269,33 @@ func toPBRunStages(stages []model.RunStage) []*cd_v1.RunStage {
 	out := make([]*cd_v1.RunStage, 0, len(stages))
 	for _, st := range stages {
 		out = append(out, &cd_v1.RunStage{
-			Id:         st.ID,
-			Name:       st.Name,
-			Status:     st.Status,
-			Log:        st.Log,
-			Error:      st.Error,
-			StartedAt:  formatTimePtr(st.StartedAt),
-			FinishedAt: formatTimePtr(st.FinishedAt),
+			Id:          st.ID,
+			Name:        st.Name,
+			Status:      st.Status,
+			Log:         st.Log,
+			Error:       st.Error,
+			StartedAt:   formatTimePtr(st.StartedAt),
+			FinishedAt:  formatTimePtr(st.FinishedAt),
+			Seq:         int32(st.Seq),
+			OutputsJson: st.OutputsJSON,
+		})
+	}
+	return out
+}
+
+// toPBArtifacts 把产物台账转成前端可直接展示的列表。
+func toPBArtifacts(items []model.Artifact) []*cd_v1.Artifact {
+	out := make([]*cd_v1.Artifact, 0, len(items))
+	for _, a := range items {
+		out = append(out, &cd_v1.Artifact{
+			Stage:      a.Stage,
+			Kind:       a.Kind,
+			Name:       a.Name,
+			Ref:        a.Ref,
+			Digest:     a.Digest,
+			SizeBytes:  a.SizeBytes,
+			MetaJson:   a.MetaJSON,
+			CreateTime: formatTime(a.CreateTime),
 		})
 	}
 	return out

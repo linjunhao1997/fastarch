@@ -58,6 +58,7 @@ type RunDetail struct {
 	Environment model.Environment `json:"environment"`
 	Approval    *model.Approval   `json:"approval,omitempty"`
 	Stages      []model.RunStage  `json:"stages"`
+	Artifacts   []model.Artifact  `json:"artifacts"`
 }
 
 func NewManager(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
@@ -205,8 +206,12 @@ func (m *Manager) RunDetail(id int64) (*RunDetail, error) {
 	var a model.Approval
 	detail := &RunDetail{Run: r, Pipeline: p, Environment: e}
 	var stages []model.RunStage
-	if err := m.db.Where("run_id = ?", r.ID).Find(&stages).Error; err == nil {
+	if err := m.db.Where("run_id = ?", r.ID).Order("seq, id").Find(&stages).Error; err == nil {
 		detail.Stages = stages
+	}
+	var artifacts []model.Artifact
+	if err := m.db.Where("run_id = ?", r.ID).Order("id").Find(&artifacts).Error; err == nil {
+		detail.Artifacts = artifacts
 	}
 	if err := m.db.Where("run_id = ?", r.ID).Order("id DESC").First(&a).Error; err == nil {
 		detail.Approval = &a
@@ -313,15 +318,16 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 	defer l.Unlock()
 	now := time.Now()
 	m.patchRun(runID, map[string]any{
-		"status": model.RunStatusRunning, "stage": model.StageBuild,
+		"status": model.RunStatusRunning, "stage": model.StageCheckout,
 		"started_at": now, "update_time": now,
 	})
 	m.setEnvStatus(e.ID, model.EnvStatusDeploying)
 
 	logs := &strings.Builder{}
-	m.beginStage(runID, model.StageBuild, logs)
 	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
 
+	// 阶段 1：获取源码。提交 SHA 既写进运行记录，也进产物台账，后面每一步都能对回同一份代码。
+	m.beginStage(runID, model.StageCheckout, logs)
 	fetchCtx, fetchCancel := context.WithTimeout(context.Background(), timeout)
 	fetched, err := m.fetcher.Fetch(fetchCtx, source.Spec{
 		RepoURL: p.RepoURL, Ref: ref, CommitSHA: commitSHA,
@@ -330,19 +336,28 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 	fetchCancel()
 	appendLog(logs, fetched.Log)
 	if err != nil {
-		m.failRun(runID, model.StageBuild, logs.String(), fmt.Errorf("获取源码失败：%w", err), e, false)
+		m.failRun(runID, model.StageCheckout, logs.String(), fmt.Errorf("获取源码失败：%w", err), e, false)
 		return
 	}
 	defer func() { _ = m.fetcher.Cleanup(fetched.Dir) }()
 	if fetched.CommitSHA != "" {
 		m.patchRun(runID, map[string]any{"commit_sha": fetched.CommitSHA, "update_time": time.Now()})
 	}
+	// 源码产物：name 是分支，ref 是确定的 commit SHA（可复制、可追溯），仓库地址放 meta。
+	m.upsertArtifact(runID, model.StageCheckout, model.ArtifactKindCommit, ref,
+		fetched.CommitSHA, "", 0,
+		map[string]any{"repo": p.RepoURL, "ref": ref, "pipeline": p.Code})
+	m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
+		"repo": p.RepoURL, "ref": ref, "commit": fetched.CommitSHA,
+	})
+
+	// 阶段 2：构建镜像。构建上下文是否存在属于这一阶段的前置检查。
+	m.beginStage(runID, model.StageBuild, logs)
 	contextDir := filepath.Join(fetched.Dir, filepath.Clean(p.BuildContext))
 	if err := checkBuildContext(contextDir); err != nil {
 		m.failRun(runID, model.StageBuild, logs.String(), err, e, false)
 		return
 	}
-
 	buildCtx, buildCancel := context.WithTimeout(context.Background(), timeout)
 	defer buildCancel()
 	buildLog, err := m.runner.Build(buildCtx, runner.BuildSpec{
@@ -353,12 +368,18 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 		m.failRun(runID, model.StageBuild, logs.String(), err, e, false)
 		return
 	}
-	// 配了镜像仓库就把产物推上去：节点按 Deployment 里的引用自己拉，
-	// 不再依赖 kind 节点名与 ctr import。
+	m.upsertArtifact(runID, model.StageBuild, model.ArtifactKindImage, "image", image, "", 0,
+		map[string]any{"pipeline": p.Code, "version": version, "context": p.BuildContext})
+	m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
+		"image": image, "version": version, "build_context": p.BuildContext,
+	})
+
+	// 阶段 3：推送镜像。配了仓库才推，没配也要留一条 skipped 阶段，时间线才完整。
+	m.beginStage(runID, model.StagePush, logs)
 	if reg := m.cfg.Control.Registry; reg.Enabled() {
 		pusher, ok := m.runner.(runner.Pusher)
 		if !ok {
-			m.failRun(runID, model.StageBuild, logs.String(),
+			m.failRun(runID, model.StagePush, logs.String(),
 				fmt.Errorf("当前运行时（runtime.cli=%s）不支持推送镜像，但已配置 control.registry.url", m.cfg.Runtime.CLI), e, false)
 			return
 		}
@@ -369,11 +390,21 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 		pushCancel()
 		appendLog(logs, pushLog)
 		if err != nil {
-			m.failRun(runID, model.StageBuild, logs.String(), fmt.Errorf("推送镜像失败：%w", err), e, false)
+			m.failRun(runID, model.StagePush, logs.String(), fmt.Errorf("推送镜像失败：%w", err), e, false)
 			return
 		}
+		digest, size := m.imageDigest(context.Background(), image)
+		m.upsertArtifact(runID, model.StagePush, model.ArtifactKindImage, "image", image, digest, size,
+			map[string]any{"registry": reg.URL, "project": reg.Project})
+		m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
+			"image": image, "digest": digest, "size_bytes": size,
+		})
+	} else {
+		appendLog(logs, "[push] 未配置 control.registry.url，跳过推送\n")
+		m.endStageWithOutputs(runID, model.StageStatusSkipped, "", logs.String(), map[string]any{
+			"skipped": true, "reason": "control.registry.url 未配置",
+		})
 	}
-	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
 	m.saveLog(runID, logs.String())
 
 	if e.RequiresApproval {
@@ -398,26 +429,47 @@ func (m *Manager) deployAndVerify(runID int64, p model.Pipeline, e model.Environ
 	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	m.recordWorkloadSpec(p, e, image)
-	deployLog, err := m.runner.Deploy(ctx, m.deploySpec(p, e, version, image))
+	deploySpec := m.deploySpec(p, e, version, image)
+	deployLog, err := m.runner.Deploy(ctx, deploySpec)
 	cancel()
 	appendLog(logs, deployLog)
 	if err != nil {
 		m.failRun(runID, model.StageDeploy, logs.String(), err, e, true)
 		return
 	}
-	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
+	m.upsertArtifact(runID, model.StageDeploy, model.ArtifactKindDeployment, deploySpec.ContainerName,
+		deploySpec.Namespace+"/"+deploySpec.ContainerName, "", 0, map[string]any{
+			"namespace": deploySpec.Namespace, "workload": deploySpec.ContainerName,
+			"image": image, "replicas": deploySpec.Replicas, "ingress_host": deploySpec.IngressHost,
+		})
+	m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
+		"namespace": deploySpec.Namespace, "workload": deploySpec.ContainerName,
+		"image": image, "replicas": deploySpec.Replicas, "ingress_host": deploySpec.IngressHost,
+	})
 
 	m.beginStage(runID, model.StageVerify, logs)
 	verify := m.verifySpec(p, e)
 	err = m.runner.Verify(context.Background(), verify)
 	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verify.URL))
+	m.upsertArtifact(runID, model.StageVerify, model.ArtifactKindEndpoint, "health",
+		verify.URL, "", 0, map[string]any{"ok": err == nil, "error": errText(err)})
 	if err != nil {
 		m.failRun(runID, model.StageVerify, logs.String(), err, e, true)
 		return
 	}
 	appendLog(logs, fmt.Sprintf("[verify] 健康检查通过：%s\n", verify.URL))
-	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
+	m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
+		"url": verify.URL, "ok": true,
+	})
 	m.completeRun(runID, p, e, version, image, logs.String())
+}
+
+// errText 把错误压成产物里的一行说明，nil 时为空串。
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 func (m *Manager) Approve(runID int64, approver, comment string) error {

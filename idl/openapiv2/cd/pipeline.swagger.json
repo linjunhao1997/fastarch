@@ -575,6 +575,39 @@
         }
       }
     },
+    "v1Artifact": {
+      "type": "object",
+      "properties": {
+        "stage": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "title": "commit / image / deployment / endpoint"
+        },
+        "name": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string",
+          "title": "引用值：提交 SHA、镜像地址、命名空间/工作负载、URL"
+        },
+        "digest": {
+          "type": "string"
+        },
+        "sizeBytes": {
+          "type": "string",
+          "format": "int64"
+        },
+        "metaJson": {
+          "type": "string"
+        },
+        "createTime": {
+          "type": "string"
+        }
+      },
+      "title": "Artifact 是一次运行留下的可核对凭据。"
+    },
     "v1CreateRunRequest": {
       "type": "object",
       "properties": {
@@ -962,6 +995,14 @@
             "type": "object",
             "$ref": "#/definitions/v1RunStage"
           }
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1Artifact"
+          },
+          "title": "本次运行产生的产物：源码提交、镜像（含 digest）、部署目标、入口地址。"
         }
       }
     },
@@ -989,9 +1030,18 @@
         },
         "finishedAt": {
           "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int32",
+          "title": "阶段顺序，从 1 开始"
+        },
+        "outputsJson": {
+          "type": "string",
+          "title": "结构化产出（JSON 字符串），例如 {\"commit\": \"...\", \"image\": \"...\", \"digest\": \"...\"}"
         }
       },
-      "title": "RunStage 是一次运行中的阶段快照（build/approval/deploy/verify/rollback）。"
+      "title": "RunStage 是一次运行中的阶段快照（checkout/build/push/approval/deploy/verify/rollback）。"
     },
     "v1WebhookEvent": {
       "type": "object",

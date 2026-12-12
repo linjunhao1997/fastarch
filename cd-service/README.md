@@ -326,7 +326,7 @@ Cookie、CSRF、审批人白名单，操作者与审批人取 IAM 用户名。
 | GET | `/cd/environments` | 环境及当前/上一版本 |
 | GET | `/cd/runs?limit=` | 运行记录 |
 | POST | `/cd/runs` | 发起发布 `{pipeline,environment,version}` |
-| GET | `/cd/runs/{id}` | 运行详情（含 `stages` 阶段时间线、阶段日志与审批） |
+| GET | `/cd/runs/{id}` | 运行详情（含 `stages` 阶段时间线、阶段产出 `outputsJson`、`artifacts` 产物台账、阶段日志与审批） |
 | POST | `/cd/runs/{id}/approve` | 批准，body `{"comment":"…"}` |
 | POST | `/cd/runs/{id}/reject` | 拒绝，body `{"comment":"…"}` |
 | POST | `/cd/environments/{code}/rollback` | 回滚到上一版本 |
@@ -342,17 +342,53 @@ Cookie、CSRF、审批人白名单，操作者与审批人取 IAM 用户名。
 ## 状态机
 
 ```
-pending → running(source clone + build) → [prod: awaiting_approval] → deploy → verify → succeeded
-                                        ↘ rejected
+pending → running(checkout → build → push) → [prod: awaiting_approval] → deploy → verify → succeeded
+                                             ↘ rejected
 任意阶段失败 → failed（部署/校验失败时自动尝试回退上一版本，成功则环境为 degraded）
 rollback = 新的一条 kind=rollback 记录，只做 deploy/verify
 ```
+
+`push` 阶段没配镜像仓库（`control.registry.url` 为空）时记 `skipped`，时间线仍然完整；
+`checkout` 失败直接终止，`build`/`push` 失败不再进入部署。
 
 同一环境同一时刻只允许一条进行中的运行（进程内互斥锁 + DB 活跃检查，冲突返回 409）。
 `serve` / `grpc` 启动时会把遗留的 `pending/running/awaiting_approval` 运行标记为 `failed`，
 错误信息为 `interrupted by platform restart`，并把仍为 `running` 的阶段置为 `failed`；
 仅承接 Webhook 的网关进程使用 `release.NewManagerQuiet`，不会误伤在途运行。
 `t_run_stage.status` 取值 `pending/running/succeeded/failed/skipped`，`run.stage` 只是摘要。
+
+## 阶段拆分与产物台账
+
+一次发布不再是「一个 build 阶段 + 一段日志」，而是五个可独立观测的阶段，每个阶段
+既有自己的日志切片，也有结构化产出：
+
+| seq | 阶段 | 做什么 | `outputs_json` 关键字段 |
+| --- | --- | --- | --- |
+| 1 | `checkout` | 浅克隆仓库、checkout 到触发分支的确定提交 | `repo` `ref` `commit` |
+| 2 | `build` | `docker build` 构建镜像，打 `sha-<commit>` 与 `版本` 标签 | `image` `version` `build_context` |
+| 3 | `push` | 推镜像到 Harbor，再取 digest 与体积 | `image` `digest` `size_bytes` |
+| 4 | `deploy` | 渲染并 apply Deployment/Service/Ingress | `namespace` `workload` `replicas` `ingress_host` |
+| 5 | `verify` | 集群内 GET `/healthz` | `url` `ok` |
+
+阶段表 `t_run_stage` 有两个新列：`seq`（`COALESCE(MAX(seq),0)+1` 递增，控制台按它排序）
+和 `outputs_json`（上面那些字段，控制台直接渲染成阶段注释，不用点开日志）。
+
+产物单独落在 `t_artifact`，一次运行登记四类凭据：
+
+| kind | name | ref 示例 |
+| --- | --- | --- |
+| `commit` | 分支名（`main`） | 完整 commit SHA |
+| `image` | `image` | `172.17.0.1:5000/fastarch/fastarch:sha-120090f`，附 `digest`、`size_bytes` |
+| `deployment` | 工作负载名 | `fastarch-dev/cicd-fastarch-pipline-dev` |
+| `endpoint` | `health` | 集群内健康检查 URL |
+
+写入用 `ON CONFLICT (run_id, kind, name)` 的 upsert：`build` 阶段先记镜像地址，`push`
+阶段回填 digest 与体积，同一条记录不会重复。控制台「发布记录 → 详情」按
+「执行阶段（含产出摘要）+ 产物（可复制引用）」两块展示。digest 取自镜像仓库
+`HEAD /v2/<repo>/manifests/<tag>` 的 `Docker-Content-Digest`，取不到只告警、不影响发布。
+
+迁移编号：`000010_run_artifacts.sql` 会给 `t_run_stage` 加 `seq`/`outputs_json` 并建
+`t_artifact`，`serve`/`grpc` 启动时自动执行。
 
 ## 目录
 
@@ -361,8 +397,8 @@ cd-service/
 ├── main.go                 进程入口（转 cmd.Execute）
 ├── cmd/root.go             cobra：serve/grpc/http 子命令与依赖装配
 ├── conf/                   配置加载与 config.yaml
-├── pkg/model/              7 张表：流水线/环境/运行/运行阶段/发布指针/审批/Webhook 审计
-├── pkg/migrate/            内嵌 SQL 迁移与演示种子（含 000005 管控面、000006 发布菜单、000007 阶段表）
+├── pkg/model/              8 张表：流水线/环境/运行/运行阶段/发布指针/审批/Webhook 审计/产物
+├── pkg/migrate/            内嵌 SQL 迁移与演示种子（含 000005 管控面、000006 发布菜单、000007 阶段表、000010 阶段产出与产物台账）
 ├── pkg/runner/             Runner 接口 + Docker/wslc 两种实现（build/deploy/verify/stop）
 ├── pkg/source/             Git 源码获取：URL 归一化、Token、浅克隆、精确提交 checkout
 ├── pkg/gitprovider/        GitHub/Gitea 仓库与分支 API + `git ls-remote` 分支兜底
@@ -572,6 +608,10 @@ Deployment 跑在集群里；nginx 负责托管 SPA 并反代各服务 API。两
 | --- | --- |
 | `http://console.fastarch.local:18080/` | Deployment `fastarch-platform/console`（nginx 托管 dist，反代 API） |
 | `http://<pipeline-code>.fastarch.local:18080/` | 该流水线发布出来的应用（Deployment） |
+
+控制台 nginx 里 `/cd/` 既是页面路由前缀也是 cd-service API 前缀，靠 `Accept` 区分：
+浏览器地址栏直访（含 `text/html`）回退 `index.html` 交给前端路由，XHR/fetch 才反代到
+网关；否则刷新 `/cd/releases` 这类深链会拿到网关的 `404 Not Found`。
 
 启动顺序（本机）：
 

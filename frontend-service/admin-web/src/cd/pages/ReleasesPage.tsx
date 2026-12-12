@@ -38,11 +38,59 @@ const webhookColor = (status: string) => {
 };
 
 const stageLabel: Record<string, string> = {
-  build: '构建',
+  checkout: '获取源码',
+  build: '构建镜像',
+  push: '推送镜像',
   approval: '审批',
   deploy: '部署',
   verify: '健康检查',
   rollback: '回滚部署',
+};
+
+const artifactLabel: Record<string, string> = {
+  commit: '源码提交',
+  image: '镜像',
+  deployment: '部署目标',
+  endpoint: '入口地址',
+};
+
+const artifactColor: Record<string, string> = {
+  commit: 'blue',
+  image: 'green',
+  deployment: 'purple',
+  endpoint: 'cyan',
+};
+
+/** 阶段产出摘要：把 outputs_json 压成一行 key=value，不想让人点开日志才看得见证据。 */
+const outputsSummary = (raw?: string): string => {
+  if (!raw) return '';
+  try {
+    const obj = JSON.parse(raw) as Record<string, unknown>;
+    const priority = ['commit', 'ref', 'image', 'digest', 'namespace', 'workload', 'url', 'skipped', 'reason', 'ok'];
+    const keys = [
+      ...priority.filter((k) => k in obj),
+      ...Object.keys(obj).filter((k) => !priority.includes(k)),
+    ];
+    return keys
+      .filter((k) => obj[k] !== '' && obj[k] !== 0 && obj[k] !== false)
+      .map((k) => `${k}=${String(obj[k])}`)
+      .join(' · ');
+  } catch {
+    return '';
+  }
+};
+
+const formatBytes = (raw: number | string) => {
+  const n = Number(raw);
+  if (!n) return '-';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let v = n;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i += 1;
+  }
+  return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
 };
 
 const stageStepStatus = (status: string) => {
@@ -327,10 +375,17 @@ export default function ReleasesPage() {
                         </Button>
                       ),
                       description: (
-                        <Text type="secondary">
-                          {s.startedAt || '—'} → {s.finishedAt || '—'}
-                          {s.error ? ` · ${s.error}` : ''}
-                        </Text>
+                        <Space direction="vertical" size={2}>
+                          <Text type="secondary">
+                            {s.startedAt || '—'} → {s.finishedAt || '—'}
+                            {s.error ? ` · ${s.error}` : ''}
+                          </Text>
+                          {outputsSummary(s.outputsJson) ? (
+                            <Text code style={{ fontSize: 11 }}>
+                              {outputsSummary(s.outputsJson)}
+                            </Text>
+                          ) : null}
+                        </Space>
                       ),
                     }))}
                   />
@@ -343,6 +398,38 @@ export default function ReleasesPage() {
                   description="该记录产生于阶段表上线前，只有完整日志，没有分阶段时间线。"
                 />
               )}
+
+              <Card size="small" title="产物" extra={<Text type="secondary">本次运行留下的可核对凭据</Text>}>
+                {detailQuery.data.artifacts?.length ? (
+                  <Space direction="vertical" size={10} style={{ width: '100%' }}>
+                    {detailQuery.data.artifacts.map((a) => (
+                      <div key={`${a.kind}-${a.name}`}>
+                        <Space size={8} wrap>
+                          <Tag color={artifactColor[a.kind] ?? 'default'} style={{ marginInlineEnd: 0 }}>
+                            {artifactLabel[a.kind] ?? a.kind}
+                          </Tag>
+                          <Text strong>{a.name}</Text>
+                          <Text type="secondary" style={{ fontSize: 12 }}>
+                            {stageLabel[a.stage] ?? a.stage}
+                          </Text>
+                        </Space>
+                        <div style={{ marginTop: 2 }}>
+                          <Text style={{ fontSize: 12 }} copyable={Boolean(a.ref)} ellipsis={{ tooltip: a.ref }}>
+                            {a.ref || '-'}
+                          </Text>
+                          {a.digest ? (
+                            <Text type="secondary" style={{ fontSize: 12, marginInlineStart: 8 }}>
+                              {a.digest.replace('sha256:', '').slice(0, 12)}… · {formatBytes(a.sizeBytes)}
+                            </Text>
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </Space>
+                ) : (
+                  <Text type="secondary">这次运行没有登记产物（历史记录）</Text>
+                )}
+              </Card>
 
               {selected ? (
                 <Card

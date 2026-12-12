@@ -317,17 +317,35 @@ export interface RunDetail {
   approvalPending: boolean;
   log: string;
   stages: RunStage[];
+  /** 本次运行的产物台账：commit / image / deployment / endpoint */
+  artifacts: Artifact[];
+}
+
+/** 运行产物：源码提交、镜像（含 digest）、部署目标、入口地址。 */
+export interface Artifact {
+  stage: string;
+  kind: string;
+  name: string;
+  ref: string;
+  digest: string;
+  sizeBytes: number;
+  metaJson: string;
+  createTime: string;
 }
 
 export interface RunStage {
   id: number;
-  /** build / approval / deploy / verify / rollback */
+  /** checkout / build / push / approval / deploy / verify / rollback */
   name: string;
   status: string;
   log: string;
   error: string;
   startedAt: string;
   finishedAt: string;
+  /** 阶段顺序，从 1 开始 */
+  seq: number;
+  /** 结构化产出（JSON 字符串） */
+  outputsJson: string;
 }
 
 export interface PipelineInput {
