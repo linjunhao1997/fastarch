@@ -514,6 +514,9 @@ Deployment 跑在集群里；nginx 负责托管 SPA 并反代各服务 API。两
 #    编排文件在 deploy/deps/docker-compose.yml（细节见其中的注释）
 wsl -e sh -lc 'cd ~/fastarch-data && docker compose up -d'
 
+# 0.5 镜像仓库 Harbor：先 log 再全部（顺序错了其余组件会因日志驱动连不上而退出）
+wsl -e sh -lc 'cd ~/harbor-install/harbor && docker compose up -d log && sleep 10 && docker compose up -d'
+
 # 1. IAM 镜像：集群内跑，grpc 9090（供 cd 判权）+ http 18081（供 console 反代）
 cd iam-service
 $env:GOOS="linux"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"; go build -o bin/iam-service-linux .
@@ -609,6 +612,69 @@ docker exec fastarch-redis redis-cli set fa:selftest 1 && docker exec fastarch-r
 ```
 
 Pod 访问这两个依赖走 `172.17.0.1`（WSL 的 docker0 网关），不是 `127.0.0.1`。
+
+## 镜像仓库（Harbor）
+
+镜像有了唯一地址，才能谈回滚、留存和多节点；`ctr import` 那套只适合单机演示。
+
+```text
+版本        Harbor v2.15.5（含 Trivy 扫描），HTTP 单机
+地址        http://172.17.0.1:5000     Pod / kind 节点用这个
+            http://127.0.0.1:5000     Windows 浏览器用这个（WSL 端口转发）
+安装目录    ~/harbor-install/harbor   （compose + harbor.yml，仓库副本 deploy/deps/harbor.yml）
+数据目录    ~/fastarch-data/harbor    （database / redis / registry / job_logs / secret / log，全部 bind mount）
+项目        fastarch（私有）
+推送账号    robot$fastarch+cd，口令在 ~/harbor-robot.txt；集群里对应 Secret harbor-pull
+管理账号    admin / Fastarch2026Harbor（生产必须换）
+```
+
+**三处信任配置**，缺一处就 push 不上去或节点拉不下来：
+
+1. **WSL 的 dockerd**（谁 push 谁要认 HTTP 仓库）：`/etc/docker/daemon.json` 加
+   `"insecure-registries": ["172.17.0.1:5000"]`，然后 `wsl -u root systemctl restart docker`。
+   注意重启 dockerd 会把所有容器停掉再拉起，kind 节点也在其中。
+2. **kind 节点的 containerd**（谁拉谁要认 HTTP 仓库）：放一份 hosts.toml
+   到 `<certs.d>/172.17.0.1:5000/hosts.toml`，内容 `server = "http://172.17.0.1:5000"`。
+   `certs.d` 必须在 **Linux 文件系统** 上（如 `/home/<user>/kind-certs.d`）：目录名带冒号，
+   Windows 盘建不出来。kind-config 的写法见 `D:\wsl\k8s-kind\kind-config.yaml`：
+   `extraMounts` 把该目录挂到 `/var/lib/containerd/certs.d`，`containerdConfigPatches` 里
+   `config_path = "/var/lib/containerd/certs.d"`。
+3. **命名空间拉取凭据**：项目是私有的，给 `default` ServiceAccount 挂 imagePullSecrets，
+   这样该命名空间里所有 Pod（含流水线发布出来的应用）都能拉：
+
+```bash
+U=$(sed -n 1p ~/harbor-robot.txt); P=$(sed -n 2p ~/harbor-robot.txt)
+for ns in default fastarch-dev fastarch-platform; do
+  kubectl -n $ns create secret docker-registry harbor-pull \
+    --docker-server=172.17.0.1:5000 --docker-username="$U" --docker-password="$P" \
+    --dry-run=client -o yaml | kubectl apply -f -
+  kubectl -n $ns patch serviceaccount default -p '{"imagePullSecrets":[{"name":"harbor-pull"}]}'
+done
+```
+
+**安装时踩的三个坑**（都已在当前环境修好）：
+
+1. `prepare` 容器把 `common/config/**` 生成成 `root:root 0640`，而 `nginx` / `registry` 容器以
+   非 root 运行，起来就 `open() "/etc/nginx/nginx.conf" failed (13: Permission denied)`。
+   修：`chmod -R a+rX common/config`（`install.sh` 的第 4 步会因 compose 读不了 env_file 先报
+   `permission denied`，可以 `chown` 后直接 `docker compose up -d`）。
+2. **harbor-log 必须最先健康**：其它组件的 logging driver 全指向 `127.0.0.1:1514`，
+   `harbor-log` 没起来时它们会 `Exit 128` + `failed to initialize logging driver`。
+   顺序是 `docker compose up -d log` → 等 healthy → `docker compose up -d`。
+3. `harbor.yml` 里 **https 段必须注释掉**（本机没证书）；`data_volume` 指向
+   `~/fastarch-data/harbor`，`log.local.location` 也要跟着改到该目录下。
+
+**验证**：
+
+```bash
+curl -s http://172.17.0.1:5000/api/v2.0/health          # 8 个组件全 healthy
+docker tag alpine:latest 172.17.0.1:5000/fastarch/probe:1
+docker login 172.17.0.1:5000 -u 'robot$fastarch+cd' -p <token> && docker push 172.17.0.1:5000/fastarch/probe:1
+kubectl run probe --image=172.17.0.1:5000/fastarch/probe:1 --restart=Never -- sleep 10 && kubectl get pod probe   # Completed = 节点能拉
+```
+
+**当前限制**：HTTP、单机、无 HA、无复制作业；生产是 Harbor HA（或云厂商 ACR/ECR）+ TLS +
+远程复制 + 保留策略，仓库地址与凭据换成配置项，代码不用改。
 
 
 hosts（管理员 PowerShell，一条一次）：
