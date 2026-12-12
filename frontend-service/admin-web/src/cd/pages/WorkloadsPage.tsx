@@ -219,6 +219,7 @@ export default function WorkloadsPage() {
     {
       title: '操作',
       key: 'actions',
+      fixed: 'right',
       width: 300,
       render: (_, record) => (
         <Space size={4} wrap>
@@ -277,6 +278,7 @@ export default function WorkloadsPage() {
     {
       title: '操作',
       key: 'actions',
+      fixed: 'right',
       width: 220,
       render: (_, record) => (
         <Space size={4} wrap>
@@ -378,6 +380,7 @@ export default function WorkloadsPage() {
         }
       >
         <Table
+          scroll={{ x: 'max-content' }}
           rowKey={(r) => `${r.kind}/${r.namespace}/${r.name}`}
           size="small"
           columns={columns}
@@ -391,6 +394,7 @@ export default function WorkloadsPage() {
       <Card size="small" title="最近事件">
         {hasPermission(PERMISSIONS.cdEventList) ? (
           <Table
+            scroll={{ x: 'max-content' }}
             rowKey={(r) => `${r.time}-${r.reason}-${r.object}-${r.message}`}
             size="small"
             columns={eventColumns}
@@ -463,6 +467,7 @@ export default function WorkloadsPage() {
             <Descriptions.Item label="集群">{podTarget?.cluster}</Descriptions.Item>
           </Descriptions>
           <Table
+            scroll={{ x: 'max-content' }}
             rowKey="name"
             size="small"
             columns={podColumns}

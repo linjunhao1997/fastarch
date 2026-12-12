@@ -118,6 +118,7 @@ export default function ImagesPage() {
     {
       title: '操作',
       key: 'actions',
+      fixed: 'right',
       width: 120,
       render: (_, record) =>
         hasPermission(PERMISSIONS.cdImageRemove) ? (
@@ -164,6 +165,7 @@ export default function ImagesPage() {
         }
       >
         <Table
+          scroll={{ x: 'max-content' }}
           rowKey="id"
           size="small"
           columns={columns}

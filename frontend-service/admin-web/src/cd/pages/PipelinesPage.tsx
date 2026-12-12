@@ -97,6 +97,7 @@ export default function PipelinesPage() {
     {
       title: '操作',
       key: 'actions',
+      fixed: 'right',
       width: 150,
       render: (_, r) => hasPermission(PERMISSIONS.cdPipelineManage) ? (
         <Space size="small">
@@ -143,6 +144,7 @@ export default function PipelinesPage() {
     {
       title: '操作',
       key: 'actions',
+      fixed: 'right',
       width: 110,
       render: (_, r) => (
         hasPermission(PERMISSIONS.cdReleaseRollback) ? (
@@ -186,6 +188,7 @@ export default function PipelinesPage() {
           {' '}<Text code>/api/webhooks/git/&lt;pipeline&gt;</Text>（网关 8085）。
         </Paragraph>
         <Table
+          scroll={{ x: 'max-content' }}
           rowKey="code"
           size="small"
           loading={pipelinesQuery.isLoading}
@@ -198,6 +201,7 @@ export default function PipelinesPage() {
 
       <Card title="环境">
         <Table
+          scroll={{ x: 'max-content' }}
           rowKey="code"
           size="small"
           loading={envsQuery.isLoading}

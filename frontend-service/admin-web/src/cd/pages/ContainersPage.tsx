@@ -175,6 +175,7 @@ export default function ContainersPage() {
     {
       title: '操作',
       key: 'actions',
+      fixed: 'right',
       width: 260,
       render: (_, record) => (
         <Space size={4} wrap>
@@ -245,6 +246,7 @@ export default function ContainersPage() {
         }
       >
         <Table
+          scroll={{ x: 'max-content' }}
           rowKey="id"
           size="small"
           columns={columns}

@@ -205,6 +205,7 @@ export default function ReleasesPage() {
     {
       title: '操作',
       key: 'actions',
+      fixed: 'right',
       width: 200,
       render: (_, r) => (
         <Space size={4} wrap>
@@ -248,6 +249,7 @@ export default function ReleasesPage() {
         ) : null}
       >
         <Table
+          scroll={{ x: 'max-content' }}
           rowKey="id"
           size="small"
           loading={runsQuery.isLoading}
@@ -263,6 +265,7 @@ export default function ReleasesPage() {
           仓库侧配置 <Text code>POST /api/webhooks/git/&lt;pipeline&gt;</Text>；验签失败、分支/仓库不匹配、版本缺失都会记录在此。
         </Paragraph>
         <Table
+          scroll={{ x: 'max-content' }}
           rowKey="id"
           size="small"
           loading={webhooksQuery.isLoading}

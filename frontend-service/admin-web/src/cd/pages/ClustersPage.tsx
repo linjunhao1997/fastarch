@@ -65,6 +65,7 @@ export default function ClustersPage() {
     {
       title: '操作',
       key: 'actions',
+      fixed: 'right',
       width: 100,
       render: (_, record) => (
         <a onClick={() => setSelected(record.name)}>查看概览</a>
@@ -117,6 +118,7 @@ export default function ClustersPage() {
       ) : (
         <Card size="small" title="集群" extra={<Text type="secondary">集群清单来自服务端配置，编辑 config.yaml 后重启生效</Text>}>
           <Table
+            scroll={{ x: 'max-content' }}
             rowKey="name"
             size="small"
             columns={clusterColumns}
@@ -155,6 +157,7 @@ export default function ClustersPage() {
                 label: '命名空间',
                 children: hasPermission(PERMISSIONS.cdNamespaceList) ? (
                   <Table
+                    scroll={{ x: 'max-content' }}
                     rowKey="name"
                     size="small"
                     columns={namespaceColumns}
@@ -171,6 +174,7 @@ export default function ClustersPage() {
                 label: '节点',
                 children: hasPermission(PERMISSIONS.cdNodeList) ? (
                   <Table
+                    scroll={{ x: 'max-content' }}
                     rowKey="name"
                     size="small"
                     columns={nodeColumns}
