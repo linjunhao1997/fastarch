@@ -43,6 +43,11 @@ func RunHttpServer(ctx context.Context, cfg *conf.Config) error {
 	if err := iam_v1.RegisterDictServiceHandlerFromEndpoint(ctx, mux, cfg.Http.Endpoint, dialOptions); err != nil {
 		return fmt.Errorf("register dict service handler: %w", err)
 	}
+	// 命名空间：控制台的数据范围选择器与账号命名空间绑定都走这组接口，
+	// 早期漏注册会让 /namespace/namespaces 落到前端 SPA 回退（返回 index.html）。
+	if err := iam_v1.RegisterNamespaceServiceHandlerFromEndpoint(ctx, mux, cfg.Http.Endpoint, dialOptions); err != nil {
+		return fmt.Errorf("register namespace service handler: %w", err)
+	}
 
 	return httpserver.Run(ctx, cfg.Http.AddrWithPort(), mux)
 }

@@ -145,6 +145,13 @@ func (s *HomepageService) PublishHomepage(ctx context.Context, req *home_v1.Publ
 	if req.ExpectedVersion > 0 && req.ExpectedVersion != h.Version {
 		return nil, ErrHomepageVersionConflict
 	}
+	// 幂等发布：草稿与线上内容完全一致时不再自增版本、不再写发布记录。
+	// 否则每次点"发布"都会堆一条同内容历史（实测一次误点就从 v13 涨到 v14）。
+	if h.PublishedAt != nil && h.PublishedJson == h.DraftJson {
+		slog.Info("homepage publish skipped: draft equals published",
+			"applicationId", s.applicationId, "version", h.Version, "operator", operator)
+		return s.homepageToPb(h), nil
+	}
 
 	newVersion := h.Version + 1
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

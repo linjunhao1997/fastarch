@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -60,16 +61,16 @@ func filterUserRolesByScope(u *model.User, scopeId int64, scoped bool) {
 // accountToPb 模型转 pb：id/username/email/nickname/status/audit/role_code_list。
 func accountToPb(a model.User) *iam_v1.Account {
 	return &iam_v1.Account{
-		Id:                cast.ToString(a.Id),
-		Username:          a.Username,
-		Email:             a.EmailString(),
-		Nickname:          a.Nickname,
-		Status:            a.Status,
-		Version:           a.Version,
-		CreatedBy:         a.CreatedBy,
-		UpdatedBy:         a.UpdatedBy,
-		CreateTime:        timestamppb.New(a.CreateTime),
-		UpdateTime:        timestamppb.New(a.UpdateTime),
+		Id:         cast.ToString(a.Id),
+		Username:   a.Username,
+		Email:      a.EmailString(),
+		Nickname:   a.Nickname,
+		Status:     a.Status,
+		Version:    a.Version,
+		CreatedBy:  a.CreatedBy,
+		UpdatedBy:  a.UpdatedBy,
+		CreateTime: timestamppb.New(a.CreateTime),
+		UpdateTime: timestamppb.New(a.UpdateTime),
 		RoleCodeList: func() []string {
 			codes := make([]string, 0, len(a.RoleList))
 			for _, role := range a.RoleList {
@@ -794,6 +795,12 @@ func (service *AccountService) CreateAccount(ctx context.Context, request *iam_v
 				return err
 			}
 		}
+		// 数据命名空间（ADR-0010）：创建接口没有该字段，但账号一个命名空间都不绑的话，
+		// 登录会被「无权访问任何数据命名空间」直接拒绝，等于建了个用不了的账号。
+		// 这里按操作者继承；操作者自己没绑（系统调用/超管未绑）时回退到 default。
+		if err := inheritOperatorNamespaces(ctx, tx, user.Id); err != nil {
+			return err
+		}
 		return nil
 	})
 	if err != nil {
@@ -803,6 +810,37 @@ func (service *AccountService) CreateAccount(ctx context.Context, request *iam_v
 	account := accountToPb(user)
 	account.Applications = applicationsToPb(admittedApps)
 	return account, nil
+}
+
+// inheritOperatorNamespaces 给新建账号补数据命名空间绑定。
+// 优先继承操作者的绑定（多租户下不会越权），操作者未绑或系统调用时回退 default。
+func inheritOperatorNamespaces(ctx context.Context, tx *gorm.DB, userId int64) error {
+	namespaceIds := make([]int64, 0, 2)
+	operatorId := cast.ToInt64(auth.GetAccountId(ctx))
+	if operatorId > 0 {
+		if err := tx.Model(&model.RUserNamespace{}).
+			Where(model.RUserNamespaceColumnUserId+" = ?", operatorId).
+			Pluck(model.RUserNamespaceColumnNamespaceId, &namespaceIds).Error; err != nil {
+			return err
+		}
+	}
+	if len(namespaceIds) == 0 {
+		var def model.Namespace
+		err := tx.Where(model.NamespaceColumnCode+" = ?", "default").
+			Select(model.NamespaceFields).First(&def).Error
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return err
+		}
+		namespaceIds = append(namespaceIds, def.Id)
+	}
+	rows := make([]model.RUserNamespace, 0, len(namespaceIds))
+	for _, id := range namespaceIds {
+		rows = append(rows, model.RUserNamespace{UserId: userId, NamespaceId: id})
+	}
+	return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&rows).Error
 }
 
 // invalidateUserPermissionSnapshot 删除用户的权限快照键，使绑定变更立即生效
