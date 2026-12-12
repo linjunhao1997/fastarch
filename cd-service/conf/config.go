@@ -3,6 +3,7 @@ package conf
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -182,6 +183,16 @@ func Load(path string) (*Config, error) {
 	}
 	if c.GRpc.Port == 0 {
 		c.GRpc.Port = 9094
+	}
+	// Windows 的动态端口范围默认是 1024–15000，Hyper-V/WSL 会从里面租走整段端口
+	// （例如 8051–8150），8085 可能 bind 失败。用 CD_HTTP_PORT 换到 15000 以上。
+	if v := os.Getenv("CD_HTTP_ADDR"); v != "" {
+		c.Http.Addr = v
+	}
+	if v := os.Getenv("CD_HTTP_PORT"); v != "" {
+		if p, err := strconv.Atoi(v); err == nil && p > 0 && p < 65536 {
+			c.Http.Port = p
+		}
 	}
 	if c.Http.Addr == "" {
 		c.Http.Addr = "127.0.0.1"

@@ -6,6 +6,11 @@ CICD 是面向小团队的轻量持续交付平台：Git push / tag 自动触发
 
 - 形态：Go 单二进制 + gRPC + grpc-gateway + MySQL，运行时用本机 `wslc`（WSL2 容器）创建容器
 - 监听：gRPC `127.0.0.1:9094`，gateway `0.0.0.0:8085`（让 WSL 容器能回调 Webhook；本机仍可用 `127.0.0.1`）
+  - Windows 动态端口范围默认 `1024–15000`，Hyper-V/WSL 可能整段租走（如 `8051–8150`），
+    导致 `8085` bind 失败（`WSAEACCES`）。此时用 `CD_HTTP_PORT=18085`、
+    `CD_HTTP_ADDR=0.0.0.0` 覆盖，前端 vite 用 `CD_GATEWAY=http://127.0.0.1:18085` 指向同一端口。
+- 镜像与容器的位置：运行时是 `wslc`，镜像在 WSL 容器镜像库，**不在 Docker Engine 里**。
+  查看：`wslc image list`；`docker images` 看不到 `airepo/*` 是正常现象。
 - 登录：IAM 统一登录（`admin-web` 登录态）；权限走 IAM 权限码，应用 `cd`
 - 触发：控制台「发起发布」，或 GitHub / GitLab / Gitea Webhook 签名校验后自动发 dev
 

@@ -81,7 +81,8 @@ export default defineConfig({
       // cd 服务管控面 gateway（容器/K8s 控制台）；/cd/containers 等既是页面路由
       // 又是 API 前缀，HTML 导航请求必须放行给前端 SPA，只代理 API。
       '/cd/': {
-        target: 'http://127.0.0.1:8085',
+        // cd 网关默认 8085；本机端口被系统占用时用 CD_GATEWAY 覆盖。
+        target: process.env.CD_GATEWAY || 'http://127.0.0.1:8085',
         changeOrigin: true,
         bypass(req) {
           const accept = req.headers?.accept ?? '';
