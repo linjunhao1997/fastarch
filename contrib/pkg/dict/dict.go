@@ -303,6 +303,9 @@ func (s *DictService) DeleteDictType(ctx context.Context, request *common_dict_v
 		slog.Warn("delete dict type rejected: not found", "dict_type_id", request.Id)
 		return nil, gorm.ErrRecordNotFound
 	}
+	// 物理删除审计日志（宪法 XIV.2：操作人 + 被删记录标识）
+	slog.Info("dict type deleted", "operator", s.cfg.AccountIdFromContext(ctx),
+		"dict_type_id", request.Id, "application_id", appId)
 	return &emptypb.Empty{}, nil
 }
 
@@ -464,6 +467,9 @@ func (s *DictService) DeleteDictItem(ctx context.Context, request *common_dict_v
 		slog.Warn("delete dict item rejected: not found", "dict_item_id", request.Id)
 		return nil, gorm.ErrRecordNotFound
 	}
+	// 物理删除审计日志（宪法 XIV.2：操作人 + 被删记录标识）
+	slog.Info("dict item deleted", "operator", s.cfg.AccountIdFromContext(ctx),
+		"dict_item_id", request.Id, "type_id", dictItem.TypeId, "application_id", appId)
 	return &emptypb.Empty{}, nil
 }
 

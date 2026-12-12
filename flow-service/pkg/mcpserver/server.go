@@ -109,6 +109,13 @@ func (s *server) serve(ctx context.Context, in io.Reader, out io.Writer) error {
 		wg.Add(1)
 		go func(req rpcRequest) {
 			defer wg.Done()
+			// 宪法 XIV.4：goroutine 必须 defer recover——单条调用的 panic 不得击穿 MCP 进程。
+			defer func() {
+				if rec := recover(); rec != nil && req.Id != nil {
+					_ = s.write(rpcResponse{Jsonrpc: "2.0", Id: req.Id,
+						Error: &rpcError{Code: -32603, Message: fmt.Sprintf("internal error: %v", rec)}})
+				}
+			}()
 			resp := s.handle(ctx, &req)
 			if resp == nil {
 				return // 通知类消息不回复

@@ -61,6 +61,9 @@ func RunGrpcServer(ctx context.Context, cfg *conf.Config) error {
 		AuthOnlyMethods: service.AuthOnlyMethods(),
 		MethodPerms:     service.MethodPermsFor,
 		ErrorDomain:     errorDomain,
+		// ADR-0010 fail-closed：已认证非 admin 未带 x-fa-namespace-code 一律拒绝，
+		// 不再回落默认命名空间。
+		RequireDataNamespace: true,
 	})
 
 	srv, err := grpcserver.New(cfg.GRpc.AddrWithPort(),

@@ -30,6 +30,14 @@ type Config struct {
 	MethodPerms func(fullMethod string) []string
 	// ErrorDomain 写入拒绝日志的域标识（如 "sender-service"）。
 	ErrorDomain string
+	// RequireDataNamespace 开启 ADR-0010 的 fail-closed 收口（业务宿主 sender/flow/home 启用）：
+	// 已认证的非 admin 请求必须经 IAM 校验注入数据命名空间（x-fa-namespace-code ∈ 准入集合），
+	// 否则直接拒绝，不回落默认命名空间——否则仅绑定其它命名空间的用户省略该头即可
+	// 读写默认命名空间的全量存量数据。信任依据：走到这里的 token 刚通过 IAM
+	// CheckPermission 验签，claims.IsAdmin 可信；admin 不切数据范围（ADR-0009），
+	// 放行并由宿主回落默认命名空间。AuthOnly 方法（菜单树/公开读）不经 CheckPermission，
+	// 不受本开关约束。
+	RequireDataNamespace bool
 }
 
 // Interceptor 构造"判权委托 IAM"的 unary 拦截器。流程：
@@ -75,6 +83,13 @@ func Interceptor(client *Client, cfg Config) grpc.UnaryServerInterceptor {
 		// 数据归属命名空间（ADR-0010），注入 ctx 供业务数据隔离；dataAppId 保留供
 		// 功能配置归属展示；menu/dict 仍用 cfg.ApplicationId。
 		claims, _ := claimsFromContext(ctx)
+		// ADR-0010 fail-closed：开启守卫的宿主拒绝"已认证非 admin 且未注入命名空间"的请求。
+		if cfg.RequireDataNamespace && dataNamespaceId <= 0 && (claims == nil || !claims.IsAdmin) {
+			slog.Warn("data namespace required (fail-closed)",
+				"domain", cfg.ErrorDomain, "method", info.FullMethod)
+			return nil, status.Error(codes.PermissionDenied,
+				"未选择数据命名空间：缺少 x-fa-namespace-code 请求头（ADR-0010 fail-closed）")
+		}
 		newCtx := withIdentitySafe(ctx, claims, cfg.ApplicationId)
 		if dataAppId > 0 {
 			newCtx = WithDataAppId(newCtx, dataAppId)

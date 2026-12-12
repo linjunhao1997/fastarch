@@ -39,6 +39,7 @@ import dayjs from 'dayjs';
 import { useBlocker } from 'react-router-dom';
 import { ApiError } from '@/shared/api/request';
 import { usePermissions } from '@/shared/hooks/permission-context';
+import { PERMISSIONS } from '@/shared/types/permissions';
 import { useSubmitLock } from '@/shared/hooks/useSubmitLock';
 import { homeApi } from '@/home/api/home';
 import HomepagePreview from '@/home/pages/HomepagePreview';
@@ -128,6 +129,9 @@ export default function HomepageEditorPage() {
   const query = useQuery({
     queryKey: ['home', 'homepage'],
     queryFn: homeApi.get,
+    // 编辑器持有本地草稿副本：窗口聚焦自动 refetch 会用服务端数据覆盖未保存的
+    // 编辑并重置 dirty 状态（离开拦截失效），必须关闭；刷新只走手动保存/发布链路。
+    refetchOnWindowFocus: false,
   });
   const publishedQuery = useQuery({
     queryKey: ['home', 'published'],
@@ -187,8 +191,8 @@ export default function HomepageEditorPage() {
     window.addEventListener('beforeunload', handler);
     return () => window.removeEventListener('beforeunload', handler);
   }, [dirty]);
-  const canUpdate = hasPermission('home.page.update');
-  const canPublish = hasPermission('home.page.publish');
+  const canUpdate = hasPermission(PERMISSIONS.homePageUpdate);
+  const canPublish = hasPermission(PERMISSIONS.homePagePublish);
 
   const update = useCallback((patch: Partial<HomepageContent>) => {
     setContent((prev) => (prev ? { ...prev, ...patch } : prev));
@@ -405,7 +409,7 @@ export default function HomepageEditorPage() {
     );
   }
 
-  if (!hasPermission('home.page.get')) {
+  if (!hasPermission(PERMISSIONS.homePageGet)) {
     return (
       <Result
         status="403"

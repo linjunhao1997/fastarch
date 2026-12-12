@@ -73,6 +73,37 @@ function resolveDataScopeCode(): string {
   }
 }
 
+/**
+ * IAM 管理域的管理范围 app code（ADR-0008/0010 数据范围双轨）：
+ * 账号/角色/权限码/凭证按 X-Fa-App-Code → dataAppId 隔离，由 IAM 控制台内的
+ * 「管理范围」下拉显式选择（无默认落地应用）；超管不选择、不下发（ADR-0009）。
+ */
+let currentAppScopeCode = '';
+const APP_SCOPE_STORAGE_KEY = 'data_scope_app_code';
+
+export function setRequestAppScope(code: string): void {
+  currentAppScopeCode = code;
+}
+
+/** 登录/登出时清空管理范围：避免上一会话的 appCode 撞进新用户的接入集合。 */
+export function clearRequestAppScope(): void {
+  currentAppScopeCode = '';
+  try {
+    localStorage.removeItem(APP_SCOPE_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+function resolveAppScopeCode(): string {
+  if (currentAppScopeCode) return currentAppScopeCode;
+  try {
+    return localStorage.getItem(APP_SCOPE_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
 export async function request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
   const { method = 'GET', body, headers = {}, skipToken = false, skipDataScope = false } = options;
 
@@ -84,6 +115,13 @@ export async function request<T>(endpoint: string, options: RequestOptions = {})
   const scopeCode = skipToken || skipDataScope ? '' : resolveDataScopeCode();
   if (scopeCode) {
     defaultHeaders['X-Fa-Namespace-Code'] = scopeCode;
+  }
+  // IAM 管理域数据范围（ADR-0008/0010 双轨）：X-Fa-App-Code 由 IAM 入站校验
+  // ∈ 接入集合后注入 dataAppId；未选择时不注入，后端 fail-closed。
+  // 调用方显式传入的 headers（如 home/flow 的功能判权头）优先级更高。
+  const appScopeCode = skipToken || skipDataScope ? '' : resolveAppScopeCode();
+  if (appScopeCode) {
+    defaultHeaders['X-Fa-App-Code'] = appScopeCode;
   }
 
   const response = await fetch(endpoint, {

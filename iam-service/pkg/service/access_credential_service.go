@@ -386,7 +386,7 @@ func (service *AccessCredentialService) UpdateAccessCredential(ctx context.Conte
 // ChangeAccessCredentialStatus 启用/禁用（幂等：目标状态与当前一致时直接成功）。
 func (service *AccessCredentialService) ChangeAccessCredentialStatus(ctx context.Context, request *iam_v1.ChangeAccessCredentialStatusRequest) (*emptypb.Empty, error) {
 	if request.Status != constant.AccessCredentialStatusEnabled && request.Status != constant.AccessCredentialStatusDisabled {
-		return nil, errors.New("invalid credential status")
+		return nil, ErrAccessCredentialStatusInvalid
 	}
 	operator := auth.GetAccountId(ctx)
 	credential, err := firstCredential(ctx, service.db, request.Id)

@@ -62,6 +62,7 @@ var (
 	ErrUpdatePermissionBusy     = NewErrorWithCode("1001013", codes.FailedPrecondition, errors.New("权限已被他人修改，请刷新后重试"))
 	ErrInvalidPermissionCode    = NewErrorWithCode("1001014", codes.InvalidArgument, errors.New("权限码格式不合法，须为 服务.模块.操作（如 iam.user.delete）"))
 	ErrRoleAdminProtected       = NewErrorWithCode("1001018", codes.FailedPrecondition, errors.New("管理员角色为系统内置，禁止删除"))
+	ErrRoleAdminUpdateProtected = NewErrorWithCode("1001019", codes.FailedPrecondition, errors.New("管理员角色为系统内置，禁止修改"))
 	ErrApplicationInvalid       = NewErrorWithCode("1001020", codes.InvalidArgument, errors.New("应用不存在或未启用"))
 	ErrUsernameDuplicated       = NewErrorWithCode("1001027", codes.AlreadyExists, errors.New("用户名已被占用"))
 	ErrUsernameRequired         = NewErrorWithCode("1001046", codes.InvalidArgument, errors.New("用户名不能为空"))
@@ -74,6 +75,7 @@ var (
 	ErrAccessCredentialSkDecrypt      = NewErrorWithCode("1001043", codes.Internal, errors.New("凭证密钥解密失败，请检查加密密钥配置"))
 	ErrAccessCredentialUpdateBusy     = NewErrorWithCode("1001044", codes.FailedPrecondition, errors.New("凭证已被他人修改，请刷新后重试"))
 	ErrAccountReferencedByCredential  = NewErrorWithCode("1001045", codes.FailedPrecondition, errors.New("用户名下存在访问凭证，请先删除凭证"))
+	ErrAccessCredentialStatusInvalid  = NewErrorWithCode("1001047", codes.InvalidArgument, errors.New("凭证状态不合法：仅支持 enabled/disabled"))
 	// 菜单/字典错误已随通用能力抽至 contrib（ADR 0001）；
 	// 此处保留别名以维持既有引用与业务码
 	ErrMenuNotFound           = menu.ErrMenuNotFound

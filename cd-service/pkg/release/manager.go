@@ -30,6 +30,7 @@ var (
 	ErrNoPrevious      = errors.New("环境没有可回滚的上一版本")
 	ErrStateConflict   = errors.New("当前状态不允许该操作")
 	ErrPipelineOffline = errors.New("流水线不存在或已停用")
+	ErrInvalidInput    = errors.New("参数不合法")
 )
 
 var (
@@ -181,7 +182,9 @@ func (m *Manager) Overview() (map[string]any, error) {
 		return nil, err
 	}
 	var pending int64
-	m.db.Model(&model.Approval{}).Where("status = ?", "pending").Count(&pending)
+	if err := m.db.Model(&model.Approval{}).Where("status = ?", "pending").Count(&pending).Error; err != nil {
+		return nil, err
+	}
 	return map[string]any{
 		"pipelines":         pipelines,
 		"environments":      envs,
@@ -200,9 +203,13 @@ func (m *Manager) RunDetail(id int64) (*RunDetail, error) {
 		return nil, err
 	}
 	var p model.Pipeline
-	_ = m.db.First(&p, r.PipelineID).Error
+	if err := m.db.First(&p, r.PipelineID).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
 	var e model.Environment
-	_ = m.db.First(&e, r.EnvironmentID).Error
+	if err := m.db.First(&e, r.EnvironmentID).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
 	var a model.Approval
 	detail := &RunDetail{Run: r, Pipeline: p, Environment: e}
 	var stages []model.RunStage
@@ -239,7 +246,7 @@ func (m *Manager) createRun(pipelineCode, envCode, version, operator, ref, commi
 	}
 	commitSHA = strings.TrimSpace(commitSHA)
 	if commitSHA != "" && !commitRe.MatchString(commitSHA) {
-		return nil, fmt.Errorf("commit SHA 不合法")
+		return nil, fmt.Errorf("commit SHA 不合法: %w", ErrInvalidInput)
 	}
 	var p model.Pipeline
 	if err := m.db.Where("code = ? AND enabled = ?", pipelineCode, true).First(&p).Error; err != nil {
@@ -249,7 +256,7 @@ func (m *Manager) createRun(pipelineCode, envCode, version, operator, ref, commi
 		return nil, err
 	}
 	if strings.TrimSpace(p.RepoURL) == "" {
-		return nil, fmt.Errorf("流水线 %s 未配置仓库地址", p.Code)
+		return nil, fmt.Errorf("流水线 %s 未配置仓库地址: %w", p.Code, ErrInvalidInput)
 	}
 	var e model.Environment
 	if err := m.db.Where("code = ?", envCode).First(&e).Error; err != nil {
@@ -259,7 +266,7 @@ func (m *Manager) createRun(pipelineCode, envCode, version, operator, ref, commi
 		return nil, err
 	}
 	if !codeRe.MatchString(p.Code) || !codeRe.MatchString(e.Code) {
-		return nil, fmt.Errorf("流水线或环境 code 含非法字符")
+		return nil, fmt.Errorf("流水线或环境 code 含非法字符: %w", ErrInvalidInput)
 	}
 	if m.hasActiveRun(e.ID) {
 		return nil, ErrEnvBusy
@@ -510,6 +517,13 @@ func (m *Manager) Approve(runID int64, approver, comment string) error {
 	// 这里等待锁而不是 TryLock，避免审批恰好落在收尾窗口内被误判为环境忙。
 	l.Lock()
 	go func() {
+		// 宪法 XIV.4：goroutine 必须 defer recover——部署链路含 Docker/K8s/HTTP 复杂调用，
+		// panic 不得击穿服务进程；按部署失败处理并允许自动回退上一版本。
+		defer func() {
+			if rec := recover(); rec != nil {
+				m.failRun(runID, model.StageDeploy, m.logOf(runID), fmt.Errorf("deploy panic: %v", rec), e, true)
+			}
+		}()
 		defer l.Unlock()
 		logs := &strings.Builder{}
 		appendLog(logs, m.logOf(runID))
@@ -664,7 +678,10 @@ func (m *Manager) completeRun(runID int64, p model.Pipeline, e model.Environment
 			return err
 		}
 		if e.CurrentReleaseID > 0 {
-			tx.Model(&model.Release{}).Where("id = ?", e.CurrentReleaseID).Update("status", "superseded")
+			if err := tx.Model(&model.Release{}).Where("id = ?", e.CurrentReleaseID).
+				Update("status", "superseded").Error; err != nil {
+				return err
+			}
 		}
 		if err := tx.Model(&model.Environment{}).Where("id = ?", e.ID).Updates(map[string]any{
 			"previous_release_id": e.CurrentReleaseID,
@@ -773,13 +790,13 @@ func appendLog(b *strings.Builder, s string) {
 func checkBuildContext(dir string) error {
 	info, err := os.Stat(dir)
 	if err != nil {
-		return fmt.Errorf("构建上下文不存在：%s", dir)
+		return fmt.Errorf("构建上下文不存在：%s: %w", dir, ErrInvalidInput)
 	}
 	if !info.IsDir() {
-		return fmt.Errorf("构建上下文必须是目录：%s", dir)
+		return fmt.Errorf("构建上下文必须是目录：%s: %w", dir, ErrInvalidInput)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "Dockerfile")); err != nil {
-		return fmt.Errorf("构建上下文缺少 Dockerfile：%s", dir)
+		return fmt.Errorf("构建上下文缺少 Dockerfile：%s: %w", dir, ErrInvalidInput)
 	}
 	return nil
 }

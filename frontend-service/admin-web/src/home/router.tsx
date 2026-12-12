@@ -6,6 +6,7 @@
 import { lazy } from 'react';
 import { Navigate, type RouteObject } from 'react-router-dom';
 import { withSuspense } from '@/shared/components/withSuspense';
+import { PERMISSIONS } from '@/shared/types/permissions';
 
 const HomepageEditorPage = lazy(() => import('@/home/pages/HomepageEditorPage'));
 
@@ -13,7 +14,7 @@ export const homeRoutes: RouteObject[] = [
   { index: true, element: <Navigate to="/home/homepage" replace /> },
   {
     path: 'homepage',
-    handle: { breadcrumb: '首页配置', permission: 'home.page.get' },
+    handle: { breadcrumb: '首页配置', permission: PERMISSIONS.homePageGet },
     element: withSuspense(<HomepageEditorPage />),
   },
 ];

@@ -245,5 +245,7 @@ func (s *ApplicationService) DeleteApplication(ctx context.Context, request *iam
 	if result.RowsAffected == 0 {
 		return nil, gorm.ErrRecordNotFound
 	}
+	// 物理删除审计日志（宪法 XIV.2：操作人 + 被删记录标识）
+	slog.Info("application deleted", "operator", auth.GetAccountId(ctx), "app_id", request.Id)
 	return &emptypb.Empty{}, nil
 }

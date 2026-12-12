@@ -606,17 +606,32 @@ func (service *AccountService) DeleteAccount(ctx context.Context, request *iam_v
 		return nil, ErrAccountReferencedByCredential
 	}
 
-	result := service.db.WithContext(ctx).
-		Where(model.UserColumnId, request.Id).
-		Delete(model.User{})
-	if result.Error != nil {
-		slog.Warn("delete user failed", "user_id", request.Id, "error", result.Error)
-		return nil, result.Error
+	// 事务内级联清理接入绑定与命名空间绑定后删除用户，避免悬空引用
+	// （宪法 XIV.2：物理删除前引用方为空或已级联清理）
+	err = service.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where(model.RUserApplicationColumnUserId, request.Id).
+			Delete(&model.RUserApplication{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where(model.RUserNamespaceColumnUserId, request.Id).
+			Delete(&model.RUserNamespace{}).Error; err != nil {
+			return err
+		}
+		result := tx.Where(model.UserColumnId, request.Id).Delete(model.User{})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		slog.Warn("delete user failed", "user_id", request.Id, "error", err)
+		return nil, err
 	}
-	if result.RowsAffected == 0 {
-		slog.Warn("delete user rejected: user not found", "user_id", request.Id)
-		return nil, gorm.ErrRecordNotFound
-	}
+	// 物理删除审计日志（宪法 XIV.2：操作人 + 被删记录标识）
+	slog.Info("user deleted", "operator", auth.GetAccountId(ctx), "user_id", request.Id)
 	return &emptypb.Empty{}, nil
 }
 

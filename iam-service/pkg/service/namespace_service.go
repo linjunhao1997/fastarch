@@ -150,8 +150,10 @@ func (s *NamespaceService) UpdateNamespace(ctx context.Context, request *iam_v1.
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			var exists int64
-			_ = s.db.WithContext(ctx).Model(model.Namespace{}).
-				Where(model.NamespaceColumnId, request.Id).Count(&exists).Error
+			if err := s.db.WithContext(ctx).Model(model.Namespace{}).
+				Where(model.NamespaceColumnId, request.Id).Count(&exists).Error; err != nil {
+				return nil, err
+			}
 			if exists == 0 {
 				return nil, ErrNamespaceNotFound
 			}
@@ -194,6 +196,8 @@ func (s *NamespaceService) DeleteNamespace(ctx context.Context, request *common_
 		Delete(&model.Namespace{}).Error; err != nil {
 		return nil, err
 	}
+	// 物理删除审计日志（宪法 XIV.2：操作人 + 被删记录标识）
+	slog.Info("namespace deleted", "operator", auth.GetAccountId(ctx), "namespace_id", request.Id)
 	return &emptypb.Empty{}, nil
 }
 

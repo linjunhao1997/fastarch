@@ -1,5 +1,5 @@
 import { Suspense, lazy, type ReactNode } from 'react';
-import { Link, createBrowserRouter } from 'react-router-dom';
+import { Link, Navigate, createBrowserRouter } from 'react-router-dom';
 import type { RouteObject } from 'react-router-dom';
 import { Spin } from 'antd';
 import type { MenuProps } from 'antd';
@@ -25,6 +25,7 @@ import {
   UserSwitchOutlined,
 } from '@ant-design/icons';
 import AuthWrapper from '@/shared/components/AuthWrapper';
+import { NotFoundState } from '@/shared/components/states';
 import { CONSOLE_SELECT_PATH, LOGIN_PATH } from '@/app/routes';
 import { layoutTokens } from '@/shared/theme';
 import { PERMISSIONS } from '@/shared/types/permissions';
@@ -45,9 +46,6 @@ const EditAccountPage = lazy(() => import('@/iam/pages/AccountManagement/EditAcc
 const ApplicationListPage = lazy(() => import('@/iam/pages/ApplicationManagement/ApplicationListPage'));
 const CreateApplicationPage = lazy(() => import('@/iam/pages/ApplicationManagement/CreateApplicationPage'));
 const EditApplicationPage = lazy(() => import('@/iam/pages/ApplicationManagement/EditApplicationPage'));
-const AuthenticationPolicyListPage = lazy(() => import('@/iam/pages/AuthenticationManagement/AuthenticationPolicyListPage'));
-const CreateAuthenticationPolicyPage = lazy(() => import('@/iam/pages/AuthenticationManagement/CreateAuthenticationPolicyPage'));
-const EditAuthenticationPolicyPage = lazy(() => import('@/iam/pages/AuthenticationManagement/EditAuthenticationPolicyPage'));
 const AccessCredentialListPage = lazy(() => import('@/iam/pages/AuthenticationManagement/AccessCredentialListPage'));
 const PermissionListPage = lazy(() => import('@/iam/pages/AuthorizationManagement/PermissionListPage'));
 const CreatePermissionPage = lazy(() => import('@/iam/pages/AuthorizationManagement/CreatePermissionPage'));
@@ -90,8 +88,9 @@ export const routes: RouteObject[] = [
       },
       {
         path: 'account_management',
-        handle: { label: '用户管理', breadcrumb: '用户管理' },
+        handle: { label: '用户管理', breadcrumb: '用户管理', navigable: false },
         children: [
+          { index: true, element: <Navigate to="account_list" replace /> },
           {
             path: 'account_list',
             handle: {
@@ -115,8 +114,9 @@ export const routes: RouteObject[] = [
       },
       {
         path: 'application_management',
-        handle: { label: '应用管理', breadcrumb: '应用管理' },
+        handle: { label: '应用管理', breadcrumb: '应用管理', navigable: false },
         children: [
+          { index: true, element: <Navigate to="application_list" replace /> },
           {
             path: 'application_list',
             handle: {
@@ -140,16 +140,9 @@ export const routes: RouteObject[] = [
       },
       {
         path: 'authentication_management',
-        handle: { label: '认证管理', breadcrumb: '认证管理' },
+        handle: { label: '认证管理', breadcrumb: '认证管理', navigable: false },
         children: [
-          {
-            path: 'authentication_policy_list',
-            handle: {
-              label: <Link to="/authentication_management/authentication_policy_list">认证策略</Link>,
-              breadcrumb: '认证策略',
-            },
-            element: withSuspense(<AuthenticationPolicyListPage />),
-          },
+          { index: true, element: <Navigate to="access_credential_list" replace /> },
           {
             path: 'access_credential_list',
             handle: {
@@ -159,22 +152,15 @@ export const routes: RouteObject[] = [
             },
             element: withSuspense(<AccessCredentialListPage />),
           },
-          {
-            path: 'create_authentication_policy/:type',
-            handle: { breadcrumb: '创建策略' },
-            element: withSuspense(<CreateAuthenticationPolicyPage />),
-          },
-          {
-            path: 'edit_authentication_policy/:type/:id',
-            handle: { breadcrumb: '编辑策略' },
-            element: withSuspense(<EditAuthenticationPolicyPage />),
-          },
+          // 认证策略（SSO/MFA/OTP）三页为无后端契约的演示 mock（宪法 XI 禁止假入口），
+          // 已于 2026-12-13 移除；待后端契约落地后再恢复。
         ],
       },
       {
         path: 'authorization_management',
-        handle: { label: '权限管理', breadcrumb: '权限管理' },
+        handle: { label: '权限管理', breadcrumb: '权限管理', navigable: false },
         children: [
+          { index: true, element: <Navigate to="permission_list" replace /> },
           {
             path: 'permission_list',
             handle: {
@@ -259,6 +245,8 @@ export const routes: RouteObject[] = [
     element: withSuspense(<AuthWrapper consoleKind="cd"><IndexPage /></AuthWrapper>),
     children: [...cdRoutes],
   },
+  // 全站 404 兜底（宪法 XI）：未注册路径统一渲染中文提示页，不再落到框架默认错误页
+  { path: '*', element: withSuspense(<NotFoundState />) },
 ];
 
 export const router = createBrowserRouter(routes);
