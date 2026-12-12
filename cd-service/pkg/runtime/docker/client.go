@@ -30,11 +30,26 @@ type Client struct {
 	http *http.Client
 }
 
-// New 按 host 构造客户端。支持 tcp://host:port 与 http(s)://host:port。
+// New 按 host 构造客户端。支持 tcp://host:port、http(s)://host:port 与
+// unix:///path/to/docker.sock（Pod 里挂宿主 socket 时用）。
 func New(host string) (*Client, error) {
 	host = strings.TrimSpace(host)
 	if host == "" {
 		return nil, fmt.Errorf("docker host is required")
+	}
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	if strings.HasPrefix(host, "unix://") {
+		sock := strings.TrimPrefix(host, "unix://")
+		if sock == "" {
+			return nil, fmt.Errorf("invalid docker host %q: empty socket path", host)
+		}
+		transport := &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return dialer.DialContext(ctx, "unix", sock)
+			},
+		}
+		// unix socket 场景下 Host 只是占位，真实地址由 DialContext 决定。
+		return &Client{base: "http://docker", http: &http.Client{Transport: transport}}, nil
 	}
 	base := host
 	switch {
@@ -43,14 +58,14 @@ func New(host string) (*Client, error) {
 	case strings.HasPrefix(host, "http://"), strings.HasPrefix(host, "https://"):
 		base = host
 	default:
-		return nil, fmt.Errorf("unsupported docker host %q: use tcp://host:port", host)
+		return nil, fmt.Errorf("unsupported docker host %q: use tcp://host:port or unix:///path", host)
 	}
 	u, err := url.Parse(base)
 	if err != nil || u.Host == "" {
 		return nil, fmt.Errorf("invalid docker host %q: %w", host, err)
 	}
 	transport := &http.Transport{
-		DialContext: (&net.Dialer{Timeout: 5 * time.Second}).DialContext,
+		DialContext: dialer.DialContext,
 	}
 	return &Client{
 		base: strings.TrimRight(base, "/"),

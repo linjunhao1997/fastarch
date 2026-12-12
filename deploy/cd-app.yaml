@@ -1,0 +1,170 @@
+# cd-service：构建 + 发布服务，跑在 kind 集群里。
+#
+# 和「跑在 Windows 宿主」版本的关键差异：
+#   1) 挂宿主 dockerd 的 socket（/var/run/docker.sock，经 kind 节点二次挂载进来），
+#      构建与「docker save | docker exec <节点> ctr import」都由这条 socket 完成；
+#   2) 用 ServiceAccount 访问 API Server（无需 kubeconfig 文件）；
+#   3) Webhook 由 ingress 按 path 转发进来（Gitea 不能自定义 Host 头）。
+#
+# 前置 Secret（口令不进仓库）：
+#   kubectl -n fastarch-platform create secret generic cd-secrets \
+#     --from-literal=MYSQL_PASSWORD=<db 口令> \
+#     --from-literal=CD_GIT_TOKEN=<gitea 只读 token>
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: cd
+  namespace: fastarch-platform
+  labels:
+    app: cd
+    app.kubernetes.io/managed-by: fastarch-cd
+---
+# cd-service 要跨命名空间看/改工作负载（每个环境一个命名空间），只能给 ClusterRole。
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: fastarch-cd
+  labels:
+    app: cd
+    app.kubernetes.io/managed-by: fastarch-cd
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces", "pods", "services", "events", "nodes"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/log"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["ingresses"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: fastarch-cd
+  labels:
+    app: cd
+    app.kubernetes.io/managed-by: fastarch-cd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: fastarch-cd
+subjects:
+  - kind: ServiceAccount
+    name: cd
+    namespace: fastarch-platform
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cd
+  namespace: fastarch-platform
+  labels:
+    app: cd
+    app.kubernetes.io/managed-by: fastarch-cd
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: cd
+  template:
+    metadata:
+      labels:
+        app: cd
+        app.kubernetes.io/managed-by: fastarch-cd
+    spec:
+      serviceAccountName: cd
+      containers:
+        - name: cd
+          image: airepo/fastarch-cd:1
+          imagePullPolicy: IfNotPresent
+          args: ["-c", "/etc/cd/config.yaml"]
+          env:
+            - name: MYSQL_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: cd-secrets
+                  key: MYSQL_PASSWORD
+            - name: CD_GIT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cd-secrets
+                  key: CD_GIT_TOKEN
+          ports:
+            - name: http
+              containerPort: 8085
+            - name: grpc
+              containerPort: 9094
+          volumeMounts:
+            - name: config
+              mountPath: /etc/cd
+              readOnly: true
+            - name: work
+              mountPath: /work
+            # 宿主的 dockerd socket（kind 节点已把 /var/run/docker.sock 挂进来）
+            - name: docker-sock
+              mountPath: /var/run/docker.sock
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8085
+            initialDelaySeconds: 3
+            periodSeconds: 5
+      volumes:
+        - name: config
+          configMap:
+            name: cd-config
+        - name: work
+          emptyDir: {}
+        - name: docker-sock
+          hostPath:
+            path: /var/run/docker.sock
+            type: Socket
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: cd
+  namespace: fastarch-platform
+  labels:
+    app: cd
+    app.kubernetes.io/managed-by: fastarch-cd
+spec:
+  type: ClusterIP
+  selector:
+    app: cd
+  ports:
+    - name: http
+      port: 8085
+      targetPort: 8085
+    - name: grpc
+      port: 9094
+      targetPort: 9094
+---
+# Webhook 入口：Gitea 只能配 URL，不能加 Host 头，所以用「不带 host + 精确 path」的规则。
+# 同一 ingress 里 console-localhost 是 host-less 的 `/`，按最长前缀匹配，本规则优先。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cd-webhook
+  namespace: fastarch-platform
+  labels:
+    app: cd
+    app.kubernetes.io/managed-by: fastarch-cd
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /api/webhooks/
+            pathType: Prefix
+            backend:
+              service:
+                name: cd
+                port:
+                  number: 8085

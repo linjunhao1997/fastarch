@@ -103,6 +103,28 @@ type Client struct {
 }
 
 func newClient(c ClusterConfig) (*Client, error) {
+	restCfg, err := restConfigForCluster(c)
+	if err != nil {
+		return nil, err
+	}
+	restCfg.Timeout = 15 * time.Second
+	cs, err := kubernetes.NewForConfig(restCfg)
+	if err != nil {
+		return nil, fmt.Errorf("init clientset for %s: %w", c.Name, err)
+	}
+	return &Client{Name: c.Name, cfg: restCfg, cs: cs}, nil
+}
+
+// restConfigForCluster 优先用配置里的 kubeconfig；kubeconfig 为空时回落集群内身份
+// （ServiceAccount + kubernetes.default.svc），这样服务自己跑在集群里也不用挂证书。
+func restConfigForCluster(c ClusterConfig) (*rest.Config, error) {
+	if strings.TrimSpace(c.Kubeconfig) == "" {
+		restCfg, err := rest.InClusterConfig()
+		if err != nil {
+			return nil, fmt.Errorf("in-cluster config for %s（kubeconfig 为空且不在集群内）: %w", c.Name, err)
+		}
+		return restCfg, nil
+	}
 	rules := clientcmd.NewDefaultClientConfigLoadingRules()
 	rules.ExplicitPath = c.Kubeconfig
 	overrides := &clientcmd.ConfigOverrides{}
@@ -114,12 +136,7 @@ func newClient(c ClusterConfig) (*Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("load kubeconfig for %s: %w", c.Name, err)
 	}
-	restCfg.Timeout = 15 * time.Second
-	cs, err := kubernetes.NewForConfig(restCfg)
-	if err != nil {
-		return nil, fmt.Errorf("init clientset for %s: %w", c.Name, err)
-	}
-	return &Client{Name: c.Name, cfg: restCfg, cs: cs}, nil
+	return restCfg, nil
 }
 
 // ServerAddress 返回 API Server 地址（用于展示，不含凭据）。

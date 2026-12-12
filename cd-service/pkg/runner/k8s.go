@@ -101,13 +101,17 @@ func (r *K8sRunner) StopContainer(ctx context.Context, name string) error {
 // loadImage 把本地 Docker 里的镜像灌进 kind 节点。
 // kind load docker-image 在多架构清单上会报 content digest not found，
 // 这里直接 docker save | ctr images import，语义相同且稳定。
+//
+// 服务跑在 Windows 宿主上时经 wsl 进 WSL 执行；服务跑在集群里（Pod 内）时
+// WSLDistro 为空，直接在容器里执行，docker 走挂进来的宿主 dockerd socket。
 func (r *K8sRunner) loadImage(ctx context.Context, image string) error {
 	script := fmt.Sprintf("docker save %s | docker exec -i %s ctr -n k8s.io images import -", shellQuote(image), shellQuote(r.KindNode))
-	args := []string{"-e", "sh", "-lc", script}
+	var cmd *exec.Cmd
 	if r.WSLDistro != "" {
-		args = append([]string{"-d", r.WSLDistro}, args...)
+		cmd = exec.CommandContext(ctx, "wsl", "-d", r.WSLDistro, "-e", "sh", "-lc", script)
+	} else {
+		cmd = exec.CommandContext(ctx, "sh", "-lc", script)
 	}
-	cmd := exec.CommandContext(ctx, "wsl", args...)
 	cmd.Dir = r.WorkDir
 	out, err := cmd.CombinedOutput()
 	if err != nil {

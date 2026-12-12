@@ -1,0 +1,68 @@
+# cd-service 的集群内配置（ConfigMap 形式）。
+#
+# 与 conf/config.yaml 的差异全部来自「服务从 Windows 宿主搬进 kind」：
+#   - 源码 checkout 落 /work（Pod 内 emptyDir），不再是 D:\fastarch
+#   - Docker Engine 走挂进 Pod 的宿主 socket：unix:///var/run/docker.sock
+#   - 集群凭据用 ServiceAccount（kubeconfig 留空 → InClusterConfig）
+#   - 健康检查直连工作负载的 Service DNS（verify_in_cluster）
+#   - MySQL / IAM 仍在 Windows 宿主，走 172.28.16.1；Gitea 在 WSL docker 里，走 172.17.0.1
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cd-config
+  namespace: fastarch-platform
+  labels:
+    app: cd
+    app.kubernetes.io/managed-by: fastarch-cd
+data:
+  config.yaml: |
+    database:
+      # 口令由 Pod 环境变量 MYSQL_PASSWORD 注入（conf 里做 ${VAR} 严格展开）
+      dsn: "root:${MYSQL_PASSWORD}@tcp(172.28.16.1:3306)/cd_dev?charset=utf8mb4&parseTime=True&loc=Local"
+
+    server:
+      work_dir: "/work"
+
+    source:
+      provider: "gitea"
+      api_base: "http://172.17.0.1:3000/api/v1"
+      api_timeout_seconds: 20
+      git_bin: "git"
+      depth: 1
+      token: ""
+
+    runtime:
+      cli: "k8s"
+      registry_mirror: "docker.1ms.run"
+      image_prefix: "cicd"
+      base_image: "docker.1ms.run/library/nginx:alpine"
+      command_timeout_seconds: 300
+
+    grpc:
+      # 集群内用 Service 暴露，绑 0.0.0.0
+      addr: "0.0.0.0"
+      port: 9094
+
+    http:
+      addr: "0.0.0.0"
+      port: 8085
+      endpoint: "127.0.0.1:9094"
+
+    control:
+      application_id: 5
+      application_code: "cd"
+      application_name: "持续交付平台"
+      iam_addr: "172.28.16.1:9090"
+      docker_host: "unix:///var/run/docker.sock"
+      clusters:
+        - name: "local-kind"
+          # 空 → rest.InClusterConfig()，用 Pod 的 ServiceAccount
+          kubeconfig: ""
+          context: ""
+          default: true
+      ingress_domain: "fastarch.local"
+      ingress_port: 18080
+      kind_node: "dev-control-plane"
+      # 空 → 镜像导入直接在本容器里执行（docker 走挂进来的 socket），不再经 wsl
+      wsl_distro: ""
+      verify_in_cluster: true

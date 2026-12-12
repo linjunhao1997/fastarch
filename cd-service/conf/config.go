@@ -80,6 +80,9 @@ type ControlConfig struct {
 	KindNode string `yaml:"kind_node"`
 	// WSL 发行版名，kind 节点在 WSL 的 Docker 里时需要。
 	WSLDistro string `yaml:"wsl_distro"`
+	// 服务自己跑在集群里时置 true：健康检查不再回环到宿主入口端口，
+	// 而是直连 <工作负载>.<命名空间>.svc.cluster.local:<container_port>。
+	VerifyInCluster bool `yaml:"verify_in_cluster"`
 }
 
 // ClusterConfig 是一个 K8s 集群的接入配置；Kubeconfig 只在服务端使用，不下发前端。

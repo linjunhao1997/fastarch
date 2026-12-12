@@ -757,6 +757,18 @@ func (m *Manager) deploySpec(p model.Pipeline, e model.Environment, version, ima
 // verifySpec 按运行时组装健康检查：K8s 经统一入口、按 Host 头回源到对应应用。
 func (m *Manager) verifySpec(p model.Pipeline, e model.Environment) runner.VerifySpec {
 	if m.k8sRuntime() {
+		// 服务自己就在集群里：直连工作负载的 Service DNS，不绕宿主入口。
+		if m.cfg.Control.VerifyInCluster {
+			port := p.ContainerPort
+			if port <= 0 {
+				port = 80
+			}
+			return runner.VerifySpec{
+				URL: fmt.Sprintf("http://%s.%s.svc.cluster.local:%d%s",
+					containerName(p.Code, e.Code), "fastarch-"+e.Code, port, p.HealthPath),
+				Timeout: 20 * time.Second,
+			}
+		}
 		port := m.cfg.Control.IngressPort
 		if port <= 0 {
 			port = 80

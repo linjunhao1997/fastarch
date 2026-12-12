@@ -427,11 +427,75 @@ curl.exe -H "Host: fastarch-pipline.fastarch.local" http://127.0.0.1:18080/versi
 | `control.ingress_domain` | 入口域名后缀，默认 `fastarch.local` |
 | `control.ingress_port` | 入口端口，本机用 `18080`（= kind 节点 80 的宿主映射，无额外转发层） |
 | `control.kind_node` | kind 节点容器名，非空时发布前把镜像 `docker save \| ctr import` 灌进节点 |
-| `control.wsl_distro` | WSL 发行版名，kind 节点在 WSL 的 Docker 里时需要 |
+| `control.wsl_distro` | WSL 发行版名：服务在 Windows 宿主上时填（经 `wsl` 进 WSL 执行）；**服务在集群内时留空**，直接在本容器执行 |
+| `control.verify_in_cluster` | `true` 时健康检查直连 `<工作负载>.<命名空间>.svc.cluster.local:<container_port>`，不再绕宿主入口 |
 
 发布日志里能看到 `[deploy] 导入镜像到节点 …`、`[deploy] 入口 http://<host>:<port>/`，
-健康校验走 `[verify] GET http://127.0.0.1:<ingress_port><health_path>` + Host 头。
+健康校验在宿主形态走 `[verify] GET http://127.0.0.1:<ingress_port><health_path>` + Host 头，
+在集群形态走 `[verify] GET http://<workload>.<ns>.svc.cluster.local:<port><health_path>`。
 回滚与失败自动恢复同样走 `Deploy`，只是换成上一版镜像，Deployment 会滚动更新。
+
+## 把 cd-service 自己搬进集群（docker.sock 方案）
+
+宿主形态下 webhook 是「Gitea → `172.28.16.1:18085`」，cd-service 作为 Windows 进程
+在集群外遥控。搬进集群后整条链路（webhook、`/cd` 接口）都在集群网络里跑：
+
+```text
+Gitea 容器 → http://172.17.0.1:18080/api/webhooks/git/<pipeline>
+          → kind 节点 80 → ingress-nginx → 按 path `/api/webhooks/` → Service cd:8085 → Pod
+控制台 nginx → /cd/ → http://cd.fastarch-platform.svc.cluster.local:8085
+```
+
+**为什么必须挂宿主 docker socket**：kind 节点里只有 containerd，**没有 dockerd、也没有
+docker CLI**，而节点的 containerd socket 在节点容器的 `/run` 下、宿主文件系统看不到。
+所以集群里既构建不了镜像，也没法把镜像灌进节点。做法是：
+
+```text
+WSL dockerd 的 /var/run/docker.sock
+  → kind-config 的 extraMounts 挂进节点容器
+  → cd Pod 再 hostPath 二次挂进 /var/run/docker.sock
+  → Pod 里 docker CLI 既能 build，也能 `docker exec dev-control-plane ctr import`
+```
+
+一条 socket 解决三件事：构建、镜像入库、镜像灌进节点（节点容器本身也是这个 dockerd 管的）。
+
+部署步骤：
+
+```powershell
+# 1. 集群侧要有一份 socket 挂载（kind-config extraMounts，改完需重建集群）
+#    D:\wsl\k8s-kind\kind-config.yaml → extraMounts 含 /var/run/docker.sock
+
+# 2. 镜像：交叉编译 + 打镜像 + 灌进节点（Pod 自己也从这个镜像起，先灌再 apply）
+cd cd-service
+$env:GOOS="linux"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"; go build -o bin/cd-service-linux .
+docker build -t airepo/fastarch-cd:1 .
+docker save airepo/fastarch-cd:1 | docker exec -i dev-control-plane ctr -n k8s.io images import -
+
+# 3. 口令/token 走 Secret（不进仓库）
+kubectl -n fastarch-platform create secret generic cd-secrets `
+  --from-literal=MYSQL_PASSWORD=<db 口令> --from-literal=CD_GIT_TOKEN=<gitea 只读 token>
+
+# 4. 配置 + 工作负载（SA/ClusterRole/Deployment/Service/Ingress）
+kubectl apply -f deploy\cd-config.yaml -f deploy\cd-app.yaml
+
+# 5. 宿主进程下线，webhook 指向集群入口
+Stop-Process -Name cd-service -Force
+```
+
+必须同步改的外部项：
+
+| 项 | 值 | 原因 |
+| --- | --- | --- |
+| Gitea hook URL | `http://172.17.0.1:18080/api/webhooks/git/fastarch-pipline` | 经 ingress 进集群；`172.17.0.1` 是 WSL 的 docker0 网关（Gitea 容器可达），**不能写 `127.0.0.1`** |
+| Gitea compose 端口 | `3000:3000`（原来 `127.0.0.1:3000:3000`） | Pod 要能 clone 仓库、调 API |
+| 流水线 `repo_url` | `http://172.17.0.1:3000/admin/fastarch.git` | Pod 里 `127.0.0.1` 是它自己 |
+| 流水线 `build_context` | `cd-service/examples/demo-web` | 容器是 Linux，反斜杠路径不认 |
+| IAM `grpc.addr` | `0.0.0.0` | Pod 经 `172.28.16.1:9090` 判权，绑回环到不了 |
+| MySQL 账号 | 需有 `'root'@'%'`（或等价远端账号） | 否则报 `Access denied for user 'root'@'<WSL-IP>'` |
+| 控制台 `nginx.conf` 的 `/cd/` | `http://cd.fastarch-platform.svc.cluster.local:8085` | 改完要重打 console 镜像 |
+
+安全边界：Pod 挂 `docker.sock` 等于容器内拿到 WSL 宿主 root，仅适用于本机开发/
+单机演示；正式环境应改成集群内 registry + kaniko/BuildKit，让镜像直接 push/pull。
 
 ## 本机一体化入口（控制台 + 应用同一个 18080）
 
@@ -446,8 +510,8 @@ Deployment 跑在集群里；nginx 负责托管 SPA 并反代各服务 API。两
 启动顺序（本机）：
 
 ```powershell
-# 1. IAM：gRPC 9090 + HTTP 0.0.0.0:18081
-#    （8080 在 Windows 保留段；0.0.0.0 是为了让集群里的控制台容器反代得到）
+# 1. IAM：gRPC 0.0.0.0:9090 + HTTP 0.0.0.0:18081
+#    （8080 在 Windows 保留段；绑 0.0.0.0 是为了让集群里的 console / cd 容器访问得到）
 Copy-Item iam-service\conf\config.yaml .tmp\iam-config.yaml   # 把 ${MYSQL_PASSWORD} 换成真实口令
 .\tmp\run\iam-service.exe grpc -c .tmp\iam-config.yaml
 .\tmp\run\iam-service.exe http -c .tmp\iam-config.yaml
@@ -458,14 +522,20 @@ npm ci; npm run build
 docker build -t airepo/fastarch-console:1 .
 docker save airepo/fastarch-console:1 | docker exec -i dev-control-plane ctr -n k8s.io images import -
 
-# 3. 部署控制台（Deployment + Service + Ingress）
-kubectl --context kind-dev apply -f deploy\console-app.yaml
+# 3. cd-service 镜像（集群内跑构建与发布，见上一节）
+cd ..\..\cd-service
+$env:GOOS="linux"; $env:GOARCH="amd64"; $env:CGO_ENABLED="0"; go build -o bin/cd-service-linux .
+docker build -t airepo/fastarch-cd:1 .
+docker save airepo/fastarch-cd:1 | docker exec -i dev-control-plane ctr -n k8s.io images import -
+
+# 4. 部署控制台 + cd（Deployment + Service + Ingress）
+kubectl --context kind-dev apply -f deploy\console-app.yaml -f deploy\cd-config.yaml -f deploy\cd-app.yaml
 ```
 
-nginx 侧的反代上游集中在 `frontend-service/admin-web/nginx.conf`：IAM 走
-`172.28.16.1:18081`，cd 走 `18085`，sender/flow/home 分别是 `8081/8082/8083`
-（都是 Windows 宿主上的服务，宿主 IP 变了改这一处）。前端只在本地开发时才用
-`npm run dev`，那时用 `IAM_BASE` 覆盖 IAM 地址（默认仍是 8080）。
+nginx 侧的反代上游集中在 `frontend-service/admin-web/nginx.conf`：cd 已经进集群，
+走 `cd.fastarch-platform.svc.cluster.local:8085`；IAM / sender / flow / home 仍在
+Windows 宿主，走 `172.28.16.1` 的 `18081/8081/8082/8083`（宿主 IP 变了改这一处）。
+前端只在本地开发时才用 `npm run dev`，那时用 `IAM_BASE` 覆盖 IAM 地址（默认仍是 8080）。
 
 hosts（管理员 PowerShell，一条一次）：
 
@@ -486,6 +556,11 @@ Add-Content "$env:windir\System32\drivers\etc\hosts" "127.0.0.1 fastarch-pipline
 | 健康检查失败 | 运行详情里看 `[verify] GET …` 的 HTTP 状态；确认容器内 `/healthz` 可访问 |
 | 409 环境有发布会话 | 等当前运行结束；若进程异常退出，重启 `serve`/`grpc` 会自动清理遗留运行 |
 | Webhook 401 | 检查仓库 Secret 与 `t_pipeline.webhook_secret` 是否一致、签名头是否对应平台 |
+| 集群内 Pod 报 `docker: not found` | 镜像里没装 docker CLI，或没挂 `/var/run/docker.sock`（`deploy/cd-app.yaml` 的 volume） |
+| 集群内报 `permission denied /var/run/docker.sock` | kind 节点没挂宿主 socket → 检查 `kind-config.yaml` 的 extraMounts，改完要重建集群 |
+| 报 `Access denied for user 'root'@'172.x.x.x'` | MySQL 缺远端账号，补 `'root'@'%'` 或改用专用账号 |
+| 报 `dial tcp 172.17.0.1:3000: connection refused` | Gitea compose 只绑了 `127.0.0.1`，改成 `3000:3000` 后 `docker compose up -d` |
+| 构建报上下文不存在 | Pod 是 Linux：`build_context` 必须用正斜杠，且是仓库内相对路径 |
 
 ## 安全说明
 
@@ -503,13 +578,14 @@ Add-Content "$env:windir\System32\drivers\etc\hosts" "127.0.0.1 fastarch-pipline
 
 - 进程形态：`cd-service serve` 一次拉起两个监听；也可 `grpc` / `http` 单独起
   （拆分仅用于调试：发布执行的环境互斥锁在进程内，发起与审批应落在同一 `serve` 进程）
-  - gRPC：`127.0.0.1:9094`
-  - gateway（前端与 Webhook 都走这里）：`127.0.0.1:8085`
-- 运行时连接（`conf/config.yaml` 的 `control` 段）
-  - Docker：`docker_host: tcp://127.0.0.1:2375`（WSL2 里 dockerd 暴露 TCP，仅本机开发用；
-    等价于本机 root 权限，不要对公网开放）
-  - K8s：`clusters[]` 每项一份 kubeconfig；本机 kind 用
-    `D:\wsl\k8s-kind\kubeconfig-dev.yaml`（context `kind-dev`）
+  - gRPC：宿主形态 `127.0.0.1:9094`；集群形态 `0.0.0.0:9094`（Service `cd:9094`）
+  - gateway（前端与 Webhook 都走这里）：宿主 `127.0.0.1:8085`；集群 `0.0.0.0:8085`
+- 运行时连接（`control` 段）
+  - Docker：宿主形态 `tcp://127.0.0.1:2375`；集群形态 `unix:///var/run/docker.sock`
+    （挂宿主 socket，等价于本机 root 权限，只能用于本机开发）
+  - K8s：`clusters[]` 每项一份 kubeconfig；**kubeconfig 为空时回落
+    `rest.InClusterConfig()`**（用 Pod 的 ServiceAccount，权限见 `deploy/cd-app.yaml`
+    的 ClusterRole）
 - 能力面
   - 容器：列表/详情/启停/重启/删除、日志跟随（TTY 与非 TTY 两种流）、一次性 exec
   - 镜像：列表/删除、以宿主目录为上下文的流式 `docker build`
