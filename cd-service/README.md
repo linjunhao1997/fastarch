@@ -21,12 +21,15 @@ CICD 是面向小团队的轻量持续交付平台：Git push / tag 自动触发
 
 ## 快速开始
 
+> 本节为**本地调试**流程（Windows 宿主形态），属 `docs/ci/local-ci-wsl2.md` §2 注记的运行形态例外；
+> 构建、单测与验收证据仍必须在 WSL2 内经 `scripts/ci-wsl2.sh` 产出。
+
 前置：MySQL 可连、Docker Engine 可连（`control.docker_host`，WSL2 下把 dockerd 暴露到
 `127.0.0.1:2375`）、`git` 可用、Go 1.23+、IAM gRPC（默认 `127.0.0.1:9090`）可连。
 
 ```powershell
-# 1. 建库
-mysql -uroot -pmysql12345678 -e "CREATE DATABASE IF NOT EXISTS cd_dev DEFAULT CHARSET utf8mb4"
+# 1. 建库（口令经 MYSQL_PASSWORD 环境变量注入，勿明文写进文档/脚本）
+mysql -uroot -p"$env:MYSQL_PASSWORD" -e "CREATE DATABASE IF NOT EXISTS cd_dev DEFAULT CHARSET utf8mb4"
 
 # 2. 编译与启动（在 cd-service 目录）
 go build -o ..\.tmp\cd-service.exe .
@@ -35,10 +38,10 @@ go build -o ..\.tmp\cd-service.exe .
 # 3. 自检（gateway 健康检查）
 curl.exe -i http://127.0.0.1:8085/healthz
 
-# 4. IAM 登录拿 Cookie（浏览器/Cookie 容器均可）
+# 4. IAM 登录拿 Cookie（浏览器/Cookie 容器均可；IAM HTTP 本机默认 18081）
 curl.exe -c ck.txt -H "Content-Type: application/json" `
   -d "{\"identifier\":\"admin\",\"password\":\"admin123\"}" `
-  http://127.0.0.1:8080/authentication/password-auth
+  http://127.0.0.1:18081/authentication/password-auth
 curl.exe -b ck.txt http://127.0.0.1:8085/cd/pipelines
 ```
 
@@ -62,7 +65,8 @@ curl.exe -b ck.txt http://127.0.0.1:8085/cd/pipelines
   `build_context` 是仓库内相对路径，不能是绝对路径、不能含 `..`；端口 1–65535；
   `health_path` 为空按 `/healthz`、非空必须以 `/` 开头；版本策略仅 `commit|tag`；
   Webhook 密钥非空时至少 16 位。
-- 运行阶段写入 `t_run_stage`（`build/approval/deploy/verify/rollback`），
+- 运行阶段写入 `t_run_stage`（主链 `checkout/build/push/deploy/verify`，另有
+  `approval/rollback` 阶段行，见「阶段拆分与产物台账」节；常量定义在 `pkg/model/model.go`），
   阶段日志按开始偏移量切片；`t_run.log` 仍保留完整日志。旧运行没有阶段行，
   详情返回空 `stages`，页面回退显示“历史运行 + 完整日志”。
 
@@ -731,8 +735,8 @@ Pod 访问这两个依赖走 `172.17.0.1`（WSL 的 docker0 网关），不是 `
 安装目录    ~/harbor-install/harbor   （compose + harbor.yml，仓库副本 deploy/deps/harbor.yml）
 数据目录    ~/fastarch-data/harbor    （database / redis / registry / job_logs / secret / log，全部 bind mount）
 项目        fastarch（私有）
-推送账号    robot$fastarch+cd，口令在 ~/harbor-robot.txt；集群里对应 Secret harbor-pull
-管理账号    admin / Fastarch2026Harbor（生产必须换）
+推送账号    robot$fastarch+cd，口令在 ~/harbor-robot.txt（不入仓）；集群里对应 Secret harbor-pull
+管理账号    admin，口令保存在本机私密文件（不入仓；曾入仓的旧口令已废弃，生产必须轮换）
 ```
 
 **三处信任配置**，缺一处就 push 不上去或节点拉不下来：
@@ -855,7 +859,7 @@ Add-Content "$env:windir\System32\drivers\etc\hosts" "127.0.0.1 fastarch-pipline
 - 进程形态：`cd-service serve` 一次拉起两个监听；也可 `grpc` / `http` 单独起
   （拆分仅用于调试：发布执行的环境互斥锁在进程内，发起与审批应落在同一 `serve` 进程）
   - gRPC：宿主形态 `127.0.0.1:9094`；集群形态 `0.0.0.0:9094`（Service `cd:9094`）
-  - gateway（前端与 Webhook 都走这里）：宿主 `127.0.0.1:8085`；集群 `0.0.0.0:8085`
+  - gateway（前端与 Webhook 都走这里）：默认 `0.0.0.0:8085`（让 WSL 容器能回调 Webhook；仅本机使用可收紧回 `127.0.0.1:8085`）
 - 运行时连接（`control` 段）
   - Docker：宿主形态 `tcp://127.0.0.1:2375`；集群形态 `unix:///var/run/docker.sock`
     （挂宿主 socket，等价于本机 root 权限，只能用于本机开发）

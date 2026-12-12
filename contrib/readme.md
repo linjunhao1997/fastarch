@@ -2,17 +2,13 @@
 
 工具集与各服务共用的启动基础设施（独立 Go module：`github.com/linjunhao1997/contrib`）。
 
-## 代码生成器
+## 代码生成器（已弃用）
 
-GORM MySQL Repository 代码生成器，根据模型接口自动生成 repository 实现：
+历史的 GORM MySQL Repository 代码生成器（`go run main.go gorm_mysql_repository ...`）**已弃用，勿再调用**：列名常量 `*_generated.go` 改为各服务手工维护（改字段随手同步），见根 `README.md` §6.1。
 
-```bash
-go run main.go gorm_mysql_repository -i <interface_file_path> -m <model_file_path>
-```
+## 服务启动基础设施与通用能力
 
-## 服务启动基础设施
-
-各微服务共用的配置加载、命令引导、资源初始化与服务启停能力。新服务接入示例见 `iam-service`。
+各微服务共用的配置加载、命令引导、资源初始化、服务启停与菜单/字典/判权能力。最简骨架见 `iam-service`；**新宿主服务接入以 `sender-service` 为实战蓝本**（根 `README.md` §七）。
 
 | 包 | 用途 |
 |---|---|
@@ -22,6 +18,10 @@ go run main.go gorm_mysql_repository -i <interface_file_path> -m <model_file_pat
 | `pkg/cache` | Redis 客户端助手 `NewRedis(addr)` |
 | `pkg/server/grpcserver` | gRPC 服务组装：默认拦截器链（Recovery + Validation + 业务错误 ErrorInfo + 可选 gorm 错误映射，来自 `idl/lib/grpclib`）、监听、Serve、信号驱动的 GracefulStop（10s 超时强杀）。选项：`WithErrorDomain(服务名)` 业务错误码透传、`WithGormErrorMapping()` 记录不存在→404 |
 | `pkg/server/httpserver` | grpc-gateway mux 组装（header matcher / metadata 来自 `idl/lib/gwlib`）与 HTTP 优雅启停（`http.Server.Shutdown`） |
+| `pkg/authz` | 入站判权薄客户端：透传 JWT 调 IAM `CheckPermission`，以 IAM 判定为唯一授权来源（ADR-0005） |
+| `pkg/menu` / `pkg/dict` | 每服务自持的菜单/字典通用能力，宿主差异经 Config 钩子注入（ADR-0001/0003/0004） |
+| `pkg/bizerr` | contrib 通用能力使用的业务错误定义 |
+| `pkg/gen` / `pkg/visitor` | 历史列名常量生成器及其 AST 辅助（已弃用，见上） |
 
 ### 新服务怎么接
 

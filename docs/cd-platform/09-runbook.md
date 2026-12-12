@@ -1,5 +1,7 @@
 # CICD 运行手册（Phase 2）
 
+> ⚠️ **已失效，仅作历史存档**。本手册描述的是「独立控制台 8084 + Basic Auth + wslc 运行时 + 5 张表」时代的形态。cd-service 现已重构为：gRPC 9094 + gateway 8085、API 前缀 `/cd/*`、控制台并入 admin-web `/cd`（无独立登录页/Basic/`cicd_session`/`?sso=1`）、IAM 权限码判权（应用 code=`cd`、id=5）、docker/k8s 运行时、12 张表、启动需 `serve` 子命令、发布为 checkout/build/push/deploy/verify 五阶段 + 产物台账。**现行运维一律以 [cd-service/README.md](../../cd-service/README.md) 为准。**
+
 - 版本：v1.0
 - 日期：2026-11-22
 - 适用对象：接手 CICD 的研发/运维工程师

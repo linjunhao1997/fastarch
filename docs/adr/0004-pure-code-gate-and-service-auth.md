@@ -1,3 +1,7 @@
+---
+status: accepted
+---
+
 # 菜单纯码门槛（角色绑定退役）+ 服务间鉴权用 AK/SK 服务账号
 
 两项裁决，简化菜单可见性与服务间调用。
@@ -19,7 +23,7 @@ B 之下码门槛已按权限控显隐：有码的菜单已被限制到持码用
 
 曾为 sender 查 IAM 角色新建 `iam.v1.FederationService`（app_id+secret 自鉴权）。**已回滚**——过度工程：
 
-- IAM 已有角色查询接口（GetRole/ListRoles/GetAccount）；AK/SK（specs/009）已是现成的机器间鉴权。
+- IAM 已有角色查询接口（GetRole/ListRoles/GetAccount）；AK/SK（原 specs/009，specs 目录已删除；签名规范经 git 历史定位，见 `iam-service/readme.md`）已是现成的机器间鉴权。
 - 服务间调用走**服务账号模式**：IAM 建 service-account 用户（如 `sender-service`），授所需码，发 AK/SK；调用方签名 → 现有拦截器签名分支验签 → 按服务账号快照判权 → 调现有接口。零新鉴权 machinery、零新契约。
 - 纯码门槛后菜单已不需要角色查询；AK/SK 服务账号留给真正需要的跨服务调用（如 sender 取用户联系方式、第二步通知互调）。
 

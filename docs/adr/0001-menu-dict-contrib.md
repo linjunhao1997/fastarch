@@ -1,4 +1,10 @@
+---
+status: accepted
+---
+
 # 菜单/字典抽为 contrib 通用能力，每服务嵌入自持
+
+> 条款修订注记：①「契约仍共享 iam.v1.MenuService/DictService」已被 ADR-0003 修订为消息共享 `common.menu.v1/common.dict.v1` + service 每服务自持；②「菜单授权推导（勾菜单=授码）」已被 ADR-0002 废除、ADR-0004 连角色绑定一起退役（纯码门槛，`t_r_role_menu` 删表）；③「联邦路由推迟设计」已由 ADR-0003 的路径前缀路由落定；④当前宿主为 iam/sender/cd/flow/home 五个服务。
 
 菜单（t_menu + t_r_role_menu）与字典（t_dict_type/t_dict_item）的实现从 iam-service 抽到 `contrib`（model + pkg/menu + pkg/dict + pkg/bizerr），契约仍共享 `iam.v1.MenuService/DictService`。每个应用服务嵌入 contrib 即获得自己的菜单/字典能力，数据在自己库里；IAM 当前是宿主之一，不再是"替所有应用管菜单/字典"的平台方。
 

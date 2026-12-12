@@ -17,6 +17,8 @@
 | WSL2（Ubuntu-24.04） | 构建、单测、启动服务、QA 测试 | 把 Windows `localhost` 的测试结果当证据 |
 | flow-service MCP | 任务、角色、工件入库 | 用本地文件代替 `content_md` 工件 |
 
+> **cd-service 运行形态例外（2026-12-13 裁决）**：因 Git Webhook 需从 WSL/容器网络回调宿主机、构建依赖本机 Docker Engine / kind 集群，cd-service 的**本地调试运行**允许在 Windows 宿主或集群内进行（见 `cd-service/README.md`）。例外仅限运行形态——cd-service 的构建、单测与一切验收证据仍以本规范为准，必须由 WSL2 内 `scripts/ci-wsl2.sh` 产出。
+
 ## 3. 标准流程
 
 ```text
@@ -57,7 +59,7 @@ wsl.exe -d Ubuntu-24.04 --cd "<项目根目录>" -- bash -lc './scripts/ci-wsl2.
 服务必须在 WSL2 内启动。测试也在 WSL2 内执行：
 
 ```bash
-wsl.exe -d Ubuntu-24.04 -- bash -lc 'curl -i http://127.0.0.1:8084/healthz'
+wsl.exe -d Ubuntu-24.04 -- bash -lc 'curl -i http://127.0.0.1:8085/healthz'
 ```
 
 `test_report` 必须写清楚：
@@ -68,7 +70,7 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'curl -i http://127.0.0.1:8084/healthz'
 - `command`：实际执行的命令；
 - `output`：状态码/关键响应摘要。
 
-Windows 侧 `Invoke-RestMethod http://localhost:8084/...` 只能用于人工排查，不能作为验收证据。
+Windows 侧 `Invoke-RestMethod http://localhost:8085/...` 只能用于人工排查，不能作为验收证据。
 
 ## 6. 当前 WSL2 前置条件
 

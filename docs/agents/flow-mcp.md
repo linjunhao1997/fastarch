@@ -93,7 +93,7 @@ boss：确认所有直接子任务已结束 → `close_task(task_id=根, summary
 - 被问角色：`my_questions` 看 open 问题 → `answer_question` 选选项或写结论。
 - `answer_kind=evidence`：`evidence` 字段必须是合法证据（commit SHA / 工单号 / 部署单 / 文档链接），否则 3001001 / 3001023；CI run id 写在 `text`。
 - 父任务有未闭环问题时，下游 `create_task` 返回 3001033；问题闭环后才能建子任务。
-- 问题最多向上 escalate 3 层；`reopen_question` 仅原提问人或 boss 可用。
+- 问题最多经 `escalate_question(question_id, to_role_code, body, options)` 向上升级 3 层；`reopen_question` 仅原提问人或 boss 可用。
 
 ## 6. 合并门禁
 
