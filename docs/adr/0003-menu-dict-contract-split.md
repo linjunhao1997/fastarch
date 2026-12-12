@@ -1,3 +1,7 @@
+---
+status: accepted
+---
+
 # 菜单/字典契约重构：消息共享 common.menu.v1/common.dict.v1，service 每服务自持，路径前缀路由
 
 菜单/字典的**消息**迁到中性共享包 `common.menu.v1` / `common.dict.v1`；**service 定义每服务自持**（`iam.v1.MenuService`、`order.v1.MenuService`…），引用共享消息，HTTP 路径以各自服务码为前缀（`/iam/menu/…`、`/order/menu/…`）写进各自 proto 注解。多宿主按 URL 路径前缀路由（vite/nginx），URL 与 proto 注解一致。修订 ADR 0001"契约共享 iam.v1.MenuService/DictService"条款。

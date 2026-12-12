@@ -1,5 +1,7 @@
 # 企业首页展示后台 · 发布方案（release_plan）
 
+> ⚠️ **历史记录（2026-11-22），勿作现行发布流程复用**：本文的 Windows 本地 `go build` / `go run` / `pnpm dev` 发布步骤早于同日稍后生效的 WSL2 CI 契约——现行发布一律按 `AGENTS.md` + `docs/ci/local-ci-wsl2.md`（WSL2 跑 `scripts/ci-wsl2.sh`，部署只取 `.ci/<run-id>/` 产物）。文中 IAM HTTP 8080 现行为 18081。
+
 ## 1. 发布物
 
 | 组件 | 内容 | 端口 |

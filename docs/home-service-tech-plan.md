@@ -1,5 +1,7 @@
 # 企业首页展示后台 · 技术方案（tech_plan）
 
+> ⚠️ **历史记录（2026-11-22 交付），与现行实现的已知偏差**：① 数据隔离按 ADR-0010 改为 `namespace_id`（迁移 000003，唯一键 `uk_t_homepage_ns`），「按 application_id 查单行」已废止；② 业务错误码实际为 **2002xxx**（本文 3002xxx 有误，以 `home-service/pkg/service/service_error.go` 为准）；③ `GetPublishedHomepage` 实为**公开读**（authOnly，无需登录/权限码），以 code-change/test-report 与代码为准；④ `preferredAppCode` 机制未保留（已从前端删除）；⑤ 迁移 000002（发布快照 t_homepage_release）与 000003（namespace）已存在，「000002 可留空占位」过时；⑥ 二期已新增 `GET /home/homepage/releases` 与 `POST /home/homepage/releases/{version}/rollback` 两个 RPC（见 `idl/proto/home/homepage.proto`）。
+
 ## 1. 总体架构
 
 沿用仓库的 IDL 驱动微服务模板，新增第 4 个宿主 `home-service`：

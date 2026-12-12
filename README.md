@@ -1,14 +1,14 @@
 # FastArch 微服务脚手架
 
-基于 Go + React 的微服务工程模板，IDL 驱动（Protobuf → gRPC + grpc-gateway + OpenAPI），业务按 DDD 分层组织。内置首个业务服务 **iam-service**（身份与权限管理），新服务（如 sender-service）按照统一模板接入即可。
+基于 Go + React 的微服务工程模板，IDL 驱动（Protobuf → gRPC + grpc-gateway + OpenAPI），业务按 DDD 分层组织。已落地业务服务：**iam-service**（身份与权限，首个服务/模板）、**sender-service**（消息中心，第二宿主蓝本）、**flow-service**（任务工作台）、**home-service**（企业官网首页）、**cd-service**（持续交付 + 容器/K8s 管控面），新服务按照统一模板接入即可。
 
-> 各模块更细的说明见：[iam-service/readme.md](iam-service/readme.md) · [idl/readme.md](idl/readme.md) · [contrib/readme.md](contrib/readme.md)
+> 各模块更细的说明见：[iam-service/readme.md](iam-service/readme.md) · [idl/readme.md](idl/readme.md) · [contrib/readme.md](contrib/readme.md) · [cd-service/README.md](cd-service/README.md)
 
 ## 一、总体架构
 
 ```
 ┌───────────────────────────────────────────────────────────────┐
-│  前端 frontend-service/admin-web :5173                          │
+│  前端 frontend-service/admin-web :4173                          │
 │  React 19 + Ant Design + Vite + TS                            │
 │  按 <服务前缀> 代理 → /account /authorization /sender ...      │
 └──────────────────────────┬────────────────────────────────────┘
@@ -30,16 +30,20 @@
               └─────────────────────────┘
 ```
 
-**仓库 = 3 个 Go module + 1 个前端**
+**仓库 = 7 个 Go module + 1 个前端**
 
 | 目录 | module | 职责 |
 |---|---|---|
 | `idl/` | `idl`（对外名 `github.com/linjunhao1997/idl`） | **接口层**：proto 定义 + 生成的 pb/gateway/swagger 代码 + 公共拦截器库（`lib/grpclib`、`lib/gwlib`） |
-| `contrib/` | `github.com/linjunhao1997/contrib` | **共享基础设施**：配置加载、cobra 应用引导、grpcserver/httpserver 组装、MySQL/Redis 助手、代码生成器 |
-| `iam-service/` | `iam-service` | 业务服务（每个业务服务一个这样的目录） |
-| `frontend-service/admin-web/` | — | React 管理前端（IAM + sender 等宿主） |
+| `contrib/` | `github.com/linjunhao1997/contrib` | **共享基础设施**：配置加载、cobra 应用引导、grpcserver/httpserver 组装、MySQL/Redis 助手、菜单/字典通用能力、入站判权薄客户端 |
+| `iam-service/` | `iam-service` | 身份与权限（gRPC :9090 / HTTP :18081） |
+| `sender-service/` | `sender-service` | 消息中心（:9091 / :8081） |
+| `flow-service/` | `flow-service` | 任务工作台 + flow MCP（:9092 / :8082） |
+| `home-service/` | `home-service` | 企业官网首页（:9093 / :8083） |
+| `cd-service/` | `cd-service` | 持续交付 + 容器/K8s 管控面（:9094 / :8085，详见 [cd-service/README.md](cd-service/README.md)） |
+| `frontend-service/admin-web/` | — | React 管理前端（iam / sender / flow / home / cd 五个控制台） |
 
-依赖方向：`iam-service → idl + contrib`，`contrib → idl`，均通过 `replace ../` 指向本地。**idl 被所有服务依赖，contrib 被所有服务复用，业务服务之间不互相依赖**（需要跨服务调用走 gRPC）。
+依赖方向：`业务服务 → idl + contrib`，`contrib → idl`，均通过 `replace ../` 指向本地。**idl 被所有服务依赖，contrib 被所有服务复用，业务服务之间不互相依赖**（需要跨服务调用走 gRPC）。
 
 ## 二、DDD 分层映射
 
@@ -51,7 +55,7 @@
 | 应用层（Application） | `iam-service/pkg/service/*_service.go` | 实现 pb 生成的 `XxxServiceServer` 接口；做 DTO(model↔pb) 转换、编排、事务边界 |
 | 领域/持久层（Domain/Infra） | `iam-service/pkg/model/` + `pkg/helper/` | GORM 模型 + 生成的列名常量；helper 提供分页等横切工具 |
 | 共享内核（Shared Kernel） | `idl/lib/*`、`contrib/pkg/*` | 拦截器、错误转换、配置、服务组装——业务服务只"用"不"改" |
-| 前端（BFF 视角） | `frontend-service/admin-web/src/{app,shared,iam,sender}` | 三层垂直切片：app 壳 / shared 公用 / 各服务专属域；路由即菜单 |
+| 前端（BFF 视角） | `frontend-service/admin-web/src/{app,shared,iam,sender,cd,flow,home}` | 三层垂直切片：app 壳 / shared 公用 / 各服务专属域；路由即菜单 |
 
 ## 三、目录结构
 
@@ -60,9 +64,12 @@ fastarch/
 ├── idl/                          # 接口定义与生成代码（独立 module）
 │   ├── proto/
 │   │   ├── buf.yaml / buf.gen.yaml / protoc.sh   # buf 代码生成
-│   │   ├── common/common.proto   # 公共消息: Page、GetRequest
-│   │   ├── iam/                  # iam 领域: account / application / authentication / authorization
-│   │   └── sender/               # sender 领域: message / template / menu / dict
+│   │   ├── common/               # 公共消息: Page、GetRequest、common.menu.v1、common.dict.v1
+│   │   ├── iam/                  # iam 领域: account / application / authentication / authorization / credential
+│   │   ├── sender/               # sender 领域: message / template / menu / dict
+│   │   ├── flow/                 # flow 领域: member / task / question / log / menu / dict
+│   │   ├── home/                 # home 领域: homepage / menu
+│   │   └── cd/                   # cd 领域: pipeline / release / control（容器/K8s 管控面）
 │   ├── pb/                       # 生成: *.pb.go / *_grpc.pb.go / *_pb.gw.go
 │   ├── openapiv2/                # 生成: *.swagger.json
 │   └── lib/
@@ -78,7 +85,7 @@ fastarch/
 │   │   ├── server/grpcserver/    # gRPC 组装: 默认拦截器链 + 优雅启停
 │   │   ├── server/httpserver/    # gateway mux 组装 + 优雅启停
 │   │   ├── authz/                # 入站判权薄客户端：透传 JWT 调 IAM CheckPermission（ADR 0005）
-│   │   ├── menu/ dict/           # 每服务自持的菜单/字典通用能力（ADR 0001）
+│   │   ├── menu/ dict/ bizerr/   # 每服务自持的菜单/字典通用能力与业务错误（ADR 0001）
 │   │   └── gen/                  # 历史列名常量生成器（已弃用，勿再用）
 │   └── main.go
 │
@@ -98,13 +105,17 @@ fastarch/
 │       └── service/              # 业务实现 + service_error.go 业务错误
 │
 ├── sender-service/               # 第二宿主（新服务照此复制）：库/契约/钩子/authz 见第七节
+├── flow-service/                 # 任务工作台 + flow MCP（同构宿主）
+├── home-service/                 # 企业官网首页（同构宿主）
+├── cd-service/                   # 持续交付 + 容器/K8s 管控面（见 cd-service/README.md）
 │
-└── frontend-service/admin-web/   # 唯一 React 管理前端（IAM + sender 等宿主）
+└── frontend-service/admin-web/   # 唯一 React 管理前端（五个控制台宿主）
     └── src/
-        ├── app/                  # 应用壳：入口/路由聚合/布局页
-        ├── shared/               # 公用：api(含动态前缀)、组件、hooks、context、types、菜单/字典配置页
+        ├── app/                  # 应用壳：入口/路由聚合/布局页/控制台选择页
+        ├── shared/               # 公用：api(含动态前缀)、组件、hooks、context(Console/DataScope)、菜单/字典配置页
         ├── iam/                  # IAM 专属：api/components/pages/types
-        └── sender/               # sender 专属：api/pages/router（路径与菜单种子对齐）
+        ├── sender/               # sender 专属：api/pages/router（路径与菜单种子对齐）
+        ├── flow/ home/ cd/       # 其余服务专属域（同 sender 结构）
 ```
 
 ## 四、技术栈
@@ -115,7 +126,7 @@ fastarch/
 | 接口 | Protobuf + buf，`google.api.http` annotation，`buf.validate` 参数校验 |
 | 通信 | gRPC + grpc-gateway（REST 双协议） |
 | 后端 | Go 1.21+，cobra CLI，viper 配置，GORM，JWT，Redis |
-| 存储 | MySQL（golang-migrate 迁移）+ Redis |
+| 存储 | MySQL（迁移 SQL：golang-migrate；cd-service 为自研轻量迁移器）+ Redis |
 
 ## 五、快速开始（从零部署）
 
@@ -133,14 +144,17 @@ fastarch/
 
 ### 5.1 数据库准备
 
-每个服务一个独立库。需建 `fastarch_dev`（IAM）与 `sender_dev`（sender），**建表/变更/种子由服务启动时跑内嵌迁移自动完成**（golang-migrate，失败 fail-fast），无需手工执行 DDL：
+每个服务一个独立库。需建 `fastarch_dev`（IAM）与各业务库，**建表/变更/种子由服务启动时跑内嵌迁移自动完成**（失败 fail-fast），无需手工执行 DDL：
 
 ```sql
 CREATE DATABASE IF NOT EXISTS fastarch_dev DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 CREATE DATABASE IF NOT EXISTS sender_dev   DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS flow_dev     DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS home_dev     DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE IF NOT EXISTS cd_dev       DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
 ```
 
-然后确认 `iam-service/conf/config.yaml` 与 `sender-service/conf/config.yaml` 的 `database.dsn`、`redis.addr`、`sender.iam_addr` 与本机环境一致。
+然后确认各服务 `conf/config.yaml` 的 `database.dsn`、`redis.addr` 与业务服务的 `*.iam_addr` 与本机环境一致。
 
 ### 5.2 注入敏感环境变量（必须）
 
@@ -150,10 +164,10 @@ CREATE DATABASE IF NOT EXISTS sender_dev   DEFAULT CHARACTER SET utf8mb4 COLLATE
 |----------|------|----------|
 | `MYSQL_PASSWORD` | MySQL 口令，展开到各服务 DSN 的 `${MYSQL_PASSWORD}` | 全部服务 + dbctl 工具 |
 | `DATABASE_DSN` | 完整连接串，提供时**优先覆盖**占位符展开 | 全部服务 + dbctl 工具 |
-| `FA_JWT_SECRET` | JWT 签名密钥（至少 32 字节），IAM 签发、CD 校验必须一致 | iam-service、cd-service |
-| `CD_PASSWORD` | CD Basic 后门口令（可选） | cd-service |
-| `CD_BASIC_FALLBACK` / `CD_COOKIE_SECURE` | Basic 后门开关 / Cookie Secure 开关（可选） | cd-service |
+| `FA_JWT_SECRET` | JWT 签名密钥（至少 32 字节），仅 IAM 签发与校验；其它服务经 `CheckPermission` 透传判权，不本地验签（ADR-0005） | iam-service |
 | `IAM_CREDENTIAL_ENCRYPT_KEY` | AK/SK 凭证加密密钥（见 5.3） | iam-service |
+| `CD_GIT_TOKEN` / `CD_GIT_PROVIDER` / `CD_GIT_API_BASE` | cd-service Git 只读令牌与托管平台（可选，见 cd-service/README.md） | cd-service |
+| `HARBOR_USER` / `HARBOR_PASSWORD` | cd-service 镜像仓库推送凭据（可选） | cd-service |
 
 - Windows（PowerShell 用户级，重开终端生效）：
 
@@ -175,18 +189,24 @@ AK/SK 访问凭证功能要求注入 32 字节（hex/base64）加密密钥，**�
 
 > 密钥可自行生成（如 `openssl rand -hex 32`）。注意：同一套库换密钥后，已落库的旧凭证密文将无法解密，需重新生成凭证。
 
-### 5.4 启动后端（四个终端）
+### 5.4 启动后端（每个服务 grpc + http 各一个终端）
 
 ```bash
 cd iam-service && go run . grpc      # gRPC  :9090（启动时跑迁移 + 种子）
-cd iam-service && go run . http      # 网关  :8080 → 9090
+cd iam-service && go run . http      # 网关  :18081 → 9090（8080 落在 Windows 保留端口段，默认已改 18081）
 cd sender-service && go run . grpc   # gRPC  :9091（启动时跑迁移 + 种子；入站判权需 IAM 已启动）
 cd sender-service && go run . http   # 网关  :8081 → 9091
+cd flow-service && go run . grpc     # gRPC  :9092
+cd flow-service && go run . http     # 网关  :8082 → 9092（/flow/mcp 同端口）
+cd home-service && go run . grpc     # gRPC  :9093
+cd home-service && go run . http     # 网关  :8083 → 9093
 ```
+
+> cd-service（gRPC :9094 / gateway :8085）依赖 Docker Engine / kind 集群与 Git 令牌，启动方式与环境准备见 [cd-service/README.md](cd-service/README.md)。
 
 ### 5.5 管理员账号（种子自动创建，无需手工 SQL）
 
-迁移 000003 已创建内置管理员 `admin` / 初始密码 `admin123`（bcrypt 摘要），并绑定 `admin` 角色与其权限码；admin 角色在应用准入上旁路，可从任一登录页进入所有启用应用（iam / sender），**无需手工引导 SQL**。
+迁移 000003 已创建内置管理员 `admin` / 初始密码 `admin123`（bcrypt 摘要），并绑定 `admin` 角色与其权限码；内置 admin 角色带 `is_super_admin` 标志，在控制台准入与数据范围上旁路，可从统一登录页进入所有启用应用（iam / sender / flow / home / cd），**无需手工引导 SQL**。
 
 **登录后请立即修改 `admin` 密码，并新建日常使用的管理员账号、禁用/删除内置账号。**
 
@@ -195,10 +215,12 @@ cd sender-service && go run . http   # 网关  :8081 → 9091
 ```bash
 cd frontend-service/admin-web
 pnpm install
-pnpm dev           # :5173，代理 /account /application /authorization /authentication /iam → :8080，/sender → :8081
+pnpm dev           # :4173（5173 落在 Windows 保留端口段，vite 已固定 4173）
+# 代理：/account /application /authorization /authentication /iam → IAM 网关（IAM_BASE，默认 :8080；本机 IAM 默认 :18081，需 IAM_BASE=http://127.0.0.1:18081 覆盖）
+#       /sender → :8081，/flow → :8082，/home → :8083，/cd → :8085（CD_GATEWAY 可覆盖）
 ```
 
-浏览器打开 http://localhost:5173/login 统一登录（`admin` / `admin123`），登录后先选控制台（IAM 或消息中心），进入后在左上角切换数据范围（数据命名空间）。全平台只有一个登录入口，不再有 `/sender/login`（ADR-0008）。
+浏览器打开 http://localhost:4173/login 统一登录（`admin` / `admin123`），登录后先选控制台（IAM / 消息中心 / 任务工作台 / 官网 / CICD），进入后在左上角切换数据范围（数据命名空间）。全平台只有一个登录入口，不再有 `/sender/login`（ADR-0008）。
 
 配置文件示例（`iam-service/conf/config.yaml`，sender 见 §7.3）：
 
@@ -211,7 +233,7 @@ database:
 redis:
   addr: "localhost:6379"
 grpc:  { addr: "127.0.0.1", port: 9090 }
-http:  { addr: "127.0.0.1", port: 8080, endpoint: "127.0.0.1:9090" }
+http:  { addr: "0.0.0.0", port: 18081, endpoint: "127.0.0.1:9090" }   # 8080 落在 Windows 保留段（8051-8150），本机默认 18081
 jwt:   { secret: "your-secret-key", expiration_hours: 24 }
 ```
 
@@ -409,13 +431,13 @@ srv, _ := grpcserver.New(addr, grpcserver.WithDefaultInterceptors(),
 ```bash
 # 三个终端：IAM gRPC、IAM 网关、sender gRPC；sender 网关再一个终端
 cd iam-service   && go run . grpc   # :9090（启动跑迁移）
-cd iam-service   && go run . http   # :8080
+cd iam-service   && go run . http   # :18081
 cd sender-service && go run . grpc  # :9091（启动跑迁移）
 cd sender-service && go run . http  # :8081
-cd frontend-service/admin-web && pnpm dev   # :5173
+cd frontend-service/admin-web && pnpm dev   # :4173
 
 # 统一登录：只有 IAM 登录端点（admin/admin123 仅示例）
-curl -X POST http://127.0.0.1:8080/authentication/password-auth \
+curl -X POST http://127.0.0.1:18081/authentication/password-auth \
   -H "Content-Type: application/json" \
   -d '{"identifier":"admin","password":"admin123"}'
 # 返回的 token 由前端保存；浏览器登录后到 /console-select 选「消息中心」进入 sender 控制台。
@@ -459,10 +481,10 @@ proto 契约 → 代码生成 → model(如涉新表/新列) → service 实现 
 | HTTP 前缀 | `/<服务单词>`（与 Vite 代理、菜单路由一致） | `/account`、`/message` |
 | 表名 | `t_<资源>`、`t_r_<左>_<右>` | `t_user`、`t_r_user_role` |
 | 模型文件 | 小写单实体 `entity.go` + `entity_generated.go` | `account.go` |
-| 错误码 | 每服务一段：`<服务号><模块号><序号>` 7 位 | iam=1001xxx、sender=2001xxx |
+| 错误码 | 每服务一段：`<服务号><模块号><序号>` 7 位 | iam=1001xxx、sender=2001xxx、home=2002xxx、flow=3001xxx（cd 不用业务码段，直接映射 gRPC 状态码） |
 | 前端 api 文件 | 按服务一文件 | `api/iam.ts`、`api/sender.ts` |
-| 页面目录 | `<Domain>Management` | `SenderManagement/` |
-| 前端路由 | `<domain>_management/<entity>_list|create_<entity>|edit_<entity>/:id` | `sender_management/sender_list` |
+| 页面目录 | IAM 域按 `<Domain>Management` 分组；其余域在 `pages/` 平铺 | `AccountManagement/`、`RecordListPage.tsx` |
+| 前端路由 | IAM 域 `<module>_management/<entity>_list\|create_<entity>\|edit_<entity>/:id`；sender/flow/home/cd 域用与菜单种子对齐的扁平 path | `account_management/account_list`、`/sender/records` |
 
 ### 8.3 明确禁止的事
 
@@ -474,14 +496,15 @@ proto 契约 → 代码生成 → model(如涉新表/新列) → service 实现 
 
 ## 九、前端规范
 
-唯一前端入口 `frontend-service/admin-web/`，`src/` 按垂直切片分四层：
+唯一前端入口 `frontend-service/admin-web/`，`src/` 按垂直切片分层（app / shared + 五个服务域）：
 
 | 目录 | 归属 | 内容 |
 |---|---|---|
-| `app/` | 应用壳 | main、App、路由聚合、IndexPage/HomePage、布局 |
-| `shared/` | 两域及以上共用 | `api/`（request + 动态前缀 menu/dict）、`components/`、`hooks/`、`context/`、`types/`、`pages/`（菜单/字典管理页） |
+| `app/` | 应用壳 | main、App、路由聚合、IndexPage/HomePage、ConsoleSelectPage、布局、跨服务导航 |
+| `shared/` | 两域及以上共用 | `api/`（request + 动态前缀 menu/dict + app-context）、`components/`、`hooks/`、`context/`（ConsoleContext、DataScopeContext）、`types/`、`pages/`（登录页、菜单/字典管理页） |
 | `iam/` | IAM 专属 | `api/iam.ts`、`components/`、`pages/`、`types/`、`router` 片段 |
 | `sender/` | sender 专属 | `api/sender.ts`、`types/`、`pages/`、`router.tsx` 子树 |
+| `flow/` `home/` `cd/` | 各服务专属 | 同 sender 结构（api/types/pages/router.tsx 子树） |
 
 **归属判定**：只服务一个服务域的放该域目录；两个及以上复用的放 `shared`。import 统一走 `@/` 别名（`@/shared/...`、`@/iam/...`、`@/sender/...`），看路径即知归属。
 
@@ -508,7 +531,7 @@ export const messageApi = {
 
 ### 9.3 路由与菜单（服务端下发 + 前端按码过滤）
 
-`app/router.tsx` 用 `createBrowserRouter`，`/`（IAM，`AuthWrapper consoleKind="iam"`）与 `/sender`（sender，`consoleKind="sender"`）是两棵独立受保护子树，共用 `IndexPage` 布局；外层只有统一登录页 `/login` 与控制台选择页 `/console-select`（无 `/sender/login`）。各服务业务子树独立成文件（如 `sender/router.tsx`）。
+`app/router.tsx` 用 `createBrowserRouter`，`/`（IAM）、`/sender`、`/flow`、`/home`、`/cd` 是五棵独立受保护子树（`AuthWrapper consoleKind=...`），共用 `IndexPage` 布局；外层只有统一登录页 `/login`、控制台选择页 `/console-select`（无 `/sender/login`）与公开官网页 `/site`（无需登录）。各服务业务子树独立成文件（如 `sender/router.tsx`）。
 
 菜单数据来自服务端 `menuApi.listMyTree()`（纯码门槛，服务端返回当前应用全量启用菜单，不做角色过滤，ADR-0004）；前端按菜单 `permission_code` 与用户权限快照过滤可见性。菜单树按 `menu.path` **精确匹配**路由 path，故路由 path 必须与菜单种子写死一致（sender 即 `/sender/records`、`/sender/templates`，不可改）。
 

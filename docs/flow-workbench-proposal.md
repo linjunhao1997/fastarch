@@ -1,8 +1,15 @@
 # flow-service：任务工作台与问题闭环（可行性方案）
 
-> 状态：**提案，未实施** ｜ 2026-11-21 ｜ 关联 ADR-0003（契约按服务拆）、ADR-0005（入站判权薄客户端）、ADR-0007（登录锁定控制台）、ADR-0008（准入应用）、宪法 V（派生而非复制）、宪法 XIV（非 CRUD 动作 POST）
+> 状态：**已被 `docs/flow-workbench-implementation.md` 取代（2026-12 标注）**，本文仅保留作历史设计取舍记录，勿按本文实施。｜ 2026-11-21 ｜ 关联 ADR-0003（契约按服务拆）、ADR-0005（入站判权薄客户端）、宪法 V（派生而非复制）、宪法 XIV（非 CRUD 动作 POST）
 >
-> 评审通过后可固化为 ADR-0010，并按其拆成 speckit 的 spec / plan / tasks。
+> 实施与提案的主要偏离（以 implementation 与代码为准）：
+> - **MCP 身份**：采用 HTTP `POST /flow/mcp` + 个人 AK/SK（`x-fa-access-key`/`x-fa-secret-key`，需 `flow.mcp.connect` 码），不是 stdio 换 token；`flow-service login` 子命令**从未实现**。
+> - **工具清单**：不是 7 个；`escalate_question` 为独立工具（未并入 `raise_question`）；`check_ready` 不传 task_id 时列当前角色 ready 任务（不返回"被卡原因/可替代任务"）。现行工具数以 `tools/list` 为准。
+> - **问题状态机**：`t_question.status` 增加了 `discarded`（作废级联，v1.5），不再是"只有 open/answered"。
+> - **前端页面**：`QuestionCenterPage.tsx`（非 QuestionBoardPage.tsx）。
+> - **数据边界**：ADR-0010 后 flow 业务数据按数据命名空间（`namespace_id`，请求头 `x-fa-namespace-code`）隔离；`application_id=3` 仅为系统标记，不承担隔离。
+> - **ADR 编号**：「固化为 ADR-0010」未发生——0010 已被数据命名空间 ADR 占用；关联的 ADR-0007/0008 均已被 ADR-0008/0010 取代。
+> - **speckit**：specs/ 工作流已弃用删除，本项目不再走 spec/plan/tasks 流程。
 
 ## 0. 一句话结论
 

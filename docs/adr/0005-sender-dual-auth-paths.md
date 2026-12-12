@@ -1,3 +1,7 @@
+---
+status: accepted
+---
+
 # sender 双轨鉴权：入站透传 JWT 薄判权，出站保留 AK/SK 服务账号
 
 sender 作为第二个宿主接入 IAM 时，存在两个方向相反的调用：用户请求经 sender 访问受保护的 `sender.*` 接口（入站），以及 sender 主动调用 IAM（出站，如后续取用户联系方式）。本裁决明确：入站不验签、透传调用方 JWT 给 IAM `CheckPermission`，以 IAM 的判定为唯一授权来源；出站沿用 ADR-0004 的 AK/SK 服务账号签名验签。

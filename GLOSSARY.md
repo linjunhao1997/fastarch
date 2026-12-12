@@ -5,7 +5,7 @@ FastArch 是基础设施：IAM 提供平台级认证与授权；菜单/字典等
 ## Language
 
 **菜单（Menu）**：
-应用的控制台导航树节点，permission_code 单列挂权限码。展示结构归管理员维护；角色绑定菜单即授该页查看码（授权推导归宿主服务）。每个应用自持一份。
+应用的控制台导航树节点，纯展示配置。permission_code 是「展示此菜单所需的码」（可空），不授予任何权限；服务端 `my-menu-tree` 返回当前应用全量启用菜单（纯码门槛，不做角色过滤，`t_r_role_menu` 已退役），可见性由前端按用户持有码过滤（ADR-0002/0004）。展示结构归管理员维护。每个应用自持一份。
 
 **字典（Dict）**：
 业务枚举配置（类型 + 条目二元组），code 应用内唯一。每个应用自持一份，运行时读自己的库。
@@ -15,10 +15,10 @@ _Avoid_: 平台字典、统一字典
 放在 contrib 模块、由各服务嵌入复用的实现（菜单、字典等）。宿主差异经 Config 钩子注入；能力自带的表建在宿主自己的库里。
 
 **宿主（Host）**：
-嵌入 contrib 通用能力的服务（当前为 iam-service）。授权词汇规则、身份上下文、快照失效等宿主语义经钩子提供。
+嵌入 contrib 通用能力的服务（当前为 iam、sender、cd、flow、home 五个服务）。授权词汇规则、身份上下文、快照失效等宿主语义经钩子提供。
 
 **权限码（Permission Code）**：
-唯一授权词汇，点式三段 `服务段.模块.操作`（如 `iam.user.delete`）。API→码映射声明在契约上，fail-closed。每条码归属一个应用（`t_permission.application_id`）；非 admin 的权限管理（列表/详情/增删改）按所属应用过滤，admin 按当前应用上下文管理。
+唯一授权词汇，点式三段 `服务段.模块.操作`（如 `iam.user.delete`）。API→码映射在各服务 `method_permissions.go` 声明，未登记方法一律拒绝（fail-closed）。每条码归属一个应用（`t_permission.application_id`）；非 admin 的权限管理（列表/详情/增删改）按所属应用过滤，admin 按当前应用上下文管理。
 
 **服务段（Service Segment）**：
 权限码第一段，等于所属应用注册的 code，是码的命名空间。

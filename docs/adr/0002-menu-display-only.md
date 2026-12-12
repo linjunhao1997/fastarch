@@ -1,6 +1,10 @@
+---
+status: accepted
+---
+
 # 菜单回归纯展示配置，授权仅角色直授码
 
-> 后续细化见 ADR 0004：砍掉角色绑定基础层、菜单可见性纯码门槛（t_r_role_menu 退役）。
+> 后续细化见 ADR 0004：砍掉角色绑定基础层、菜单可见性纯码门槛（t_r_role_menu 退役）。Consequences 中「内部契约 FederationService 只需 GetAccountRoleIds/RoleExists」亦已被 ADR 0004 第二部分整体回滚——现行体系无 FederationService，跨服务调用走 AK/SK 服务账号 + 既有 IAM 接口。
 
 菜单不再参与授权。权限快照只取角色直授权码（`t_r_role_permission`）；`t_menu.permission_code` 语义从"绑菜单即授此码"翻转为"展示此菜单所需的码"，纯前端展示门槛，不授予任何权限。角色-菜单绑定（`t_r_role_menu`）保留，仅决定菜单可见性。
 

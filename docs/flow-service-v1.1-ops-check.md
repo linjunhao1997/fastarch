@@ -1,5 +1,7 @@
 # flow-service v1.1 上线巡检记录（OPS）
 
+> ⚠️ **历史记录（v1.1，2026-11-21），勿作现行值班依据**：① `metrics` 工具与 `/flow/metrics` 已在 v1.3 删除，本文中一切以 `metrics`/工具数量（15/12 个）为判据的巡检与回滚验证均已失效——现行工具数以 `tools/list` 实际返回为准（现 21 个）；② `flow_dev` 现有迁移 000001–000006（含删 pjm、加 namespace），"回滚无需回退数据"不再成立，回滚二进制前须评估 schema 兼容；③ 回滚产物应取 `.ci/<run-id>/`，`.tmp` 备份不满足部署契约（AGENTS.md）；④ 工具名为 `reopen_question`（无 `reopen`）。现行口径见 `docs/flow-workbench-implementation.md` 与 `docs/agents/flow-mcp.md`。
+
 > 对象：commit `4ea3a62f7582fde6e7e3d99e7009a856c42c3d53`（flow-service v1.1）
 > 时间：2026-11-21 18:11 CST ｜ 角色：运维（ops）
 > 结论：**健康**。8082/9092 监听正常、MCP 15 个工具可用、日志无 ERROR/PANIC、库表齐全；回滚包已就位。

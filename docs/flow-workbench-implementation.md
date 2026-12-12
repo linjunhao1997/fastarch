@@ -8,7 +8,7 @@
 | --- | --- |
 | 契约 | `idl/proto/flow/{member,task,question,log,menu,dict}.proto`，已 buf 生成网关与 swagger |
 | IAM | `000017_flow.up.sql`：注册应用 `flow`(id=3) + 22 个 `flow.*` 权限码 |
-| 后端 | `flow-service/`：6 个服务、6 张业务表 + 1 张关系表、种子数据、MCP stdio 服务 |
+| 后端 | `flow-service/`：6 个服务、6 张业务表 + 2 张关系表（`t_r_member_role`、`t_r_task_question`，另有菜单/字典表）、种子数据、MCP 服务（HTTP `/flow/mcp` 为准，stdio 仅本地可选） |
 | 前端 | `admin-web/src/flow/`：任务工作台 `/flow/tasks`、问题中心 `/flow/questions`，并注册为第三个控制台 |
 | 菜单 | flow 库内种子：`/flow/tasks`、`/flow/questions`（前端按菜单树渲染侧边栏） |
 
@@ -26,7 +26,7 @@ go run ./tools/dbctl -create flow_dev
 # 1) IAM（应用迁移 000017 + 判权 + 登录）
 cd D:\fastarch\iam-service
 go run . grpc      # :9090
-go run . http      # :8080（另开一个终端）
+go run . http      # :18081（另开一个终端；8080 落在 Windows 保留端口段，配置已改 18081）
 
 # 2) flow
 cd D:\fastarch\flow-service
@@ -35,27 +35,27 @@ go run . http      # :8082（另开一个终端）
 
 # 3) 前端
 cd D:\fastarch\frontend-service\admin-web
-pnpm dev           # 浏览器打开 http://localhost:5173
+pnpm dev           # 浏览器打开 http://localhost:4173
 ```
 
 > 前端是单工程多控制台：登录后进入「控制台选择」页，能看到第三张卡「任务工作台」。
-> 若 5173 报 `EACCES`（Windows 保留端口/权限问题），换端口：`pnpm dev --port 5180 --host 127.0.0.1`。
+> `vite.config.ts` 已固定端口 4173（5173 落在 Windows 保留端口段会 `EACCES`）；如仍冲突可 `pnpm dev --port <其他>` 覆盖。
+> 本机 IAM HTTP 为 18081，前端需以 `IAM_BASE=http://127.0.0.1:18081` 启动（vite 默认值仍是 8080）。
 > `/flow/` 代理已配置到 8082；`/flow/tasks` 同时是页面路由，vite 已按 `Accept: text/html` 放行给 SPA。
 
 ## 3. 我（单人兼全部角色）怎么用
 
-`conf/config.yaml` 默认：
+`conf/config.yaml` 当前默认：
 
 ```yaml
 flow:
-  bootstrap_all_roles: true   # 首次登录自动建档并授予全部 7 个角色
+  bootstrap_all_roles: false  # 默认关闭：角色由管理员分配
   default_role_code: "dev"
 ```
 
-所以用 admin 登录后第一次访问 `/flow/me` 会自动建档：持有
-`boss / analyst / pm / arch / dev / qa / ops`，当前角色 `dev`。
+**本地单人验证**可临时把 `bootstrap_all_roles` 改为 `true`：用 admin 登录后第一次访问 `/flow/me` 会自动建档，持有全部 7 个角色 `boss / analyst / pm / arch / dev / qa / ops`，当前角色 `dev`。
 
-**注意**：正式环境把 `bootstrap_all_roles` 改成 `false`，角色改由管理员分配（接口已按"只允许切到自己持有的角色"实现）。
+**注意**：正式环境必须保持 `bootstrap_all_roles: false`，角色改由管理员分配（接口已按"只允许切到自己持有的角色"实现）。
 
 ## 4. 已插入的“我这条需求”
 
@@ -84,7 +84,7 @@ MCP 接入点是 flow-service 自己的接口：`POST /flow/mcp`，与业务网�
 
 ```powershell
 $body = @{ userId = <你的用户id>; remark = 'mcp-agent'; applicationId = 3 } | ConvertTo-Json
-Invoke-RestMethod -Uri "http://127.0.0.1:8080/authentication/access-credentials" `
+Invoke-RestMethod -Uri "http://127.0.0.1:18081/authentication/access-credentials" `
   -Method Post -Body $body -ContentType 'application/json' `
   -Headers @{ Authorization = "Bearer <admin 或你自己的登录 token>" }
 ```
@@ -140,7 +140,7 @@ claude mcp add --transport http flow-workbench http://127.0.0.1:8082/flow/mcp `
 ```
 
 stdio 模式只认调用者环境里的 token（`FLOW_TOKEN` / token 文件），服务端配置不再接受任何人的 token。
-**只有一个 MCP 服务、15 个工具**（不是多个 MCP）：
+**只有一个 MCP 服务**（不是多个 MCP）；工具随版本演进（v1.1 为 15 个，现行为 21 个），**全集以 `tools/list` 实际返回为准**。下表为 v1.1 核心子集：
 
 | 工具 | 作用 | 对应接口 |
 | --- | --- | --- |
@@ -153,15 +153,17 @@ stdio 模式只认调用者环境里的 token（`FLOW_TOKEN` / token 文件）�
 | `raise_question` | 抛阻塞问题给上游角色 | `POST /flow/questions` |
 | `history` | 留痕查询 | `GET /flow/events` |
 
+后续版本新增：`list_tasks`（v1.1.1）、`start_task / submit_task / finish_task / accept_task / work_package / list_artifacts`（v1.4）、以及 `create_task / close_task / discard_task / escalate_question / list_members / assign_roles` 等，详见对应章节与 `flow-service/pkg/mcpserver/server.go`。
+
 MCP 只是 HTTP 客户端：身份与判权仍由 JWT + IAM `CheckPermission` 在服务端裁决，不存在第二套权限逻辑。
 
 接入层的失败码：`-32001` 缺 AK/SK（401）、`-32002` 凭证无效/停用/过期/SK 不匹配（401）、
 `-32003` 无 `flow.mcp.connect` 权限（403）、`-32004` IAM 判权或凭证认证不可用（503，fail-closed）、
 `-32005` 凭证认证未返回 token（500）、`-32006` 兜底 Bearer token 无效（401）。
 
-### 5.3 建议的验证脚本（对着 agent 说即可）
+### 5.4 建议的验证脚本（对着 agent 说即可）
 
-1. `whoami` → 应显示 admin、当前角色 dev、8 个角色、可开工 1 / 被阻塞 1（任务 #2 ready、#1 blocked）。
+1. `whoami` → 应显示 admin、当前角色 dev、7 个角色、可开工 1 / 被阻塞 1（任务 #2 ready、#1 blocked）。
 2. `check_ready {task_id:"1"}` → `state=blocked`，blockers 里两条问题（问 pm、问 arch）。
 3. `switch_role {role_code:"pm"}` → `my_questions` 看到“首屏展示范围”，选 `A` 闭环。
 4. `switch_role {role_code:"arch"}` → 答掉第二条。
@@ -176,6 +178,8 @@ MCP 只是 HTTP 客户端：身份与判权仍由 JWT + IAM `CheckPermission` �
 - “闭环了但实际没人处理”：`answered_by` 是账号、`evidence` 是凭据、`t_event` 是时间线，三者对不上即可追责；`reopen_count` 记录被推翻次数。
 
 ## 7. 常用错误码
+
+> 单一事实源为 `flow-service/pkg/service/errors.go`（3001001–3001040 连续段）；本表与 §14.4 均为常用子集。
 
 | 码 | 含义 |
 | --- | --- |
@@ -192,7 +196,7 @@ MCP 只是 HTTP 客户端：身份与判权仍由 JWT + IAM `CheckPermission` �
 | 3001025 | 不是原提问人，且当前角色不是 boss，不能重开 |
 | 3001026 | 任务已结束（done/discarded），不能重开其下问题 |
 | 3001027 | 全部任务视图仅老板可查看 |
-| 3001028 | 任务视图 scope 仅支持 mine / created / all |
+| 3001028 | 任务视图 scope 仅支持 mine / created / upstream / all（upstream 为 v1.2 新增，见 §12.2） |
 
 ## 8. 已知边界（MVP 取舍）
 
