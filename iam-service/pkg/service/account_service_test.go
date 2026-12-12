@@ -502,6 +502,59 @@ func TestUpdateAccountRoles(t *testing.T) {
 	}
 }
 
+// 跨应用绑角色必须同步补齐准入应用：否则账号持有权限码却进不了应用，
+// 接口层还能绕开准入直接访问（巡检实测 /account/accounts 返回 200）。
+func TestUpdateAccountRolesGrantsRoleApplicationAdmission(t *testing.T) {
+	db := setupAccountTestDB(t)
+	user := createTestUser(t, db, 1, "one", 1)
+	role := model.Role{Id: 11, Name: "iam role", Code: "iam-role", ApplicationId: 7, Status: model.StatusEnabled}
+	if err := db.Create(&role).Error; err != nil {
+		t.Fatalf("create role: %v", err)
+	}
+	service := NewAccountService(db, nil)
+
+	if _, err := service.UpdateAccountRoles(context.Background(), &iam_v1.UpdateAccountRolesRequest{
+		AccountId:    user.Id,
+		AddedRoleIds: []string{"11"},
+	}); err != nil {
+		t.Fatalf("UpdateAccountRoles() error = %v", err)
+	}
+
+	var bindings []model.RUserApplication
+	if err := db.Where(model.RUserApplicationColumnUserId, user.Id).Find(&bindings).Error; err != nil {
+		t.Fatalf("find app bindings: %v", err)
+	}
+	found := false
+	for _, binding := range bindings {
+		if binding.ApplicationId == 7 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("application binding for role app missing: %+v", bindings)
+	}
+
+	// 解绑不回收准入，避免误伤同应用其它角色
+	if _, err := service.UpdateAccountRoles(context.Background(), &iam_v1.UpdateAccountRolesRequest{
+		AccountId:      user.Id,
+		RemovedRoleIds: []string{"11"},
+	}); err != nil {
+		t.Fatalf("remove role error = %v", err)
+	}
+	if err := db.Where(model.RUserApplicationColumnUserId, user.Id).Find(&bindings).Error; err != nil {
+		t.Fatalf("find app bindings: %v", err)
+	}
+	found = false
+	for _, binding := range bindings {
+		if binding.ApplicationId == 7 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("application binding must survive role unbind: %+v", bindings)
+	}
+}
+
 func TestDeleteAccount(t *testing.T) {
 	tests := []struct {
 		name     string
