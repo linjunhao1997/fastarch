@@ -1,0 +1,230 @@
+syntax = "proto3";
+
+package cd.v1;
+
+option go_package = "github.com/linjunhao1997/idl/pb/cd;cd_v1";
+option java_multiple_files = true;
+option java_package = "com.cd.v1";
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+// 容器运行时管控面（cd 宿主）：面向单台 Docker 宿主机的镜像与容器操作。
+// 所有 HTTP 路由以 /cd 服务前缀挂载；写操作由 IAM 权限码 fail-closed 判权。
+service ContainerService {
+  // 容器列表：默认只列运行中，all=true 时含已停止。
+  rpc ListContainers(ListContainersRequest) returns (ListContainersResponse) {
+    option (google.api.http) = {
+      get: "/cd/containers"
+    };
+  }
+
+  // 容器详情：含环境变量、挂载、资源占用（一次采样）。
+  rpc GetContainer(ContainerRef) returns (ContainerDetail) {
+    option (google.api.http) = {
+      get: "/cd/containers/{id}"
+    };
+  }
+
+  rpc StartContainer(ContainerRef) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/cd/containers/{id}/start"
+    };
+  }
+
+  rpc StopContainer(ContainerRef) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/cd/containers/{id}/stop"
+    };
+  }
+
+  rpc RestartContainer(ContainerRef) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/cd/containers/{id}/restart"
+    };
+  }
+
+  // 删除容器：默认只删停止态，force=true 强制删除运行中容器。
+  rpc RemoveContainer(RemoveContainerRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      delete: "/cd/containers/{id}"
+    };
+  }
+
+  // 容器日志：服务端流，逐行下发（follow=false 时读完即结束）。
+  rpc StreamContainerLogs(StreamContainerLogsRequest) returns (stream LogLine) {
+    option (google.api.http) = {
+      get: "/cd/containers/{id}/logs"
+    };
+  }
+
+  // 容器内一次性执行命令（不支持交互式 shell），返回 stdout/stderr/退出码。
+  rpc ExecContainer(ExecContainerRequest) returns (ExecResult) {
+    option (google.api.http) = {
+      post: "/cd/containers/{id}/exec"
+      body: "*"
+    };
+  }
+
+  rpc ListImages(ListImagesRequest) returns (ListImagesResponse) {
+    option (google.api.http) = {
+      get: "/cd/images"
+    };
+  }
+
+  rpc RemoveImage(RemoveImageRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      delete: "/cd/images/{id}"
+    };
+  }
+
+  // 构建镜像：以宿主目录为构建上下文，流式下发构建日志。
+  rpc BuildImage(BuildImageRequest) returns (stream BuildLine) {
+    option (google.api.http) = {
+      post: "/cd/images/build"
+      body: "*"
+    };
+  }
+}
+
+message PortMapping {
+  int32 host_port = 1;
+  int32 container_port = 2;
+  string protocol = 3;
+  string host_ip = 4;
+}
+
+message Container {
+  string id = 1;
+  string name = 2;
+  string image = 3;
+  // running / exited / created / paused / restarting
+  string state = 4;
+  // 人类可读状态，如 "Up 2 hours"
+  string status = 5;
+  string created = 6;
+  repeated PortMapping ports = 7;
+  string command = 8;
+  map<string, string> labels = 9;
+}
+
+message ContainerRef {
+  string id = 1 [(buf.validate.field).required = true];
+}
+
+message RemoveContainerRequest {
+  string id = 1 [(buf.validate.field).required = true];
+  bool force = 2;
+}
+
+message ListContainersRequest {
+  bool all = 1;
+  // 按名称/镜像模糊过滤，空表示不过滤。
+  string keyword = 2;
+}
+
+message ListContainersResponse {
+  repeated Container items = 1;
+  int32 total = 2;
+}
+
+message EnvVar {
+  string key = 1;
+  string value = 2;
+}
+
+message Mount {
+  string type = 1;
+  string source = 2;
+  string destination = 3;
+  bool read_only = 4;
+}
+
+message ResourceUsage {
+  double cpu_percent = 1;
+  uint64 memory_usage = 2;
+  uint64 memory_limit = 3;
+  uint64 network_rx = 4;
+  uint64 network_tx = 5;
+  uint64 block_read = 6;
+  uint64 block_write = 7;
+}
+
+message ContainerDetail {
+  Container summary = 1;
+  repeated EnvVar env = 2;
+  repeated Mount mounts = 3;
+  ResourceUsage usage = 4;
+  string restart_policy = 5;
+  string started_at = 6;
+  string finished_at = 7;
+}
+
+message StreamContainerLogsRequest {
+  string id = 1 [(buf.validate.field).required = true];
+  // 只取最后 N 行，0 表示不限制。
+  int32 tail = 2;
+  bool timestamps = 3;
+  bool follow = 4;
+  // stdout / stderr，空表示两者都取。
+  string stream = 5;
+}
+
+message LogLine {
+  // stdout / stderr
+  string stream = 1;
+  string line = 2;
+}
+
+message ExecContainerRequest {
+  string id = 1 [(buf.validate.field).required = true];
+  repeated string command = 2 [(buf.validate.field).repeated = {min_items: 1}];
+  int32 timeout_seconds = 3;
+  // 在该容器工作目录下执行时使用的目录，空表示镜像默认。
+  string work_dir = 4;
+}
+
+message ExecResult {
+  string stdout = 1;
+  string stderr = 2;
+  int32 exit_code = 3;
+}
+
+message Image {
+  string id = 1;
+  repeated string repo_tags = 2;
+  repeated string repo_digests = 3;
+  int64 size = 4;
+  string created = 5;
+  map<string, string> labels = 6;
+}
+
+message ListImagesRequest {
+  // 过滤悬空镜像（无 tag）。
+  bool dangling_only = 2;
+  string keyword = 3;
+}
+
+message ListImagesResponse {
+  repeated Image items = 1;
+  int32 total = 2;
+}
+
+message RemoveImageRequest {
+  string id = 1 [(buf.validate.field).required = true];
+  bool force = 2;
+}
+
+message BuildImageRequest {
+  // 构建上下文目录（相对 conf.server.work_dir，或绝对路径），必须位于 work_dir 内。
+  string context_dir = 1 [(buf.validate.field).required = true];
+  string image = 2 [(buf.validate.field).required = true];
+  string version = 3;
+  string dockerfile = 4;
+  map<string, string> build_args = 5;
+}
+
+message BuildLine {
+  string line = 1;
+}

@@ -478,6 +478,7 @@ export default function TaskWorkbenchPage() {
       },
       {
         title: '操作',
+        fixed: 'right',
         key: 'action',
         width: 250,
         render: (_, record) => {
@@ -854,6 +855,7 @@ export default function TaskWorkbenchPage() {
                                 }
                               >
                                 <Table<Task>
+                                  scroll={{ x: 'max-content' }}
                                   rowKey="id"
                                   columns={treeColumns}
                                   dataSource={roleTasks}
@@ -882,6 +884,7 @@ export default function TaskWorkbenchPage() {
             </Space>
           ) : (
             <Table<Task>
+              scroll={{ x: 'max-content' }}
               rowKey="id"
               loading={tasksQuery.isFetching}
               columns={columns}

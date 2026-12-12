@@ -99,11 +99,28 @@ func splitStatements(raw string) []string {
 	parts := strings.Split(raw, ";")
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
-		s := strings.TrimSpace(p)
-		if s == "" || strings.HasPrefix(s, "--") {
+		// 只剥掉语句前的注释行：整段以 -- 开头就丢弃会把「注释 + 建表」整条跳过，
+		// 结果版本号记上了但对象没建（曾踩过）。
+		s := stripLeadingComments(p)
+		if s == "" {
 			continue
 		}
 		out = append(out, s)
 	}
 	return out
+}
+
+// stripLeadingComments 去掉语句前面的空行与 "--" 注释行，返回真正的 SQL。
+func stripLeadingComments(s string) string {
+	for {
+		s = strings.TrimSpace(s)
+		if !strings.HasPrefix(s, "--") {
+			return s
+		}
+		idx := strings.IndexByte(s, '\n')
+		if idx < 0 {
+			return ""
+		}
+		s = s[idx+1:]
+	}
 }

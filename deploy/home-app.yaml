@@ -1,0 +1,127 @@
+# home-service（企业官网）：集群内运行，grpc 9093 + http 8083。
+#
+# 依赖：
+#   MySQL home_dev → 172.17.0.1:3306
+#   Redis          → 172.17.0.1:6379
+#   IAM 判权       → iam.fastarch-platform.svc.cluster.local:9090
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: home-config
+  namespace: fastarch-platform
+  labels:
+    app: home
+    app.kubernetes.io/managed-by: fastarch-cd
+data:
+  config.yaml: |
+    database:
+      dsn: "root:${MYSQL_PASSWORD}@tcp(172.17.0.1:3306)/home_dev?charset=utf8mb4&parseTime=True&loc=Local"
+
+    redis:
+      addr: "172.17.0.1:6379"
+
+    grpc:
+      addr: "0.0.0.0"
+      port: 9093
+
+    http:
+      addr: "0.0.0.0"
+      port: 8083
+      endpoint: "127.0.0.1:9093"
+
+    app:
+      name: "home-service"
+      mode: "release"
+
+    home:
+      application_id: 4
+      application_code: "home"
+      application_name: "企业官网"
+      iam_addr: "iam.fastarch-platform.svc.cluster.local:9090"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: home
+  namespace: fastarch-platform
+  labels:
+    app: home
+    app.kubernetes.io/managed-by: fastarch-cd
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: home
+  template:
+    metadata:
+      labels:
+        app: home
+        app.kubernetes.io/managed-by: fastarch-cd
+    spec:
+      containers:
+        - name: home-grpc
+          image: airepo/fastarch-home:1
+          imagePullPolicy: IfNotPresent
+          args: ["grpc", "-c", "/etc/home/config.yaml"]
+          envFrom:
+            - secretRef:
+                name: iam-secrets
+          ports:
+            - name: grpc
+              containerPort: 9093
+          readinessProbe:
+            tcpSocket:
+              port: 9093
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          volumeMounts:
+            - name: config
+              mountPath: /etc/home
+              readOnly: true
+
+        - name: home-http
+          image: airepo/fastarch-home:1
+          imagePullPolicy: IfNotPresent
+          args: ["http", "-c", "/etc/home/config.yaml"]
+          envFrom:
+            - secretRef:
+                name: iam-secrets
+          ports:
+            - name: http
+              containerPort: 8083
+          readinessProbe:
+            tcpSocket:
+              port: 8083
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          volumeMounts:
+            - name: config
+              mountPath: /etc/home
+              readOnly: true
+
+      volumes:
+        - name: config
+          configMap:
+            name: home-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: home
+  namespace: fastarch-platform
+  labels:
+    app: home
+    app.kubernetes.io/managed-by: fastarch-cd
+spec:
+  type: ClusterIP
+  selector:
+    app: home
+  ports:
+    - name: http
+      port: 8083
+      targetPort: 8083
+    - name: grpc
+      port: 9093
+      targetPort: 9093

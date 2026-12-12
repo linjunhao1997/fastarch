@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -16,6 +18,7 @@ import (
 	"cd-service/conf"
 	"cd-service/pkg/model"
 	"cd-service/pkg/runner"
+	"cd-service/pkg/source"
 )
 
 type FakeRunner struct {
@@ -76,6 +79,25 @@ func (f *FakeRunner) counts() (int, int, int) {
 	return f.builds, f.deploys, f.verifies
 }
 
+// FakeSource 按 pipeline/build_context 造一个带 Dockerfile 的临时 checkout。
+type FakeSource struct {
+	Base string
+}
+
+func (f *FakeSource) Fetch(_ context.Context, spec source.Spec) (source.Result, error) {
+	dir := filepath.Join(f.Base, fmt.Sprintf("%s-%d", spec.Pipeline, spec.RunID))
+	ctxDir := filepath.Join(dir, "cd-service", "examples", "demo-web")
+	if err := os.MkdirAll(ctxDir, 0o755); err != nil {
+		return source.Result{}, err
+	}
+	if err := os.WriteFile(filepath.Join(ctxDir, "Dockerfile"), []byte("FROM scratch\n"), 0o644); err != nil {
+		return source.Result{}, err
+	}
+	return source.Result{Dir: dir, CommitSHA: "abcdef1234567890", Log: "[source] fake clone\n"}, nil
+}
+
+func (f *FakeSource) Cleanup(dir string) error { return os.RemoveAll(dir) }
+
 func setup(t *testing.T) (*Manager, *FakeRunner, *gorm.DB) {
 	t.Helper()
 	dsn := fmt.Sprintf("file:cdtest_%d?mode=memory&cache=shared", time.Now().UnixNano())
@@ -85,11 +107,12 @@ func setup(t *testing.T) (*Manager, *FakeRunner, *gorm.DB) {
 	}
 	sqlDB, _ := db.DB()
 	sqlDB.SetMaxOpenConns(1)
-	if err := db.AutoMigrate(&model.Pipeline{}, &model.Environment{}, &model.Run{}, &model.Release{}, &model.Approval{}); err != nil {
+	if err := db.AutoMigrate(&model.Pipeline{}, &model.Environment{}, &model.Run{}, &model.Release{}, &model.Approval{}, &model.RunStage{}, &model.Artifact{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
 	now := time.Now()
 	db.Create(&model.Pipeline{ID: 1, Code: "demo-web", Name: "Demo", Image: "cicd/demo-web",
+		RepoURL: "https://example.com/acme/demo.git", BranchFilter: "main",
 		BuildContext: "cd-service/examples/demo-web", ContainerPort: 80, HealthPath: "/healthz", Enabled: true,
 		CreateTime: now, UpdateTime: now})
 	db.Create(&model.Environment{ID: 1, Code: "dev", Name: "开发环境", Runtime: "wslc",
@@ -100,7 +123,9 @@ func setup(t *testing.T) (*Manager, *FakeRunner, *gorm.DB) {
 	cfg := &conf.Config{}
 	cfg.Runtime.CommandTimeoutSeconds = 5
 	fr := &FakeRunner{}
-	return NewManager(db, fr, cfg), fr, db
+	m := NewManager(db, fr, cfg)
+	m.fetcher = &FakeSource{Base: t.TempDir()}
+	return m, fr, db
 }
 
 func waitStatus(t *testing.T, db *gorm.DB, id int64, want string) model.Run {
@@ -120,7 +145,7 @@ func waitStatus(t *testing.T, db *gorm.DB, id int64, want string) model.Run {
 }
 
 func TestCreateRunRecordsFlowTask(t *testing.T) {
-	m, _, _ := setup(t)
+	m, _, db := setup(t)
 	run, err := m.CreateRun("demo-web", "dev", "0.1.0", "tester", "128")
 	if err != nil {
 		t.Fatalf("create run: %v", err)
@@ -128,6 +153,7 @@ func TestCreateRunRecordsFlowTask(t *testing.T) {
 	if run.TaskID != "128" {
 		t.Fatalf("task_id=%q want 128", run.TaskID)
 	}
+	waitStatus(t, db, run.ID, model.RunStatusSucceeded)
 }
 
 func TestDevReleaseSucceeds(t *testing.T) {
@@ -137,6 +163,9 @@ func TestDevReleaseSucceeds(t *testing.T) {
 		t.Fatalf("create run: %v", err)
 	}
 	final := waitStatus(t, db, run.ID, model.RunStatusSucceeded)
+	if final.SourceRef != "main" || final.CommitSHA != "abcdef1234567890" {
+		t.Fatalf("source ref=%q commit=%q", final.SourceRef, final.CommitSHA)
+	}
 	if !strings.Contains(final.Log, "[build]") || !strings.Contains(final.Log, "[deploy]") {
 		t.Fatalf("log missing stages: %s", final.Log)
 	}
@@ -153,6 +182,54 @@ func TestDevReleaseSucceeds(t *testing.T) {
 	db.Model(&model.Release{}).Where("environment_id = ?", 1).Count(&releases)
 	if releases != 1 {
 		t.Fatalf("releases=%d", releases)
+	}
+	var stages []model.RunStage
+	db.Where("run_id = ?", run.ID).Order("seq").Find(&stages)
+	// checkout → build → push（没配仓库为 skipped）→ deploy → verify，阶段粒度可用于逐段追溯。
+	wantStages := []struct {
+		name   string
+		status string
+	}{
+		{model.StageCheckout, model.StageStatusSucceeded},
+		{model.StageBuild, model.StageStatusSucceeded},
+		{model.StagePush, model.StageStatusSkipped},
+		{model.StageDeploy, model.StageStatusSucceeded},
+		{model.StageVerify, model.StageStatusSucceeded},
+	}
+	if len(stages) != len(wantStages) {
+		t.Fatalf("stages=%d want %d: %+v", len(stages), len(wantStages), stages)
+	}
+	for i, want := range wantStages {
+		if stages[i].Name != want.name || stages[i].Status != want.status {
+			t.Fatalf("stage[%d]=%s/%s want %s/%s", i, stages[i].Name, stages[i].Status, want.name, want.status)
+		}
+		if stages[i].Seq != i+1 {
+			t.Fatalf("stage[%d] seq=%d want %d", i, stages[i].Seq, i+1)
+		}
+		if stages[i].StartedAt == nil || stages[i].FinishedAt == nil {
+			t.Fatalf("stage[%d] missing timestamps", i)
+		}
+		if stages[i].Log == "" {
+			t.Fatalf("stage[%d] %s missing log", i, want.name)
+		}
+		if stages[i].OutputsJSON == "" {
+			t.Fatalf("stage[%d] %s missing outputs", i, want.name)
+		}
+	}
+	// 产物台账：源码提交、镜像、部署目标、入口地址各一条。
+	var artifacts []model.Artifact
+	db.Where("run_id = ?", run.ID).Order("id").Find(&artifacts)
+	kinds := map[string]bool{}
+	for _, a := range artifacts {
+		kinds[a.Kind] = true
+	}
+	for _, want := range []string{
+		model.ArtifactKindCommit, model.ArtifactKindImage,
+		model.ArtifactKindDeployment, model.ArtifactKindEndpoint,
+	} {
+		if !kinds[want] {
+			t.Fatalf("缺少产物 %s：%+v", want, artifacts)
+		}
 	}
 }
 

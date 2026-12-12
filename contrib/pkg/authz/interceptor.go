@@ -106,6 +106,7 @@ func withIdentitySafe(ctx context.Context, claims *Claims, applicationId int64) 
 	ctx = context.WithValue(ctx, contextApplicationId, applicationId)
 	if claims != nil {
 		ctx = context.WithValue(ctx, contextAccountId, claims.AccountId)
+		ctx = context.WithValue(ctx, contextUsername, claims.Username)
 		ctx = context.WithValue(ctx, contextTokenJti, claims.Jti)
 	}
 	return ctx

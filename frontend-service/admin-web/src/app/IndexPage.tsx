@@ -189,18 +189,6 @@ export default function IndexPage() {
           boxShadow: themeTokens.sidebarShadow,
         }}
       >
-        <Button
-          type="text"
-          icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-          onClick={() => setCollapsed(!collapsed)}
-          style={{
-            position: 'absolute',
-            right: collapsed ? -40 : -48,
-            top: layoutTokens.sectionGap + 2,
-            zIndex: 1,
-            color: themeTokens.colorPrimary,
-          }}
-        />
         <div
           style={{
             height: layoutTokens.headerHeight,
@@ -278,6 +266,13 @@ export default function IndexPage() {
             overflow: 'hidden',
           }}
         >
+          <Button
+            type="text"
+            aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
+            icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+            onClick={() => setCollapsed(!collapsed)}
+            style={{ color: themeTokens.colorPrimary, marginLeft: -8, flexShrink: 0 }}
+          />
           <ServiceNav />
           <div style={{ flex: 1 }} />
           <Dropdown

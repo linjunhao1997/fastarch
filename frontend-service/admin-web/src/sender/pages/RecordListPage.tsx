@@ -173,7 +173,7 @@ export default function RecordListPage() {
       render: (v: string) => (v ? new Date(v).toLocaleString() : '-'),
     },
     {
-      title: '操作', key: 'action', width: 190,
+      title: '操作', key: 'action', fixed: 'right', width: 190,
       render: (_, record) => (
         <Space size={0}>
           <Button type="link" size="small" onClick={() => setDetail(record)}>详情</Button>

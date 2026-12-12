@@ -133,7 +133,11 @@ func Load[T any](serviceName, path string, opts ...Option) (*T, error) {
 	v := viper.New()
 	v.SetConfigType("yaml")
 	v.SetConfigFile(resolvePath(serviceName, path, o.searchPaths))
-	v.AutomaticEnv()
+	// 不能开 AutomaticEnv：它会把配置键名和同名环境变量混在一起。
+	// 典型案例是容器的 HOME=/root —— 顶层键 home（home-service 的业务段）
+	// 会被解析成字符串 "/root"，整段结构体反序列化失败退化成零值，
+	// 表现为 "home.application_id must be positive"。需要环境变量覆盖的项
+	// （DATABASE_DSN、${MYSQL_PASSWORD}）在下面显式读取，不依赖 AutomaticEnv。
 	for key, val := range o.defaults {
 		v.SetDefault(key, val)
 	}

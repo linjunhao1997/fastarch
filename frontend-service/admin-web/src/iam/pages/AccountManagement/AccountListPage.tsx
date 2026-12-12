@@ -55,6 +55,7 @@ export default function AccountListPage() {
       title: '绑定角色',
       dataIndex: 'roleCodeList',
       key: 'roleCodeList',
+      width: 220,
       render: (roleCodeList: string[] | undefined) =>
         roleCodeList && roleCodeList.length > 0
           ? <Flex gap={4} wrap>{roleCodeList.map((code) => <Tag key={code}>{code}</Tag>)}</Flex>
@@ -64,6 +65,7 @@ export default function AccountListPage() {
       title: '可访问应用',
       dataIndex: 'applications',
       key: 'applications',
+      width: 260,
       render: (applications: AccountApplication[] | undefined) =>
         applications && applications.length > 0
           ? <Flex gap={4} wrap>{applications.map((app) => (
@@ -77,6 +79,7 @@ export default function AccountListPage() {
       title: '数据命名空间',
       dataIndex: 'namespaces',
       key: 'namespaces',
+      width: 260,
       render: (spaces: MyProfileNamespace[] | undefined) =>
         spaces && spaces.length > 0
           ? <Flex gap={4} wrap>{spaces.map((space) => (
@@ -95,6 +98,7 @@ export default function AccountListPage() {
     ] : []),
     {
       title: '操作',
+      fixed: 'right' as const,
       key: 'action',
       render: (_: unknown, record: Account) => (
         <Flex gap={0}>
@@ -179,7 +183,7 @@ export default function AccountListPage() {
         ) : null}
       </Flex>
       {tableQuery.status === 'loading' ? (
-        <Table<Account> columns={columns} dataSource={[]} rowKey="id" loading pagination={false} />
+        <Table<Account> scroll={{ x: 'max-content' }} columns={columns} dataSource={[]} rowKey="id" loading pagination={false} />
       ) : tableQuery.status === 'error' ? (
         <ErrorState message="获取账号列表失败" onRetry={() => { void tableQuery.refetch(); }} />
       ) : tableQuery.status === 'forbidden' ? (
@@ -191,6 +195,7 @@ export default function AccountListPage() {
         />
       ) : (
         <Table<Account>
+          scroll={{ x: 'max-content' }}
           columns={columns}
           dataSource={tableQuery.items}
           rowKey="id"

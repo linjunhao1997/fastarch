@@ -45,6 +45,7 @@ export default function AuthenticationPolicyListPage() {
     { title: '实现标识', dataIndex: 'implementationId', key: 'implementationId' },
     {
       title: '操作',
+      fixed: 'right' as const,
       key: 'action',
       render: (_: unknown, record: AuthPolicy) => (
         <Button
@@ -77,7 +78,7 @@ export default function AuthenticationPolicyListPage() {
           options={Object.entries(policyTypeNames).map(([value, label]) => ({ value, label }))}
         />
       </Flex>
-      <Table<AuthPolicy> columns={columns} dataSource={filteredPolicies} rowKey="id" />
+      <Table<AuthPolicy> scroll={{ x: 'max-content' }} columns={columns} dataSource={filteredPolicies} rowKey="id" />
     </Card>
   );
 }

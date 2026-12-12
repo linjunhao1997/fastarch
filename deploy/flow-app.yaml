@@ -1,0 +1,132 @@
+# flow-service（任务工作台）：集群内运行，grpc 9092 + http 8082。
+#
+# 依赖：
+#   MySQL flow_dev → 172.17.0.1:3306
+#   Redis          → 172.17.0.1:6379
+#   IAM 判权       → iam.fastarch-platform.svc.cluster.local:9090
+#
+# 注意：mcp 子命令（给 agent 走 stdio）不部署，集群里只用 grpc/http。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: flow-config
+  namespace: fastarch-platform
+  labels:
+    app: flow
+    app.kubernetes.io/managed-by: fastarch-cd
+data:
+  config.yaml: |
+    database:
+      dsn: "root:${MYSQL_PASSWORD}@tcp(172.17.0.1:3306)/flow_dev?charset=utf8mb4&parseTime=True&loc=Local"
+
+    redis:
+      addr: "172.17.0.1:6379"
+
+    grpc:
+      addr: "0.0.0.0"
+      port: 9092
+
+    http:
+      addr: "0.0.0.0"
+      port: 8082
+      endpoint: "127.0.0.1:9092"
+
+    app:
+      name: "flow-service"
+      mode: "release"
+
+    flow:
+      application_id: 3
+      application_code: "flow"
+      application_name: "任务工作台"
+      iam_addr: "iam.fastarch-platform.svc.cluster.local:9090"
+      # 与宿主形态一致：不自动给全员发角色
+      bootstrap_all_roles: false
+      default_role_code: "dev"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: flow
+  namespace: fastarch-platform
+  labels:
+    app: flow
+    app.kubernetes.io/managed-by: fastarch-cd
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: flow
+  template:
+    metadata:
+      labels:
+        app: flow
+        app.kubernetes.io/managed-by: fastarch-cd
+    spec:
+      containers:
+        - name: flow-grpc
+          image: airepo/fastarch-flow:1
+          imagePullPolicy: IfNotPresent
+          args: ["grpc", "-c", "/etc/flow/config.yaml"]
+          envFrom:
+            - secretRef:
+                name: iam-secrets
+          ports:
+            - name: grpc
+              containerPort: 9092
+          readinessProbe:
+            tcpSocket:
+              port: 9092
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          volumeMounts:
+            - name: config
+              mountPath: /etc/flow
+              readOnly: true
+
+        - name: flow-http
+          image: airepo/fastarch-flow:1
+          imagePullPolicy: IfNotPresent
+          args: ["http", "-c", "/etc/flow/config.yaml"]
+          envFrom:
+            - secretRef:
+                name: iam-secrets
+          ports:
+            - name: http
+              containerPort: 8082
+          readinessProbe:
+            tcpSocket:
+              port: 8082
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          volumeMounts:
+            - name: config
+              mountPath: /etc/flow
+              readOnly: true
+
+      volumes:
+        - name: config
+          configMap:
+            name: flow-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: flow
+  namespace: fastarch-platform
+  labels:
+    app: flow
+    app.kubernetes.io/managed-by: fastarch-cd
+spec:
+  type: ClusterIP
+  selector:
+    app: flow
+  ports:
+    - name: http
+      port: 8082
+      targetPort: 8082
+    - name: grpc
+      port: 9092
+      targetPort: 9092

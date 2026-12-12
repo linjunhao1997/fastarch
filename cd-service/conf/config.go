@@ -3,6 +3,7 @@ package conf
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -35,7 +36,99 @@ type Config struct {
 	Database DatabaseConfig `yaml:"database"`
 	Server   ServerConfig   `yaml:"server"`
 	Runtime  RuntimeConfig  `yaml:"runtime"`
-	IAM      IAMConfig      `yaml:"iam"`
+	Source   SourceConfig   `yaml:"source"`
+	GRpc     GRpcConfig     `yaml:"grpc"`
+	Http     HttpConfig     `yaml:"http"`
+	Control  ControlConfig  `yaml:"control"`
+}
+
+// GRpcConfig 是管控面 gRPC 服务监听配置。
+type GRpcConfig struct {
+	Addr string `yaml:"addr"`
+	Port int    `yaml:"port"`
+}
+
+// AddrWithPort 返回 host:port 形式的监听地址。
+func (c GRpcConfig) AddrWithPort() string {
+	return fmt.Sprintf("%s:%d", c.Addr, c.Port)
+}
+
+// HttpConfig 是 grpc-gateway（REST）监听与上游 gRPC 地址。
+type HttpConfig struct {
+	Addr     string `yaml:"addr"`
+	Port     int    `yaml:"port"`
+	Endpoint string `yaml:"endpoint"`
+}
+
+// AddrWithPort 返回 host:port 形式的监听地址。
+func (c HttpConfig) AddrWithPort() string {
+	return fmt.Sprintf("%s:%d", c.Addr, c.Port)
+}
+
+// ControlConfig 是管控面接入配置：Docker Engine 地址、K8s 集群清单与 IAM 判权地址。
+type ControlConfig struct {
+	ApplicationID   int64           `yaml:"application_id"`
+	ApplicationCode string          `yaml:"application_code"`
+	ApplicationName string          `yaml:"application_name"`
+	IAMAddr         string          `yaml:"iam_addr"`
+	DockerHost      string          `yaml:"docker_host"`
+	Clusters        []ClusterConfig `yaml:"clusters"`
+	// 发布到 K8s 时用的统一入口：<流水线 code>.<ingress_domain>:<ingress_port>。
+	IngressDomain string `yaml:"ingress_domain"`
+	IngressPort   int    `yaml:"ingress_port"`
+	// kind 节点容器名；非空时发布前把镜像 docker save | ctr import 灌进节点。
+	KindNode string `yaml:"kind_node"`
+	// WSL 发行版名，kind 节点在 WSL 的 Docker 里时需要。
+	WSLDistro string `yaml:"wsl_distro"`
+	// 服务自己跑在集群里时置 true：健康检查不再回环到宿主入口端口，
+	// 而是直连 <工作负载>.<命名空间>.svc.cluster.local:<container_port>。
+	VerifyInCluster bool `yaml:"verify_in_cluster"`
+	// Registry 是镜像仓库配置；URL 为空时退回「构建好后灌进 kind 节点」的老路径。
+	Registry RegistryConfig `yaml:"registry"`
+}
+
+// RegistryConfig 是镜像仓库（Harbor 等）的推送与拉取配置。
+type RegistryConfig struct {
+	// URL 是仓库地址，如 172.17.0.1:5000；为空表示不启用仓库。
+	URL string `yaml:"url"`
+	// Project 是仓库里的项目名，镜像地址拼成 <url>/<project>/<repo>:<version>。
+	Project string `yaml:"project"`
+	// Username / Password 是推送凭据；留空时读环境变量 HARBOR_USER / HARBOR_PASSWORD。
+	Username string `yaml:"username"`
+	Password string `yaml:"password"`
+	// PullSecret 是发布出的工作负载拉取镜像用的 Secret 名，默认 harbor-pull。
+	PullSecret string `yaml:"pull_secret"`
+}
+
+// Enabled 表示是否启用镜像仓库路径。
+func (r RegistryConfig) Enabled() bool {
+	return strings.TrimSpace(r.URL) != ""
+}
+
+// RepoRef 把流水线里的镜像名归一成 <url>/<project>/<repo>。
+// 兼容老配置：airepo/fastarch 只取最后一段 fastarch。
+func (r RegistryConfig) RepoRef(image string) string {
+	repo := strings.TrimSpace(image)
+	if i := strings.LastIndex(repo, "/"); i >= 0 {
+		repo = repo[i+1:]
+	}
+	project := strings.TrimSpace(r.Project)
+	if project == "" {
+		project = "fastarch"
+	}
+	url := strings.TrimRight(strings.TrimSpace(r.URL), "/")
+	if repo == "" || url == "" {
+		return ""
+	}
+	return url + "/" + project + "/" + repo
+}
+
+// ClusterConfig 是一个 K8s 集群的接入配置；Kubeconfig 只在服务端使用，不下发前端。
+type ClusterConfig struct {
+	Name       string `yaml:"name"`
+	Kubeconfig string `yaml:"kubeconfig"`
+	Context    string `yaml:"context"`
+	Default    bool   `yaml:"default"`
 }
 
 type DatabaseConfig struct {
@@ -43,39 +136,32 @@ type DatabaseConfig struct {
 }
 
 type ServerConfig struct {
-	Addr     string `yaml:"addr"`
-	Port     int    `yaml:"port"`
-	Username string `yaml:"username"`
-	Password string `yaml:"password"`
-	WorkDir  string `yaml:"work_dir"`
+	// WorkDir 是源码 checkout 与构建缓存的根目录。
+	WorkDir string `yaml:"work_dir"`
+}
+
+// SourceConfig 是 Git 源码获取与仓库查询配置；Token 留空时读环境变量 CD_GIT_TOKEN。
+type SourceConfig struct {
+	// Provider 决定仓库列表来源：github、gitea 或 generic（仅支持分支查询）。
+	Provider string `yaml:"provider"`
+	// APIBase 是 Git 托管平台 REST API 地址：GitHub Enterprise 填 https://host/api/v3，
+	// 自建 Gitea 填 http://host:3000/api/v1。
+	APIBase string `yaml:"api_base"`
+	// APITimeoutSeconds 限制仓库/分支查询的远端请求时间。
+	APITimeoutSeconds int    `yaml:"api_timeout_seconds"`
+	GitBin            string `yaml:"git_bin"`
+	Depth             int    `yaml:"depth"`
+	Token             string `yaml:"token"`
 }
 
 type RuntimeConfig struct {
+	// CLI 是发布链路的执行载体：docker（Docker Engine API，镜像进 Docker 镜像库）
+	// 或 wslc（本机 CLI，镜像进 wslc 私有存储）。
 	CLI                   string `yaml:"cli"`
 	RegistryMirror        string `yaml:"registry_mirror"`
 	ImagePrefix           string `yaml:"image_prefix"`
 	BaseImage             string `yaml:"base_image"`
 	CommandTimeoutSeconds int    `yaml:"command_timeout_seconds"`
-}
-
-// JWTSecretEnv 是 JWT 签名密钥的环境变量名，与 iam-service 共用同一密钥。
-const JWTSecretEnv = "FA_JWT_SECRET"
-
-// IAMConfig 是接入公司统一登录所需的配置。JWTSecret 与 IAM 共享。
-type IAMConfig struct {
-	Enabled           bool     `yaml:"enabled"`
-	BaseURL           string   `yaml:"base_url"`
-	AppCode           string   `yaml:"app_code"`
-	AppID             int64    `yaml:"app_id"`
-	JWTSecret         string   `yaml:"jwt_secret"`
-	ApproverUsernames []string `yaml:"approver_usernames"`
-	BasicFallback     bool     `yaml:"basic_fallback"`
-	CookieSecure      bool     `yaml:"cookie_secure"`
-	SessionCookie     string   `yaml:"session_cookie"`
-	CSRFCookie        string   `yaml:"csrf_cookie"`
-	// SSOCookie 是同主机 IAM 登录写入的 HttpOnly Cookie（当前为 authorization）。
-	// 为空表示关闭 Cookie 单点进入；启用时只在 GET /?sso=1 做一次会话交换。
-	SSOCookie string `yaml:"sso_cookie"`
 }
 
 func Load(path string) (*Config, error) {
@@ -96,41 +182,14 @@ func Load(path string) (*Config, error) {
 		}
 		c.Database.DSN = expanded
 	}
-	if pwd := os.Getenv("CD_PASSWORD"); pwd != "" {
-		c.Server.Password = pwd
-	}
-	// Basic 后门与 Cookie Secure 可由环境变量覆盖；生产建议关闭 basic_fallback、开启 cookie_secure。
-	if v := os.Getenv("CD_BASIC_FALLBACK"); v == "true" || v == "1" {
-		c.IAM.BasicFallback = true
-	} else if v == "false" || v == "0" {
-		c.IAM.BasicFallback = false
-	}
-	if v := os.Getenv("CD_COOKIE_SECURE"); v == "true" || v == "1" {
-		c.IAM.CookieSecure = true
-	} else if v == "false" || v == "0" {
-		c.IAM.CookieSecure = false
-	}
-	// JWT 密钥优先从环境变量注入，与 iam-service 共享同一签名密钥。
-	if secret := os.Getenv(JWTSecretEnv); secret != "" {
-		c.IAM.JWTSecret = secret
-	}
 	if c.Database.DSN == "" {
 		return nil, fmt.Errorf("database.dsn is required")
-	}
-	if c.Server.Username == "" || c.Server.Password == "" {
-		return nil, fmt.Errorf("server.username and server.password are required")
-	}
-	if c.Server.Addr == "" {
-		c.Server.Addr = "127.0.0.1"
-	}
-	if c.Server.Port == 0 {
-		c.Server.Port = 8084
 	}
 	if c.Server.WorkDir == "" {
 		c.Server.WorkDir = "."
 	}
 	if c.Runtime.CLI == "" {
-		c.Runtime.CLI = "wslc"
+		c.Runtime.CLI = "docker"
 	}
 	if c.Runtime.RegistryMirror == "" {
 		c.Runtime.RegistryMirror = "docker.1ms.run"
@@ -141,16 +200,85 @@ func Load(path string) (*Config, error) {
 	if c.Runtime.CommandTimeoutSeconds <= 0 {
 		c.Runtime.CommandTimeoutSeconds = 300
 	}
-	if c.IAM.Enabled {
-		if c.IAM.BaseURL == "" || c.IAM.AppCode == "" || c.IAM.AppID <= 0 || c.IAM.JWTSecret == "" {
-			return nil, fmt.Errorf("iam.base_url, iam.app_code, iam.app_id and iam.jwt_secret are required when iam.enabled")
+	if c.Source.Provider == "" {
+		c.Source.Provider = "github"
+	}
+	if v := os.Getenv("CD_GIT_PROVIDER"); v != "" {
+		c.Source.Provider = v
+	}
+	if c.Source.APIBase == "" {
+		if strings.EqualFold(c.Source.Provider, "gitea") {
+			c.Source.APIBase = "http://127.0.0.1:3000/api/v1"
+		} else {
+			c.Source.APIBase = "https://api.github.com"
 		}
 	}
-	if c.IAM.SessionCookie == "" {
-		c.IAM.SessionCookie = "cicd_session"
+	if v := os.Getenv("CD_GIT_API_BASE"); v != "" {
+		c.Source.APIBase = v
 	}
-	if c.IAM.CSRFCookie == "" {
-		c.IAM.CSRFCookie = "cicd_csrf"
+	if c.Source.APITimeoutSeconds <= 0 {
+		c.Source.APITimeoutSeconds = 20
+	}
+	if c.Source.GitBin == "" {
+		c.Source.GitBin = "git"
+	}
+	if c.Source.Depth <= 0 {
+		c.Source.Depth = 1
+	}
+	if c.Source.Token == "" {
+		c.Source.Token = os.Getenv("CD_GIT_TOKEN")
+	}
+	if c.GRpc.Addr == "" {
+		c.GRpc.Addr = "127.0.0.1"
+	}
+	if c.GRpc.Port == 0 {
+		c.GRpc.Port = 9094
+	}
+	// Windows 的动态端口范围默认是 1024–15000，Hyper-V/WSL 会从里面租走整段端口
+	// （例如 8051–8150），8085 可能 bind 失败。用 CD_HTTP_PORT 换到 15000 以上。
+	if v := os.Getenv("CD_HTTP_ADDR"); v != "" {
+		c.Http.Addr = v
+	}
+	if v := os.Getenv("CD_HTTP_PORT"); v != "" {
+		if p, err := strconv.Atoi(v); err == nil && p > 0 && p < 65536 {
+			c.Http.Port = p
+		}
+	}
+	if c.Http.Addr == "" {
+		c.Http.Addr = "127.0.0.1"
+	}
+	if c.Http.Port == 0 {
+		c.Http.Port = 8085
+	}
+	if c.Http.Endpoint == "" {
+		c.Http.Endpoint = c.GRpc.AddrWithPort()
+	}
+	if c.Control.ApplicationID == 0 {
+		c.Control.ApplicationID = 5
+	}
+	if c.Control.ApplicationCode == "" {
+		c.Control.ApplicationCode = "cd"
+	}
+	if c.Control.ApplicationName == "" {
+		c.Control.ApplicationName = "持续交付平台"
+	}
+	if c.Control.IAMAddr == "" {
+		c.Control.IAMAddr = "127.0.0.1:9090"
+	}
+	if c.Control.Registry.Username == "" {
+		c.Control.Registry.Username = os.Getenv("HARBOR_USER")
+	}
+	if c.Control.Registry.Password == "" {
+		c.Control.Registry.Password = os.Getenv("HARBOR_PASSWORD")
+	}
+	if c.Control.Registry.Project == "" {
+		c.Control.Registry.Project = "fastarch"
+	}
+	if c.Control.Registry.PullSecret == "" {
+		c.Control.Registry.PullSecret = "harbor-pull"
+	}
+	if c.Control.Registry.Enabled() && (c.Control.Registry.Username == "" || c.Control.Registry.Password == "") {
+		return nil, fmt.Errorf("control.registry.url 已配置，但缺少推送凭据（control.registry.username/password 或 HARBOR_USER/HARBOR_PASSWORD）")
 	}
 	return &c, nil
 }

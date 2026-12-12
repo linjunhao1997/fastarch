@@ -1,0 +1,64 @@
+# fastarch 的基础依赖：MySQL + Redis，跑在 WSL 的 docker 里。
+#
+# 用法（在 WSL 里）：
+#   mkdir -p ~/fastarch-data && cp -r deploy/deps/* ~/fastarch-data/
+#   cd ~/fastarch-data && cp mysql-my.cnf mysql/conf/my.cnf && docker compose up -d
+#   首次初始化后 datadir 的属主是容器里的 mysql(999)，别用普通用户 chown：
+#   wsl -u root -e chown -R 999:999 ~/fastarch-data/mysql/data
+#
+# 为什么用 bind mount 而不是具名卷：
+#   卷名不好找、不好备份；bind 到 ~/fastarch-data 下，目录结构一眼能看懂，
+#   备份 / 迁移 / 抓 binlog 都只是 cp 文件。
+#
+# 目录约定：
+#   ~/fastarch-data/mysql/data    数据文件（InnoDB）—— 唯一不能丢的东西
+#   ~/fastarch-data/mysql/conf    my.cnf（挂只读，改配置重启容器即可）
+#   ~/fastarch-data/mysql/backup  放 dump 文件（导入时容器内能直接 source）
+#   ~/fastarch-data/redis          AOF + RDB（属主同样要 999，否则 bgsave 报 Permission denied，
+#                                  客户端侧表现为登录 500 + MISCONF Redis … bgsave error）
+#
+# 端口：MySQL 3306 / Redis 6379 都发布在 WSL 的 0.0.0.0，
+#       Windows 侧因 3306 已被本机 MySQL 占用则不会镜像过去，但集群内 Pod
+#       通过 172.17.0.1:3306 / 172.17.0.1:6379 访问是通的。
+name: fastarch-deps
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: fastarch-mysql
+    restart: unless-stopped
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=caching_sha2_password
+      - --max-connections=500
+    environment:
+      MYSQL_ROOT_PASSWORD: mysql12345678
+      MYSQL_ROOT_HOST: "%"
+      TZ: Asia/Shanghai
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./mysql/data:/var/lib/mysql
+      - ./mysql/conf/my.cnf:/etc/mysql/conf.d/fastarch.cnf:ro
+      - ./mysql/backup:/backup
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -pmysql12345678 --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  redis:
+    image: redis:7-alpine
+    container_name: fastarch-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--save", "900", "1"]
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10

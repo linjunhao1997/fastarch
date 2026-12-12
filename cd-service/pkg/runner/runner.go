@@ -28,12 +28,34 @@ type DeploySpec struct {
 	HostPort      int
 	ContainerPort int
 	Version       string
+	// 以下字段仅 K8s 运行时使用；Docker 运行时忽略。
+	Namespace   string
+	IngressHost string
+	HealthPath  string
+	// ImagePullSecret 是拉取私有仓库镜像用的 Secret 名（同命名空间内）。
+	ImagePullSecret string
+	// Replicas/Env/ResourcesJSON/Labels 来自期望状态（t_workload_spec）：
+	// 流水线发布也以登记为准，避免「控制台改过的副本数/配额」在下次发布被冲掉。
+	Replicas      int
+	Env           map[string]string
+	ResourcesJSON string
+	Labels        map[string]string
+}
+
+// PushSpec 是把构建产物推到镜像仓库的输入。
+type PushSpec struct {
+	// Image 是完整镜像引用，含仓库地址与 tag。
+	Image    string
+	Username string
+	Password string
 }
 
 type VerifySpec struct {
 	URL          string
 	ExpectSubstr string
 	Timeout      time.Duration
+	// Host 非空时写入 Host 头，用于经统一入口按域名回源校验。
+	Host string
 }
 
 // Runner 是平台执行交付动作的接口。生产实现调用 wslc，测试用 FakeRunner。
@@ -42,6 +64,12 @@ type Runner interface {
 	Deploy(ctx context.Context, spec DeploySpec) (string, error)
 	Verify(ctx context.Context, spec VerifySpec) error
 	StopContainer(ctx context.Context, name string) error
+}
+
+// Pusher 是可选能力：运行时支持把镜像推到远端仓库时实现。
+// WSLCRunner 不实现（镜像只在本机 wslc 存储里），因此按能力断言而不是塞进 Runner。
+type Pusher interface {
+	Push(ctx context.Context, spec PushSpec) (string, error)
 }
 
 // WSLCRunner 通过 wslc（Docker 兼容 CLI）在本机 WSL 容器运行时执行动作。
@@ -62,7 +90,10 @@ func NewWSLCRunner(cli, workDir string, timeout time.Duration) *WSLCRunner {
 }
 
 func (r *WSLCRunner) Build(ctx context.Context, spec BuildSpec) (string, error) {
-	contextDir := filepath.Join(r.WorkDir, spec.ContextDir)
+	contextDir := spec.ContextDir
+	if !filepath.IsAbs(contextDir) {
+		contextDir = filepath.Join(r.WorkDir, contextDir)
+	}
 	if _, err := os.Stat(contextDir); err != nil {
 		return "", fmt.Errorf("构建上下文不存在：%s", contextDir)
 	}
@@ -100,6 +131,12 @@ func (r *WSLCRunner) Deploy(ctx context.Context, spec DeploySpec) (string, error
 }
 
 func (r *WSLCRunner) Verify(ctx context.Context, spec VerifySpec) error {
+	return verifyHTTP(ctx, r.HTTP, spec)
+}
+
+// verifyHTTP 轮询健康检查地址，直到 2xx 且命中期望子串，或超时。
+// 两个运行时实现（wslc CLI 与 Docker Engine API）共用这段逻辑。
+func verifyHTTP(ctx context.Context, client *http.Client, spec VerifySpec) error {
 	timeout := spec.Timeout
 	if timeout <= 0 {
 		timeout = 20 * time.Second
@@ -116,7 +153,10 @@ func (r *WSLCRunner) Verify(ctx context.Context, spec VerifySpec) error {
 		if err != nil {
 			return fmt.Errorf("构造健康检查请求失败：%w", err)
 		}
-		resp, err := r.HTTP.Do(req)
+		if spec.Host != "" {
+			req.Host = spec.Host
+		}
+		resp, err := client.Do(req)
 		if err == nil {
 			body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 			resp.Body.Close()

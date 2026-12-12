@@ -2,9 +2,12 @@ package release
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -12,10 +15,12 @@ import (
 	"unicode/utf8"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"cd-service/conf"
 	"cd-service/pkg/model"
 	"cd-service/pkg/runner"
+	"cd-service/pkg/source"
 )
 
 var (
@@ -30,16 +35,21 @@ var (
 var (
 	versionRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,32}$`)
 	codeRe    = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
+	commitRe  = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
 )
 
 // Manager 是发布控制面的深模块：对外只暴露动作，状态机、互斥、失败恢复都在内部。
 type Manager struct {
-	db     *gorm.DB
-	runner runner.Runner
-	cfg    *conf.Config
+	db      *gorm.DB
+	runner  runner.Runner
+	cfg     *conf.Config
+	fetcher source.Fetcher
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
+
+	stageIDs     map[int64]int64
+	stageOffsets map[int64]int
 }
 
 type RunDetail struct {
@@ -47,12 +57,25 @@ type RunDetail struct {
 	Pipeline    model.Pipeline    `json:"pipeline"`
 	Environment model.Environment `json:"environment"`
 	Approval    *model.Approval   `json:"approval,omitempty"`
+	Stages      []model.RunStage  `json:"stages"`
+	Artifacts   []model.Artifact  `json:"artifacts"`
 }
 
 func NewManager(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
-	m := &Manager{db: db, runner: r, cfg: cfg, locks: map[string]*sync.Mutex{}}
+	m := NewManagerQuiet(db, r, cfg)
 	m.recoverInterrupted()
 	return m
+}
+
+// NewManagerQuiet 只装配依赖，不做启动恢复；供仅承接 Webhook 的网关进程使用，
+// 避免把 gRPC 进程正在执行的发布误标为 interrupted。
+func NewManagerQuiet(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
+	return &Manager{
+		db: db, runner: r, cfg: cfg, locks: map[string]*sync.Mutex{},
+		fetcher:      source.NewGitFetcher(cfg.Server.WorkDir, cfg.Source.GitBin, cfg.Source.Depth, cfg.Source.Token),
+		stageIDs:     map[int64]int64{},
+		stageOffsets: map[int64]int{},
+	}
 }
 
 func (m *Manager) envLock(code string) *sync.Mutex {
@@ -68,6 +91,7 @@ func (m *Manager) envLock(code string) *sync.Mutex {
 
 func (m *Manager) recoverInterrupted() {
 	now := time.Now()
+	m.failInterruptedStages(now)
 	res := m.db.Model(&model.Run{}).
 		Where("status IN ?", []string{model.RunStatusPending, model.RunStatusRunning, model.RunStatusAwaitingApproval}).
 		Updates(map[string]any{
@@ -181,6 +205,14 @@ func (m *Manager) RunDetail(id int64) (*RunDetail, error) {
 	_ = m.db.First(&e, r.EnvironmentID).Error
 	var a model.Approval
 	detail := &RunDetail{Run: r, Pipeline: p, Environment: e}
+	var stages []model.RunStage
+	if err := m.db.Where("run_id = ?", r.ID).Order("seq, id").Find(&stages).Error; err == nil {
+		detail.Stages = stages
+	}
+	var artifacts []model.Artifact
+	if err := m.db.Where("run_id = ?", r.ID).Order("id").Find(&artifacts).Error; err == nil {
+		detail.Artifacts = artifacts
+	}
 	if err := m.db.Where("run_id = ?", r.ID).Order("id DESC").First(&a).Error; err == nil {
 		detail.Approval = &a
 	}
@@ -188,6 +220,15 @@ func (m *Manager) RunDetail(id int64) (*RunDetail, error) {
 }
 
 func (m *Manager) CreateRun(pipelineCode, envCode, version, operator string, taskID ...string) (*model.Run, error) {
+	return m.createRun(pipelineCode, envCode, version, operator, "", "", taskID...)
+}
+
+// CreateRunFrom 用于 Webhook 触发：带上事件里的分支/标签与精确提交，构建可复现。
+func (m *Manager) CreateRunFrom(pipelineCode, envCode, version, operator, ref, commitSHA string, taskID ...string) (*model.Run, error) {
+	return m.createRun(pipelineCode, envCode, version, operator, ref, commitSHA, taskID...)
+}
+
+func (m *Manager) createRun(pipelineCode, envCode, version, operator, ref, commitSHA string, taskID ...string) (*model.Run, error) {
 	version = strings.TrimSpace(version)
 	if !versionRe.MatchString(version) {
 		return nil, ErrInvalidVersion
@@ -196,12 +237,19 @@ func (m *Manager) CreateRun(pipelineCode, envCode, version, operator string, tas
 	if len(taskID) > 0 {
 		task = strings.TrimSpace(taskID[0])
 	}
+	commitSHA = strings.TrimSpace(commitSHA)
+	if commitSHA != "" && !commitRe.MatchString(commitSHA) {
+		return nil, fmt.Errorf("commit SHA 不合法")
+	}
 	var p model.Pipeline
 	if err := m.db.Where("code = ? AND enabled = ?", pipelineCode, true).First(&p).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrPipelineOffline
 		}
 		return nil, err
+	}
+	if strings.TrimSpace(p.RepoURL) == "" {
+		return nil, fmt.Errorf("流水线 %s 未配置仓库地址", p.Code)
 	}
 	var e model.Environment
 	if err := m.db.Where("code = ?", envCode).First(&e).Error; err != nil {
@@ -225,19 +273,36 @@ func (m *Manager) CreateRun(pipelineCode, envCode, version, operator string, tas
 		return nil, ErrEnvBusy
 	}
 
+	ref = strings.TrimSpace(ref)
+	if ref == "" {
+		ref = defaultRef(p.BranchFilter)
+	}
 	now := time.Now()
 	r := model.Run{
 		PipelineID: p.ID, EnvironmentID: e.ID, TaskID: task, Kind: model.KindRelease,
-		Version: version, Image: p.Image + ":" + version,
+		Version: version, Image: m.imageRef(p, version),
 		Status: model.RunStatusPending, Stage: model.StageQueued,
-		Operator: operator, CreateTime: now, UpdateTime: now,
+		Operator: operator, SourceRef: ref, CommitSHA: commitSHA,
+		CreateTime: now, UpdateTime: now,
 	}
 	if err := m.db.Create(&r).Error; err != nil {
 		l.Unlock()
 		return nil, err
 	}
-	go m.executeRelease(r.ID, p, e, version, r.Image, l)
+	go m.executeRelease(r.ID, p, e, version, r.Image, ref, commitSHA, l)
 	return &r, nil
+}
+
+// defaultRef 只在分支过滤是单一精确分支时用于手工构建；通配/多分支交给远端默认分支。
+func defaultRef(filter string) string {
+	filter = strings.TrimSpace(filter)
+	if filter == "" || strings.ContainsAny(filter, "*,") || strings.ContainsAny(filter, " \t") {
+		return ""
+	}
+	if strings.HasPrefix(filter, "-") || strings.Contains(filter, "..") {
+		return ""
+	}
+	return filter
 }
 
 func (m *Manager) hasActiveRun(envID int64) bool {
@@ -249,27 +314,96 @@ func (m *Manager) hasActiveRun(envID int64) bool {
 	return count > 0
 }
 
-func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environment, version, image string, l *sync.Mutex) {
+func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environment, version, image, ref, commitSHA string, l *sync.Mutex) {
 	defer l.Unlock()
 	now := time.Now()
 	m.patchRun(runID, map[string]any{
-		"status": model.RunStatusRunning, "stage": model.StageBuild,
+		"status": model.RunStatusRunning, "stage": model.StageCheckout,
 		"started_at": now, "update_time": now,
 	})
 	m.setEnvStatus(e.ID, model.EnvStatusDeploying)
 
 	logs := &strings.Builder{}
 	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
 
-	buildLog, err := m.runner.Build(ctx, runner.BuildSpec{
-		Image: image, ContextDir: p.BuildContext, Version: version,
+	// 阶段 1：获取源码。提交 SHA 既写进运行记录，也进产物台账，后面每一步都能对回同一份代码。
+	m.beginStage(runID, model.StageCheckout, logs)
+	fetchCtx, fetchCancel := context.WithTimeout(context.Background(), timeout)
+	fetched, err := m.fetcher.Fetch(fetchCtx, source.Spec{
+		RepoURL: p.RepoURL, Ref: ref, CommitSHA: commitSHA,
+		Pipeline: p.Code, RunID: runID,
+	})
+	fetchCancel()
+	appendLog(logs, fetched.Log)
+	if err != nil {
+		m.failRun(runID, model.StageCheckout, logs.String(), fmt.Errorf("获取源码失败：%w", err), e, false)
+		return
+	}
+	defer func() { _ = m.fetcher.Cleanup(fetched.Dir) }()
+	if fetched.CommitSHA != "" {
+		m.patchRun(runID, map[string]any{"commit_sha": fetched.CommitSHA, "update_time": time.Now()})
+	}
+	// 源码产物：name 是分支，ref 是确定的 commit SHA（可复制、可追溯），仓库地址放 meta。
+	m.upsertArtifact(runID, model.StageCheckout, model.ArtifactKindCommit, ref,
+		fetched.CommitSHA, "", 0,
+		map[string]any{"repo": p.RepoURL, "ref": ref, "pipeline": p.Code})
+	m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
+		"repo": p.RepoURL, "ref": ref, "commit": fetched.CommitSHA,
+	})
+
+	// 阶段 2：构建镜像。构建上下文是否存在属于这一阶段的前置检查。
+	m.beginStage(runID, model.StageBuild, logs)
+	contextDir := filepath.Join(fetched.Dir, filepath.Clean(p.BuildContext))
+	if err := checkBuildContext(contextDir); err != nil {
+		m.failRun(runID, model.StageBuild, logs.String(), err, e, false)
+		return
+	}
+	buildCtx, buildCancel := context.WithTimeout(context.Background(), timeout)
+	defer buildCancel()
+	buildLog, err := m.runner.Build(buildCtx, runner.BuildSpec{
+		Image: image, ContextDir: contextDir, Version: version,
 	})
 	appendLog(logs, buildLog)
 	if err != nil {
 		m.failRun(runID, model.StageBuild, logs.String(), err, e, false)
 		return
+	}
+	m.upsertArtifact(runID, model.StageBuild, model.ArtifactKindImage, "image", image, "", 0,
+		map[string]any{"pipeline": p.Code, "version": version, "context": p.BuildContext})
+	m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
+		"image": image, "version": version, "build_context": p.BuildContext,
+	})
+
+	// 阶段 3：推送镜像。配了仓库才推，没配也要留一条 skipped 阶段，时间线才完整。
+	m.beginStage(runID, model.StagePush, logs)
+	if reg := m.cfg.Control.Registry; reg.Enabled() {
+		pusher, ok := m.runner.(runner.Pusher)
+		if !ok {
+			m.failRun(runID, model.StagePush, logs.String(),
+				fmt.Errorf("当前运行时（runtime.cli=%s）不支持推送镜像，但已配置 control.registry.url", m.cfg.Runtime.CLI), e, false)
+			return
+		}
+		pushCtx, pushCancel := context.WithTimeout(context.Background(), timeout)
+		pushLog, err := pusher.Push(pushCtx, runner.PushSpec{
+			Image: image, Username: reg.Username, Password: reg.Password,
+		})
+		pushCancel()
+		appendLog(logs, pushLog)
+		if err != nil {
+			m.failRun(runID, model.StagePush, logs.String(), fmt.Errorf("推送镜像失败：%w", err), e, false)
+			return
+		}
+		digest, size := m.imageDigest(context.Background(), image)
+		m.upsertArtifact(runID, model.StagePush, model.ArtifactKindImage, "image", image, digest, size,
+			map[string]any{"registry": reg.URL, "project": reg.Project})
+		m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
+			"image": image, "digest": digest, "size_bytes": size,
+		})
+	} else {
+		appendLog(logs, "[push] 未配置 control.registry.url，跳过推送\n")
+		m.endStageWithOutputs(runID, model.StageStatusSkipped, "", logs.String(), map[string]any{
+			"skipped": true, "reason": "control.registry.url 未配置",
+		})
 	}
 	m.saveLog(runID, logs.String())
 
@@ -279,6 +413,7 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 			"status": model.RunStatusAwaitingApproval, "stage": model.StageApproval,
 			"update_time": time.Now(),
 		})
+		m.beginStage(runID, model.StageApproval, logs)
 		m.setEnvStatus(e.ID, model.EnvStatusReady)
 		return
 	}
@@ -287,35 +422,54 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 }
 
 func (m *Manager) deployAndVerify(runID int64, p model.Pipeline, e model.Environment, version, image string, logs *strings.Builder) {
-	m.patchRun(runID, map[string]any{"status": model.RunStatusRunning, "stage": model.StageDeploy, "update_time": time.Now()})
+	m.patchRun(runID, map[string]any{"status": model.RunStatusRunning, "update_time": time.Now()})
+	m.beginStage(runID, model.StageDeploy, logs)
 	m.setEnvStatus(e.ID, model.EnvStatusDeploying)
 
 	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	deployLog, err := m.runner.Deploy(ctx, runner.DeploySpec{
-		ContainerName: containerName(p.Code, e.Code),
-		Image:         image,
-		HostPort:      e.Port,
-		ContainerPort: p.ContainerPort,
-		Version:       version,
-	})
+	m.recordWorkloadSpec(p, e, image)
+	deploySpec := m.deploySpec(p, e, version, image)
+	deployLog, err := m.runner.Deploy(ctx, deploySpec)
 	cancel()
 	appendLog(logs, deployLog)
 	if err != nil {
 		m.failRun(runID, model.StageDeploy, logs.String(), err, e, true)
 		return
 	}
+	m.upsertArtifact(runID, model.StageDeploy, model.ArtifactKindDeployment, deploySpec.ContainerName,
+		deploySpec.Namespace+"/"+deploySpec.ContainerName, "", 0, map[string]any{
+			"namespace": deploySpec.Namespace, "workload": deploySpec.ContainerName,
+			"image": image, "replicas": deploySpec.Replicas, "ingress_host": deploySpec.IngressHost,
+		})
+	m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
+		"namespace": deploySpec.Namespace, "workload": deploySpec.ContainerName,
+		"image": image, "replicas": deploySpec.Replicas, "ingress_host": deploySpec.IngressHost,
+	})
 
-	m.patchRun(runID, map[string]any{"stage": model.StageVerify, "update_time": time.Now()})
-	verifyURL := strings.TrimRight(e.URL, "/") + p.HealthPath
-	err = m.runner.Verify(context.Background(), runner.VerifySpec{URL: verifyURL, Timeout: 20 * time.Second})
-	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verifyURL))
+	m.beginStage(runID, model.StageVerify, logs)
+	verify := m.verifySpec(p, e)
+	err = m.runner.Verify(context.Background(), verify)
+	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verify.URL))
+	m.upsertArtifact(runID, model.StageVerify, model.ArtifactKindEndpoint, "health",
+		verify.URL, "", 0, map[string]any{"ok": err == nil, "error": errText(err)})
 	if err != nil {
 		m.failRun(runID, model.StageVerify, logs.String(), err, e, true)
 		return
 	}
-	appendLog(logs, fmt.Sprintf("[verify] 健康检查通过：%s\n", verifyURL))
+	appendLog(logs, fmt.Sprintf("[verify] 健康检查通过：%s\n", verify.URL))
+	m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
+		"url": verify.URL, "ok": true,
+	})
 	m.completeRun(runID, p, e, version, image, logs.String())
+}
+
+// errText 把错误压成产物里的一行说明，nil 时为空串。
+func errText(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
 }
 
 func (m *Manager) Approve(runID int64, approver, comment string) error {
@@ -350,10 +504,11 @@ func (m *Manager) Approve(runID int64, approver, comment string) error {
 	if err != nil {
 		return err
 	}
+	m.endStage(runID, model.StageStatusSucceeded, "", m.logOf(runID))
 	l := m.envLock(e.Code)
-	if !l.TryLock() {
-		return ErrEnvBusy
-	}
+	// executeRelease 在把 run 置为 awaiting_approval 后还要收尾并释放锁。
+	// 这里等待锁而不是 TryLock，避免审批恰好落在收尾窗口内被误判为环境忙。
+	l.Lock()
 	go func() {
 		defer l.Unlock()
 		logs := &strings.Builder{}
@@ -372,7 +527,7 @@ func (m *Manager) Reject(runID int64, approver, comment string) error {
 		return ErrStateConflict
 	}
 	now := time.Now()
-	return m.db.Transaction(func(tx *gorm.DB) error {
+	err := m.db.Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&model.Approval{}).Where("run_id = ? AND status = ?", runID, "pending").
 			Updates(map[string]any{"status": "rejected", "approver": approver, "comment": comment, "decided_at": now})
 		if res.Error != nil {
@@ -390,6 +545,15 @@ func (m *Manager) Reject(runID int64, approver, comment string) error {
 			"finished_at": now, "update_time": now,
 		}).Error
 	})
+	if err != nil {
+		return err
+	}
+	msg := "审批拒绝"
+	if strings.TrimSpace(comment) != "" {
+		msg += "：" + strings.TrimSpace(comment)
+	}
+	m.endStage(runID, model.StageStatusFailed, msg, m.logOf(runID))
+	return nil
 }
 
 func (m *Manager) Rollback(envCode, operator string) (*model.Run, error) {
@@ -421,7 +585,7 @@ func (m *Manager) Rollback(envCode, operator string) (*model.Run, error) {
 	r := model.Run{
 		PipelineID: p.ID, EnvironmentID: e.ID, Kind: model.KindRollback,
 		Version: prev.Version, Image: prev.Image,
-		Status: model.RunStatusRunning, Stage: model.StageDeploy,
+		Status: model.RunStatusRunning, Stage: model.StageRollback,
 		Operator: operator, StartedAt: &now, CreateTime: now, UpdateTime: now,
 	}
 	if err := m.db.Create(&r).Error; err != nil {
@@ -435,28 +599,29 @@ func (m *Manager) Rollback(envCode, operator string) (*model.Run, error) {
 func (m *Manager) executeRollback(runID int64, p model.Pipeline, e model.Environment, prev model.Release, l *sync.Mutex) {
 	defer l.Unlock()
 	logs := &strings.Builder{}
+	m.beginStage(runID, model.StageRollback, logs)
 	m.setEnvStatus(e.ID, model.EnvStatusDeploying)
 
 	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	deployLog, err := m.runner.Deploy(ctx, runner.DeploySpec{
-		ContainerName: containerName(p.Code, e.Code),
-		Image:         prev.Image, HostPort: e.Port, ContainerPort: p.ContainerPort, Version: prev.Version,
-	})
+	deployLog, err := m.runner.Deploy(ctx, m.deploySpec(p, e, prev.Version, prev.Image))
 	cancel()
 	appendLog(logs, deployLog)
 	if err != nil {
-		m.failRun(runID, model.StageDeploy, logs.String(), err, e, false)
+		m.failRun(runID, model.StageRollback, logs.String(), err, e, false)
 		return
 	}
-	verifyURL := strings.TrimRight(e.URL, "/") + p.HealthPath
-	err = m.runner.Verify(context.Background(), runner.VerifySpec{URL: verifyURL, Timeout: 20 * time.Second})
-	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verifyURL))
+	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
+	m.beginStage(runID, model.StageVerify, logs)
+	verify := m.verifySpec(p, e)
+	err = m.runner.Verify(context.Background(), verify)
+	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verify.URL))
 	if err != nil {
 		m.failRun(runID, model.StageVerify, logs.String(), err, e, false)
 		return
 	}
-	appendLog(logs, fmt.Sprintf("[verify] 健康检查通过：%s\n", verifyURL))
+	appendLog(logs, fmt.Sprintf("[verify] 健康检查通过：%s\n", verify.URL))
+	m.endStage(runID, model.StageStatusSucceeded, "", logs.String())
 
 	now := time.Now()
 	err = m.db.Transaction(func(tx *gorm.DB) error {
@@ -523,9 +688,10 @@ func (m *Manager) completeRun(runID int64, p model.Pipeline, e model.Environment
 
 func (m *Manager) failRun(runID int64, stage, logs string, cause error, e model.Environment, allowRestore bool) {
 	stageName := map[string]string{
-		model.StageBuild:  "构建",
-		model.StageDeploy: "部署",
-		model.StageVerify: "验证",
+		model.StageBuild:    "构建",
+		model.StageDeploy:   "部署",
+		model.StageVerify:   "验证",
+		model.StageRollback: "回滚部署",
 	}[stage]
 	if stageName == "" {
 		stageName = stage
@@ -534,6 +700,7 @@ func (m *Manager) failRun(runID int64, stage, logs string, cause error, e model.
 	if len(msg) > 1000 {
 		msg = clip(msg, 1000)
 	}
+	m.endStage(runID, model.StageStatusFailed, msg, logs)
 	now := time.Now()
 	m.patchRun(runID, map[string]any{
 		"status": model.RunStatusFailed, "stage": model.StageDone, "log": capLog(logs),
@@ -548,14 +715,12 @@ func (m *Manager) failRun(runID int64, stage, logs string, cause error, e model.
 			if err := m.db.First(&p, prev.PipelineID).Error; err == nil {
 				timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
 				ctx, cancel := context.WithTimeout(context.Background(), timeout)
-				_, derr := m.runner.Deploy(ctx, runner.DeploySpec{
-					ContainerName: containerName(p.Code, e.Code),
-					Image:         prev.Image, HostPort: e.Port, ContainerPort: p.ContainerPort, Version: prev.Version,
-				})
+				_, derr := m.runner.Deploy(ctx, m.deploySpec(p, e, prev.Version, prev.Image))
 				cancel()
 				if derr == nil {
-					verifyURL := strings.TrimRight(e.URL, "/") + p.HealthPath
-					if verr := m.runner.Verify(context.Background(), runner.VerifySpec{URL: verifyURL, Timeout: 15 * time.Second}); verr == nil {
+					verify := m.verifySpec(p, e)
+					verify.Timeout = 15 * time.Second
+					if verr := m.runner.Verify(context.Background(), verify); verr == nil {
 						m.setEnvStatus(e.ID, model.EnvStatusDegraded)
 						m.appendError(runID, "已自动恢复上一版本 "+prev.Version)
 						return
@@ -605,6 +770,20 @@ func appendLog(b *strings.Builder, s string) {
 	}
 }
 
+func checkBuildContext(dir string) error {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("构建上下文不存在：%s", dir)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("构建上下文必须是目录：%s", dir)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "Dockerfile")); err != nil {
+		return fmt.Errorf("构建上下文缺少 Dockerfile：%s", dir)
+	}
+	return nil
+}
+
 func capLog(s string) string {
 	const max = 400 << 10
 	if len(s) <= max {
@@ -626,4 +805,151 @@ func clip(s string, max int) string {
 
 func containerName(pipelineCode, envCode string) string {
 	return fmt.Sprintf("cicd-%s-%s", pipelineCode, envCode)
+}
+
+// k8sRuntime 判断发布目标是 Kubernetes（工作负载页可见）。
+func (m *Manager) k8sRuntime() bool {
+	return strings.EqualFold(strings.TrimSpace(m.cfg.Runtime.CLI), "k8s")
+}
+
+// deploySpec 按运行时组装部署参数：K8s 带上命名空间、入口域名与探针路径。
+func (m *Manager) deploySpec(p model.Pipeline, e model.Environment, version, image string) runner.DeploySpec {
+	spec := runner.DeploySpec{
+		ContainerName: containerName(p.Code, e.Code),
+		Image:         image,
+		HostPort:      e.Port,
+		ContainerPort: p.ContainerPort,
+		Version:       version,
+	}
+	if m.k8sRuntime() {
+		spec.Namespace = "fastarch-" + e.Code
+		spec.IngressHost = m.ingressHost(p)
+		spec.HealthPath = p.HealthPath
+		if m.cfg.Control.Registry.Enabled() {
+			spec.ImagePullSecret = m.cfg.Control.Registry.PullSecret
+		}
+		// 副本数、环境变量、资源配额、额外标签以期望状态为准：控制台改过的值
+		// 不会因为跑一次流水线就被重置。
+		spec.Replicas, spec.Env, spec.ResourcesJSON, spec.Labels = m.workloadExtras(spec.Namespace, spec.ContainerName)
+	}
+	return spec
+}
+
+// workloadExtras 读期望状态里那些「流水线配置之外」的字段。
+func (m *Manager) workloadExtras(namespace, name string) (int, map[string]string, string, map[string]string) {
+	if m.db == nil {
+		return 0, nil, "", nil
+	}
+	var spec model.WorkloadSpec
+	if err := m.db.Where("namespace = ? AND name = ?", namespace, name).Take(&spec).Error; err != nil {
+		return 0, nil, "", nil
+	}
+	var env map[string]string
+	if spec.EnvJSON != "" {
+		_ = json.Unmarshal([]byte(spec.EnvJSON), &env)
+	}
+	var labels map[string]string
+	if spec.LabelsJSON != "" {
+		_ = json.Unmarshal([]byte(spec.LabelsJSON), &labels)
+	}
+	return int(spec.Replicas), env, spec.ResourcesJSON, labels
+}
+
+// recordWorkloadSpec 把本次发布的期望状态（镜像/端口/副本/探针/域名）写进 t_workload_spec，
+// 作为控制台「期望 YAML」的来源；集群里的实际对象仍靠回读，不落库。
+// wslc 运行时没有 K8s 对象，跳过。
+func (m *Manager) recordWorkloadSpec(p model.Pipeline, e model.Environment, image string) {
+	if !m.k8sRuntime() || m.db == nil {
+		return
+	}
+	containerPort := p.ContainerPort
+	if containerPort <= 0 {
+		containerPort = 80
+	}
+	spec := &model.WorkloadSpec{
+		Namespace:     "fastarch-" + e.Code,
+		Name:          containerName(p.Code, e.Code),
+		Kind:          "deployment",
+		AppCode:       p.Code,
+		Image:         image,
+		Replicas:      1,
+		ContainerPort: int32(containerPort),
+		ServicePort:   int32(containerPort),
+		HealthPath:    p.HealthPath,
+		IngressHost:   m.ingressHost(p),
+		Source:        model.WorkloadSourcePipeline,
+	}
+	if m.cfg.Control.Registry.Enabled() {
+		spec.ImagePullSecret = m.cfg.Control.Registry.PullSecret
+	}
+	// 控制台里手工调过的副本数、环境变量、资源配额要留住：发布只覆盖镜像与流水线带来的字段，
+	// 否则每次发布都会把手改的期望状态冲掉。
+	var existing model.WorkloadSpec
+	if err := m.db.Where("namespace = ? AND name = ?", spec.Namespace, spec.Name).Take(&existing).Error; err == nil {
+		if existing.Replicas > 0 {
+			spec.Replicas = existing.Replicas
+		}
+		spec.EnvJSON = existing.EnvJSON
+		spec.ResourcesJSON = existing.ResourcesJSON
+		spec.LabelsJSON = existing.LabelsJSON
+	}
+	spec.CreateTime = time.Now()
+	spec.UpdateTime = spec.CreateTime
+	if err := m.db.Clauses(clause.OnConflict{
+		Columns: []clause.Column{{Name: "namespace"}, {Name: "name"}},
+		DoUpdates: clause.AssignmentColumns([]string{
+			"kind", "app_code", "image", "replicas", "container_port", "service_port",
+			"health_path", "ingress_host", "image_pull_secret", "env_json",
+			"resources_json", "labels_json", "source", "update_time",
+		}),
+	}).Create(spec).Error; err != nil {
+		log.Printf("[release] 记录工作负载期望状态失败: %v", err)
+	}
+}
+
+// imageRef 生成一次发布使用的完整镜像引用。
+// 配了仓库时是 <registry>/<project>/<repo>:<version>（节点自己拉）；
+// 没配仓库时是 <pipeline.image>:<version>（构建好后灌进 kind 节点）。
+func (m *Manager) imageRef(p model.Pipeline, version string) string {
+	reg := m.cfg.Control.Registry
+	if base := reg.RepoRef(p.Image); base != "" {
+		return base + ":" + version
+	}
+	return p.Image + ":" + version
+}
+
+// verifySpec 按运行时组装健康检查：K8s 经统一入口、按 Host 头回源到对应应用。
+func (m *Manager) verifySpec(p model.Pipeline, e model.Environment) runner.VerifySpec {
+	if m.k8sRuntime() {
+		// 服务自己就在集群里：直连工作负载的 Service DNS，不绕宿主入口。
+		if m.cfg.Control.VerifyInCluster {
+			port := p.ContainerPort
+			if port <= 0 {
+				port = 80
+			}
+			return runner.VerifySpec{
+				URL: fmt.Sprintf("http://%s.%s.svc.cluster.local:%d%s",
+					containerName(p.Code, e.Code), "fastarch-"+e.Code, port, p.HealthPath),
+				Timeout: 20 * time.Second,
+			}
+		}
+		port := m.cfg.Control.IngressPort
+		if port <= 0 {
+			port = 80
+		}
+		return runner.VerifySpec{
+			URL:     fmt.Sprintf("http://127.0.0.1:%d%s", port, p.HealthPath),
+			Host:    m.ingressHost(p),
+			Timeout: 20 * time.Second,
+		}
+	}
+	return runner.VerifySpec{URL: strings.TrimRight(e.URL, "/") + p.HealthPath, Timeout: 20 * time.Second}
+}
+
+func (m *Manager) ingressHost(p model.Pipeline) string {
+	domain := strings.TrimSpace(m.cfg.Control.IngressDomain)
+	if domain == "" {
+		domain = "fastarch.local"
+	}
+	return p.Code + "." + domain
 }

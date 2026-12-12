@@ -95,6 +95,7 @@ export default function MembersPage() {
     },
     {
       title: '操作',
+      fixed: 'right',
       key: 'action',
       width: 120,
       render: (_, record) =>
@@ -135,6 +136,7 @@ export default function MembersPage() {
       <Card title="全部成员" extra={<Text type="secondary" style={{ fontSize: 12 }}>共 {data?.members?.length ?? 0} 人</Text>}>
         {data?.members?.length ? (
           <Table<MemberBrief>
+            scroll={{ x: 'max-content' }}
             rowKey="id"
             columns={columns}
             dataSource={data.members}

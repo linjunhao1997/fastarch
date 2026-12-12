@@ -1,21 +1,18 @@
 import { CONSOLE_REGISTRY, type ConsoleKinds } from '@/shared/api/app-context';
 import type { MyProfileApplication } from '@/shared/types';
 
-export type ServiceCode = ConsoleKinds | 'cicd';
+export type ServiceCode = ConsoleKinds;
 
 export interface ServiceEntry {
   code: ServiceCode;
   label: string;
   description: string;
   path: string;
-  /** external 服务是独立部署，需要新标签页打开 */
   kind: 'internal' | 'external';
 }
 
 /** 工作台是跨服务的入口页，不属于任何业务控制台。 */
 export const WORKSPACE_PATH = '/console-select';
-
-export const CICD_PORT = 8084;
 
 export const SERVICE_REGISTRY: readonly ServiceEntry[] = [
   ...CONSOLE_REGISTRY.map((item) => ({
@@ -25,13 +22,6 @@ export const SERVICE_REGISTRY: readonly ServiceEntry[] = [
     path: item.path,
     kind: 'internal' as const,
   })),
-  {
-    code: 'cicd',
-    label: 'CICD 平台',
-    description: '构建、发布前检查、生产审批与回滚',
-    path: '',
-    kind: 'external',
-  },
 ];
 
 /**
@@ -56,25 +46,14 @@ export function filterAdmittedServices(
 }
 
 export function isConsoleCode(code: ServiceCode): code is ConsoleKinds {
-  return code !== 'cicd';
+  return SERVICE_REGISTRY.some((service) => service.code === code);
 }
 
-/** 同主机 CICD 地址；?sso=1 只在服务端做一次 Cookie 会话交换。 */
-export function cicdUrl(withSso = true): string {
-  const host = window.location.hostname || '127.0.0.1';
-  return `${window.location.protocol}//${host}:${CICD_PORT}/${withSso ? '?sso=1' : ''}`;
-}
-
-/** admin-web 地址，供 CICD 反向跳回工作台。 */
+/** admin-web 地址。 */
 export function adminWebUrl(path = WORKSPACE_PATH): string {
   // 用当前页面的 origin，跟随 dev server 实际端口（4173 可能被 Windows 保留端口占用），
   // 不再硬编码 4173。
   return `${window.location.origin}${path}`;
-}
-
-export function openCicdConsole(): void {
-  recordServiceVisit('cicd');
-  window.open(cicdUrl(true), '_blank', 'noopener,noreferrer');
 }
 
 const RECENT_KEY = 'fastarch_recent_services';

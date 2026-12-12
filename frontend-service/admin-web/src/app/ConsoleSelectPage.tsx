@@ -11,12 +11,11 @@ import {
   Row,
   Space,
   Statistic,
-  Tag,
   Typography,
 } from 'antd';
 import {
   ArrowRightOutlined,
-  DeploymentUnitOutlined,
+  CloudServerOutlined,
   GlobalOutlined,
   HistoryOutlined,
   MessageOutlined,
@@ -33,7 +32,6 @@ import {
   WORKSPACE_PATH,
   filterAdmittedServices,
   getRecentServices,
-  openCicdConsole,
   recordServiceVisit,
   type ServiceCode,
 } from '@/shared/navigation/serviceRegistry';
@@ -41,17 +39,12 @@ import type { Member } from '@/flow/types/flow';
 
 const { Text, Title, Paragraph } = Typography;
 
-interface CicdOverview {
-  pending_approvals?: number;
-  runs?: Array<{ status?: string }>;
-}
-
 const SERVICE_ICONS: Record<ServiceCode, ReactNode> = {
   iam: <SafetyOutlined />,
   sender: <MessageOutlined />,
   flow: <UnorderedListOutlined />,
   home: <GlobalOutlined />,
-  cicd: <DeploymentUnitOutlined />,
+  cd: <CloudServerOutlined />,
 };
 
 const SERVICE_ACCENTS: Record<ServiceCode, string> = {
@@ -59,7 +52,7 @@ const SERVICE_ACCENTS: Record<ServiceCode, string> = {
   sender: '#0891b2',
   flow: '#7c3aed',
   home: '#059669',
-  cicd: '#d97706',
+  cd: '#0ea5e9',
 };
 
 function greeting(): string {
@@ -92,8 +85,7 @@ export default function ConsoleSelectPage() {
   const admittedServices = filterAdmittedServices(profileQuery.data?.applications);
   const admittedCodes = new Set(admittedServices.map((service) => service.code));
   const hasFlowAccess = admittedCodes.has('flow');
-  const hasCicdAccess = admittedCodes.has('cicd');
-  const hasAnyTodo = hasFlowAccess || hasCicdAccess;
+  const hasAnyTodo = hasFlowAccess;
 
   // Flow 的待办统计只走一次轻量读取；未接入 flow 时连请求都不发（避免越权探测）。
   const flowQuery = useQuery<Member>({
@@ -106,29 +98,12 @@ export default function ConsoleSelectPage() {
     retry: false,
   });
 
-  // CICD 通过同源 /cicd 反向代理读取 overview；未接入 CICD 时不发请求。
-  const cicdQuery = useQuery<CicdOverview | null>({
-    queryKey: ['workspace', 'cicd-overview'],
-    queryFn: async () => {
-      const response = await fetch('/cicd/api/overview', { credentials: 'include' });
-      if (!response.ok) return null;
-      return (await response.json()) as CicdOverview;
-    },
-    enabled: authenticated && admittedCodes.has('cicd'),
-    retry: false,
-  });
-
   const displayName = profileQuery.data?.nickname || profileQuery.data?.username || '你';
   const flow = flowQuery.data;
-  const cicd = cicdQuery.data;
-  const pendingApprovals = Number(cicd?.pending_approvals ?? 0);
-  const failedRuns = (cicd?.runs ?? []).filter((run) => run.status === 'failed').length;
   const todoCount =
     (flow?.readyTasks ?? 0)
     + (flow?.openQuestions ?? 0)
-    + (flow?.blockedTasks ?? 0)
-    + pendingApprovals
-    + failedRuns;
+    + (flow?.blockedTasks ?? 0);
   // 最近访问只展示仍准入的服务：切换账号/撤销准入后不残留旧入口。
   const recent = useMemo(
     () => getRecentServices().filter((item) => admittedCodes.has(item.code)),
@@ -193,11 +168,6 @@ export default function ConsoleSelectPage() {
                 身份认证平台
               </Button>
             ) : null}
-            {admittedCodes.has('cicd') ? (
-              <Button type="primary" icon={<DeploymentUnitOutlined />} onClick={openCicdConsole}>
-                打开 CICD
-              </Button>
-            ) : null}
           </Space>
         </Flex>
 
@@ -248,28 +218,14 @@ export default function ConsoleSelectPage() {
                       </Col>
                     </>
                   ) : null}
-                  {hasCicdAccess ? (
-                    <Col xs={24} sm={12} xl={6}>
-                      <Card size="small" hoverable onClick={openCicdConsole}>
-                        <Statistic
-                          title="CICD 待审批"
-                          value={pendingApprovals}
-                          valueStyle={{ color: '#b45309', fontSize: 26 }}
-                        />
-                        <Text type="secondary" style={{ fontSize: 12 }}>
-                          {failedRuns > 0 ? `${failedRuns} 次失败运行待查看` : '生产发布门禁'}
-                        </Text>
-                      </Card>
-                    </Col>
-                  ) : null}
                 </Row>
 
-                {flowQuery.isError && hasCicdAccess && !cicd ? (
+                {flowQuery.isError ? (
                   <Alert
                     type="info"
                     showIcon
                     style={{ marginTop: 14 }}
-                    message="跨服务待办暂时不可用"
+                    message="待办暂时不可用"
                     description="仍可从下方应用入口进入各控制台；这不影响已有权限和登录态。"
                   />
                 ) : null}
@@ -298,11 +254,7 @@ export default function ConsoleSelectPage() {
                         key={item.code}
                         type="text"
                         block
-                        onClick={() =>
-                          service.kind === 'external'
-                            ? openCicdConsole()
-                            : goService(service.code as ConsoleKinds, service.path)
-                        }
+                        onClick={() => goService(service.code as ConsoleKinds, service.path)}
                         style={{ justifyContent: 'space-between', padding: '10px 8px' }}
                       >
                         <Space>
@@ -331,15 +283,11 @@ export default function ConsoleSelectPage() {
                 <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无可访问的应用" />
               </Col>
             ) : admittedServices.map((service) => (
-              <Col key={service.code} xs={24} sm={12} lg={8} xl={service.code === 'cicd' ? 8 : 4}>
+              <Col key={service.code} xs={24} sm={12} lg={8} xl={4}>
                 <Card
                   size="small"
                   hoverable
-                  onClick={() =>
-                    service.kind === 'external'
-                      ? openCicdConsole()
-                      : goService(service.code as ConsoleKinds, service.path)
-                  }
+                  onClick={() => goService(service.code as ConsoleKinds, service.path)}
                   style={{ height: '100%', borderColor: 'rgba(15, 23, 42, 0.08)' }}
                 >
                   <Space direction="vertical" size={8} style={{ width: '100%' }}>
@@ -347,7 +295,6 @@ export default function ConsoleSelectPage() {
                       <span style={{ fontSize: 24, color: SERVICE_ACCENTS[service.code] }}>
                         {SERVICE_ICONS[service.code]}
                       </span>
-                      {service.kind === 'external' ? <Tag color="orange">独立部署</Tag> : null}
                     </Flex>
                     <Text strong>{service.label}</Text>
                     <Text type="secondary" style={{ fontSize: 12, minHeight: 36 }}>

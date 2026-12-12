@@ -11,11 +11,20 @@ const (
 	RunStatusRejected         = "rejected"
 
 	StageQueued   = "queued"
+	StageCheckout = "checkout"
 	StageBuild    = "build"
+	StagePush     = "push"
 	StageApproval = "approval"
 	StageDeploy   = "deploy"
 	StageVerify   = "verify"
+	StageRollback = "rollback"
 	StageDone     = "done"
+
+	StageStatusPending   = "pending"
+	StageStatusRunning   = "running"
+	StageStatusSucceeded = "succeeded"
+	StageStatusFailed    = "failed"
+	StageStatusSkipped   = "skipped"
 
 	KindRelease  = "release"
 	KindRollback = "rollback"
@@ -81,6 +90,8 @@ type Run struct {
 	Log           string     `gorm:"column:log;type:longtext" json:"log"`
 	Error         string     `gorm:"column:error;type:text" json:"error"`
 	Operator      string     `gorm:"column:operator;size:64" json:"operator"`
+	SourceRef     string     `gorm:"column:source_ref;size:200" json:"source_ref"`
+	CommitSHA     string     `gorm:"column:commit_sha;size:64" json:"commit_sha"`
 	StartedAt     *time.Time `gorm:"column:started_at" json:"started_at"`
 	FinishedAt    *time.Time `gorm:"column:finished_at" json:"finished_at"`
 	CreateTime    time.Time  `gorm:"column:create_time" json:"create_time"`
@@ -88,6 +99,49 @@ type Run struct {
 }
 
 func (Run) TableName() string { return "t_run" }
+
+// RunStage 是运行的分阶段执行记录；删除策略: 随运行记录保留，不单独删除。
+type RunStage struct {
+	ID          int64      `gorm:"column:id;primaryKey" json:"id"`
+	RunID       int64      `gorm:"column:run_id;index" json:"run_id"`
+	Seq         int        `gorm:"column:seq" json:"seq"`
+	Name        string     `gorm:"column:name;size:32" json:"name"`
+	Status      string     `gorm:"column:status;size:32" json:"status"`
+	Log         string     `gorm:"column:log;type:longtext" json:"log"`
+	Error       string     `gorm:"column:error;type:text" json:"error"`
+	OutputsJSON string     `gorm:"column:outputs_json;type:text" json:"outputs_json"`
+	StartedAt   *time.Time `gorm:"column:started_at" json:"started_at"`
+	FinishedAt  *time.Time `gorm:"column:finished_at" json:"finished_at"`
+	CreateTime  time.Time  `gorm:"column:create_time" json:"create_time"`
+	UpdateTime  time.Time  `gorm:"column:update_time" json:"update_time"`
+}
+
+func (RunStage) TableName() string { return "t_run_stage" }
+
+// 运行产物：一次发布从头到尾留下的可核对凭据。
+const (
+	ArtifactKindCommit     = "commit"
+	ArtifactKindImage      = "image"
+	ArtifactKindDeployment = "deployment"
+	ArtifactKindEndpoint   = "endpoint"
+)
+
+// Artifact 是一份产物台账记录（同一次运行内 kind+name 唯一，可被后续阶段回填）。
+type Artifact struct {
+	ID         int64     `gorm:"column:id;primaryKey" json:"id"`
+	RunID      int64     `gorm:"column:run_id;index;uniqueIndex:uk_run_kind_name" json:"run_id"`
+	Stage      string    `gorm:"column:stage;size:32" json:"stage"`
+	Kind       string    `gorm:"column:kind;size:32;uniqueIndex:uk_run_kind_name" json:"kind"`
+	Name       string    `gorm:"column:name;size:128;uniqueIndex:uk_run_kind_name" json:"name"`
+	Ref        string    `gorm:"column:ref;size:512" json:"ref"`
+	Digest     string    `gorm:"column:digest;size:160" json:"digest"`
+	SizeBytes  int64     `gorm:"column:size_bytes" json:"size_bytes"`
+	MetaJSON   string    `gorm:"column:meta_json;type:text" json:"meta_json"`
+	CreateTime time.Time `gorm:"column:create_time" json:"create_time"`
+	UpdateTime time.Time `gorm:"column:update_time" json:"update_time"`
+}
+
+func (Artifact) TableName() string { return "t_artifact" }
 
 type Release struct {
 	ID            int64     `gorm:"column:id;primaryKey" json:"id"`
@@ -134,3 +188,34 @@ type WebhookEvent struct {
 }
 
 func (WebhookEvent) TableName() string { return "t_webhook_event" }
+
+// WorkloadSpec 是工作负载的「期望状态」：端口、副本数、资源等通用配置的唯一来源。
+// 集群里的实际对象不落库，用 K8s API 回读后与这里的渲染结果对比。
+type WorkloadSpec struct {
+	ID              int64     `gorm:"column:id;primaryKey" json:"id"`
+	Namespace       string    `gorm:"column:namespace;size:64" json:"namespace"`
+	Name            string    `gorm:"column:name;size:128" json:"name"`
+	Kind            string    `gorm:"column:kind;size:32" json:"kind"`
+	AppCode         string    `gorm:"column:app_code;size:64" json:"app_code"`
+	Image           string    `gorm:"column:image;size:255" json:"image"`
+	Replicas        int32     `gorm:"column:replicas" json:"replicas"`
+	ContainerPort   int32     `gorm:"column:container_port" json:"container_port"`
+	ServicePort     int32     `gorm:"column:service_port" json:"service_port"`
+	HealthPath      string    `gorm:"column:health_path;size:128" json:"health_path"`
+	IngressHost     string    `gorm:"column:ingress_host;size:255" json:"ingress_host"`
+	ImagePullSecret string    `gorm:"column:image_pull_secret;size:64" json:"image_pull_secret"`
+	EnvJSON         string    `gorm:"column:env_json;type:text" json:"env_json"`
+	ResourcesJSON   string    `gorm:"column:resources_json;type:text" json:"resources_json"`
+	LabelsJSON      string    `gorm:"column:labels_json;type:text" json:"labels_json"`
+	Source          string    `gorm:"column:source;size:32" json:"source"`
+	CreateTime      time.Time `gorm:"column:create_time" json:"create_time"`
+	UpdateTime      time.Time `gorm:"column:update_time" json:"update_time"`
+}
+
+func (WorkloadSpec) TableName() string { return "t_workload_spec" }
+
+// 工作负载期望状态的来源：平台自身（只登记）或流水线（cd 负责发布）。
+const (
+	WorkloadSourcePlatform = "platform"
+	WorkloadSourcePipeline = "pipeline"
+)

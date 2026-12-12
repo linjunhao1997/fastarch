@@ -1,0 +1,367 @@
+syntax = "proto3";
+
+package cd.v1;
+
+option go_package = "github.com/linjunhao1997/idl/pb/cd;cd_v1";
+option java_multiple_files = true;
+option java_package = "com.cd.v1";
+
+import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+
+// 发布流水线（原 8084 控制台的发布链路）：流水线/环境/运行/审批/回滚与 Webhook 审计。
+// 触发入口除控制台外还有 Git Webhook（挂在网关 /api/webhooks/git/{pipeline}）。
+service ReleaseService {
+  rpc ListPipelines(google.protobuf.Empty) returns (ListPipelinesResponse) {
+    option (google.api.http) = {
+      get: "/cd/pipelines"
+    };
+  }
+
+  // 新建流水线（M0：配置可编辑，后续测试/产物/晋级字段在此基础上扩展）。
+  rpc CreatePipeline(PipelineInput) returns (Pipeline) {
+    option (google.api.http) = {
+      post: "/cd/pipelines"
+      body: "*"
+    };
+  }
+
+  // 更新流水线；code 不变，webhook_secret 留空表示保留原值。
+  rpc UpdatePipeline(UpdatePipelineRequest) returns (Pipeline) {
+    option (google.api.http) = {
+      put: "/cd/pipelines/{code}"
+      body: "pipeline"
+    };
+  }
+
+  // 停用流水线：保留历史运行与审计，不做硬删除。
+  rpc DisablePipeline(DisablePipelineRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/cd/pipelines/{code}/disable"
+    };
+  }
+
+  rpc ListEnvironments(google.protobuf.Empty) returns (ListEnvironmentsResponse) {
+    option (google.api.http) = {
+      get: "/cd/environments"
+    };
+  }
+
+  rpc ListRuns(ListRunsRequest) returns (ListRunsResponse) {
+    option (google.api.http) = {
+      get: "/cd/runs"
+    };
+  }
+
+  rpc GetRun(GetRunRequest) returns (RunDetail) {
+    option (google.api.http) = {
+      get: "/cd/runs/{id}"
+    };
+  }
+
+  // 发起一次发布：dev 直达，prod 视环境配置停在待审批。
+  rpc CreateRun(CreateRunRequest) returns (Run) {
+    option (google.api.http) = {
+      post: "/cd/runs"
+      body: "*"
+    };
+  }
+
+  rpc ApproveRun(ApproveRunRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/cd/runs/{id}/approve"
+      body: "*"
+    };
+  }
+
+  rpc RejectRun(RejectRunRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/cd/runs/{id}/reject"
+      body: "*"
+    };
+  }
+
+  // 回滚到环境的上一个版本（生成一条 kind=rollback 的运行记录）。
+  rpc Rollback(RollbackRequest) returns (Run) {
+    option (google.api.http) = {
+      post: "/cd/environments/{environment}/rollback"
+      body: "*"
+    };
+  }
+
+  rpc ListWebhookEvents(ListWebhookEventsRequest) returns (ListWebhookEventsResponse) {
+    option (google.api.http) = {
+      get: "/cd/webhook-events"
+    };
+  }
+
+  // 发布总览：流水线/环境计数与待审批数，供控制台首屏卡片。
+  rpc GetReleaseOverview(google.protobuf.Empty) returns (ReleaseOverview) {
+    option (google.api.http) = {
+      get: "/cd/release-overview"
+    };
+  }
+
+  // 列出当前 Git 连接可见的仓库（GitHub Token 决定可见范围）。
+  rpc ListGitRepos(ListGitReposRequest) returns (ListGitReposResponse) {
+    option (google.api.http) = {
+      get: "/cd/git/repos"
+    };
+  }
+
+  // 列出指定仓库的分支；GitHub 走 API，其它地址回退到 git ls-remote。
+  rpc ListGitBranches(ListGitBranchesRequest) returns (ListGitBranchesResponse) {
+    option (google.api.http) = {
+      get: "/cd/git/branches"
+    };
+  }
+}
+
+message Pipeline {
+  int64 id = 1;
+  string code = 2;
+  string name = 3;
+  string image = 4;
+  string build_context = 5;
+  int32 container_port = 6;
+  string health_path = 7;
+  string description = 8;
+  bool enabled = 9;
+  string repo_url = 10;
+  string branch_filter = 11;
+  string version_strategy = 12;
+  string webhook_environment = 13;
+  bool webhook_configured = 14;
+  string create_time = 15;
+}
+
+message ListPipelinesResponse {
+  repeated Pipeline items = 1;
+}
+
+// GitRepo 是 Git 托管平台返回的可选仓库；clone_url 是流水线最终保存的地址。
+message GitRepo {
+  string full_name = 1;
+  string name = 2;
+  string clone_url = 3;
+  string web_url = 4;
+  string default_branch = 5;
+  bool private = 6;
+  string description = 7;
+}
+
+message ListGitReposRequest {
+  // 按 full_name/name/description 过滤，空表示不过滤。
+  string query = 1 [(buf.validate.field).string.max_len = 100];
+  // 最多返回多少仓库，0 用服务端默认（200），上限 500。
+  int32 limit = 2 [(buf.validate.field).int32.lte = 500];
+}
+
+message ListGitReposResponse {
+  repeated GitRepo items = 1;
+  // github / generic
+  string provider = 2;
+  // 未配置 Token 时为 false，前端应提示直接粘贴仓库地址。
+  bool configured = 3;
+  bool has_more = 4;
+  string message = 5;
+}
+
+// GitBranch 是仓库分支；default 分支用于表单默认选中。
+message GitBranch {
+  string name = 1;
+  string commit_sha = 2;
+  bool protected = 3;
+  bool is_default = 4;
+}
+
+message ListGitBranchesRequest {
+  string repository = 1 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 255];
+  string query = 2 [(buf.validate.field).string.max_len = 100];
+  int32 limit = 3 [(buf.validate.field).int32.lte = 500];
+}
+
+message ListGitBranchesResponse {
+  repeated GitBranch items = 1;
+  string default_branch = 2;
+  // github-api / git-ls-remote / generic
+  string provider = 3;
+  string message = 4;
+}
+
+message PipelineInput {
+  string code = 1 [(buf.validate.field).string.max_len = 64];
+  string name = 2 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 128];
+  string image = 3 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 255];
+  string build_context = 4 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 255];
+  int32 container_port = 5 [(buf.validate.field).int32.gte = 1, (buf.validate.field).int32.lte = 65535];
+  string health_path = 6 [(buf.validate.field).string.max_len = 128];
+  string description = 7 [(buf.validate.field).string.max_len = 4096];
+  bool enabled = 8;
+  string repo_url = 9 [(buf.validate.field).string.max_len = 255];
+  string branch_filter = 10 [(buf.validate.field).string.max_len = 255];
+  string version_strategy = 11 [(buf.validate.field).string.max_len = 32];
+  string webhook_environment = 12 [(buf.validate.field).string.max_len = 64];
+  // 只写不读：更新时留空表示保留原密钥。
+  string webhook_secret = 13 [(buf.validate.field).string.max_len = 255];
+}
+
+message UpdatePipelineRequest {
+  string code = 1 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 64];
+  PipelineInput pipeline = 2 [(buf.validate.field).required = true];
+}
+
+message DisablePipelineRequest {
+  string code = 1 [(buf.validate.field).string.min_len = 1, (buf.validate.field).string.max_len = 64];
+}
+
+message Environment {
+  string code = 1;
+  string name = 2;
+  string runtime = 3;
+  string url = 4;
+  int32 port = 5;
+  bool requires_approval = 6;
+  string current_version = 7;
+  string previous_version = 8;
+  string status = 9;
+}
+
+message ListEnvironmentsResponse {
+  repeated Environment items = 1;
+}
+
+message Run {
+  int64 id = 1;
+  string pipeline = 2;
+  string environment = 3;
+  // deploy / rollback
+  string kind = 4;
+  string version = 5;
+  string image = 6;
+  string status = 7;
+  string stage = 8;
+  string error = 9;
+  string operator = 10;
+  string started_at = 11;
+  string finished_at = 12;
+  string create_time = 13;
+  // Git 引用（分支/标签）与实际构建的提交 SHA。
+  string source_ref = 14;
+  string commit_sha = 15;
+}
+
+message Approval {
+  string status = 1;
+  string comment = 2;
+  string approver = 3;
+  string decided_at = 4;
+}
+
+message RunDetail {
+  Run run = 1;
+  Pipeline pipeline = 2;
+  Environment environment = 3;
+  Approval approval = 4;
+  bool approval_pending = 5;
+  string log = 6;
+  repeated RunStage stages = 7;
+  // 本次运行产生的产物：源码提交、镜像（含 digest）、部署目标、入口地址。
+  repeated Artifact artifacts = 8;
+}
+
+// Artifact 是一次运行留下的可核对凭据。
+message Artifact {
+  string stage = 1;
+  // commit / image / deployment / endpoint
+  string kind = 2;
+  string name = 3;
+  // 引用值：提交 SHA、镜像地址、命名空间/工作负载、URL
+  string ref = 4;
+  string digest = 5;
+  int64 size_bytes = 6;
+  string meta_json = 7;
+  string create_time = 8;
+}
+
+// RunStage 是一次运行中的阶段快照（checkout/build/push/approval/deploy/verify/rollback）。
+message RunStage {
+  int64 id = 1;
+  string name = 2;
+  string status = 3;
+  string log = 4;
+  string error = 5;
+  string started_at = 6;
+  string finished_at = 7;
+  // 阶段顺序，从 1 开始
+  int32 seq = 8;
+  // 结构化产出（JSON 字符串），例如 {"commit": "...", "image": "...", "digest": "..."}
+  string outputs_json = 9;
+}
+
+message ListRunsRequest {
+  // 最多返回条数，0 表示服务端默认（10）。
+  int32 limit = 1;
+}
+
+message ListRunsResponse {
+  repeated Run items = 1;
+}
+
+message CreateRunRequest {
+  string pipeline = 1 [(buf.validate.field).string.min_len = 1];
+  string environment = 2 [(buf.validate.field).string.min_len = 1];
+  string version = 3 [(buf.validate.field).string.min_len = 1];
+}
+
+message GetRunRequest {
+  int64 id = 1 [(buf.validate.field).int64.gt = 0];
+}
+
+message ApproveRunRequest {
+  int64 id = 1 [(buf.validate.field).int64.gt = 0];
+  string comment = 2;
+}
+
+message RejectRunRequest {
+  int64 id = 1 [(buf.validate.field).int64.gt = 0];
+  string comment = 2;
+}
+
+message RollbackRequest {
+  string environment = 1 [(buf.validate.field).string.min_len = 1];
+  string comment = 2;
+}
+
+message WebhookEvent {
+  int64 id = 1;
+  string pipeline = 2;
+  string provider = 3;
+  string event = 4;
+  string repo = 5;
+  string ref = 6;
+  string branch = 7;
+  string tag = 8;
+  string commit_sha = 9;
+  string version = 10;
+  int64 run_id = 11;
+  string status = 12;
+  string message = 13;
+  string create_time = 14;
+}
+
+message ListWebhookEventsRequest {
+  int32 limit = 1;
+}
+
+message ListWebhookEventsResponse {
+  repeated WebhookEvent items = 1;
+}
+
+message ReleaseOverview {
+  int32 pipelines = 1;
+  int32 environments = 2;
+  int32 pending_approvals = 3;
+  int32 runs = 4;
+}
