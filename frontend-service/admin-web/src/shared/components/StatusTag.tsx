@@ -10,6 +10,7 @@ const STATUS_PRESET: Record<string, { label: string; color: string; icon?: React
   disabled: { label: '禁用', color: 'default', icon: <MinusCircleOutlined /> },
   sent: { label: '已发送', color: 'success', icon: <CheckCircleOutlined /> },
   pending: { label: '待处理', color: 'processing', icon: <ClockCircleOutlined /> },
+  retrying: { label: '重试中', color: 'warning', icon: <ClockCircleOutlined /> },
   failed: { label: '失败', color: 'error', icon: <CloseCircleOutlined /> },
   ready: { label: '可开工', color: 'success' },
   blocked: { label: '被阻塞', color: 'warning' },

@@ -39,6 +39,13 @@ data:
       application_code: "sender"
       application_name: "消息中心"
       iam_addr: "iam.fastarch-platform.svc.cluster.local:9090"
+      # 投递队列：留空则退回「接口内同步投递」。
+      # prefix 按栈区分（这里 dev，test 栈用 fastarch_test），两栈共用一个 broker 不串消息。
+      mq:
+        url: "amqp://fastarch:fastarch@rabbitmq.fastarch-platform.svc.cluster.local:5672/"
+        prefix: "fastarch_dev"
+        max_retry: 4
+        prefetch: 10
 ---
 apiVersion: apps/v1
 kind: Deployment

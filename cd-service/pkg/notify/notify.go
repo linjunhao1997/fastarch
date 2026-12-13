@@ -18,6 +18,8 @@ type Message struct {
 	Template  string            // 模板 code（sender 用），如 cd_release_failed
 	Variables map[string]string // 模板变量，缺一个都发不出去
 	Recipient string            // 接收对象（群名/账号），仅留痕用
+	// DedupeKey 是交给消息中心的幂等键：同一个业务事件重投时不会重复发消息。
+	DedupeKey string
 }
 
 // Notifier 是通知出口；实现必须自带超时。

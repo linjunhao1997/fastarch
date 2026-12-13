@@ -44,6 +44,14 @@ service MessageService {
       delete: "/sender/records/{id}"
     };
   }
+
+  // 手动重发：把终态失败的记录重新排队，重置重试次数（投递仍由后台 worker 执行）
+  rpc ResendMessage(common.v1.GetRequest) returns (MessageRecord) {
+    option (google.api.http) = {
+      post: "/sender/records/{id}/resend"
+      body: "*"
+    };
+  }
 }
 
 message SendMessageRequest {
@@ -55,6 +63,8 @@ message SendMessageRequest {
   string channel = 4;
   // 模板变量：支持 {name} 与 {{name}} 两种占位符。
   map<string, string> variables = 5;
+  // 幂等键：同 namespace 同键同渠道只投一次；调用方重试时重复提交不会重复发消息。
+  string dedupe_key = 6;
 }
 
 // 发送记录（落库实体，业务型模型）
@@ -73,8 +83,12 @@ message MessageRecord {
   google.protobuf.Timestamp update_time = 11;
   // 归属应用展示摘要（只读回传；sender 宿主应用 id 固定，值来自配置）
   common.v1.ApplicationSummary application = 12;
-  // 投递失败原因（send_status=failed 时有值）
+  // 投递失败原因（send_status=failed/retrying 时有值，保留最近一次）
   string fail_reason = 13;
+  // 已重试次数（后台按延迟队列自动重试，达到上限后停在 failed）
+  int32 retry_count = 14;
+  // 最近一次失败原因（重试成功后也保留，便于排查历史抖动）
+  string last_error = 15;
 }
 
 message ListMessagesRequest {

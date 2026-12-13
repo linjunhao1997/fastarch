@@ -163,6 +163,47 @@
           "MessageService"
         ]
       }
+    },
+    "/sender/records/{id}/resend": {
+      "post": {
+        "summary": "手动重发：把终态失败的记录重新排队，重置重试次数（投递仍由后台 worker 执行）",
+        "operationId": "MessageService_ResendMessage",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1MessageRecord"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "title": "按 id 查询/操作的通用请求（Get/Update/Delete 等跨资源复用）"
+            }
+          }
+        ],
+        "tags": [
+          "MessageService"
+        ]
+      }
     }
   },
   "definitions": {
@@ -278,7 +319,16 @@
         },
         "failReason": {
           "type": "string",
-          "title": "投递失败原因（send_status=failed 时有值）"
+          "title": "投递失败原因（send_status=failed/retrying 时有值，保留最近一次）"
+        },
+        "retryCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "已重试次数（后台按延迟队列自动重试，达到上限后停在 failed）"
+        },
+        "lastError": {
+          "type": "string",
+          "title": "最近一次失败原因（重试成功后也保留，便于排查历史抖动）"
         }
       },
       "title": "发送记录（落库实体，业务型模型）"
@@ -334,6 +384,10 @@
             "type": "string"
           },
           "title": "模板变量：支持 {name} 与 {{name}} 两种占位符。"
+        },
+        "dedupeKey": {
+          "type": "string",
+          "title": "幂等键：同 namespace 同键同渠道只投一次；调用方重试时重复提交不会重复发消息。"
         }
       }
     }

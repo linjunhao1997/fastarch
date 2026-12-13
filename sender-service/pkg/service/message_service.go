@@ -3,11 +3,9 @@ package service
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 	"time"
 
-	"github.com/go-dev-frame/sponge/pkg/krand"
 	common_v1 "github.com/linjunhao1997/idl/pb/common"
 	sender_v1 "github.com/linjunhao1997/idl/pb/sender"
 	"google.golang.org/grpc/codes"
@@ -22,12 +20,18 @@ import (
 var _ sender_v1.MessageServiceServer = (*MessageService)(nil)
 
 // MessageService 发送消息并维护发送记录（消息中心，GLOSSARY），按数据命名空间隔离（ADR-0010）。
-// 投递本期为模拟：创建记录 pending→sent 并记日志（真实渠道留给 #15）。
+//
+// 投递分两条路径：
+//   - 配了 sender.mq.url：接口只落 pending 记录并把记录 id 投进 RabbitMQ，
+//     由后台 worker 真正投递、失败按延迟队列分级重试（UseQueue 注入）；
+//   - 没配队列：接口内同步投递（保持老行为，便于本地开发与单测）。
 type MessageService struct {
 	db            *gorm.DB
 	applicationId int64
 	// application 归属应用展示摘要（宿主固定应用的配置值，只读回填）。
 	application *common_v1.ApplicationSummary
+	// queue 是可选投递队列；nil 表示同步投递。
+	queue Enqueuer
 }
 
 // NewMessageService 构建消息服务。application 为可选展示摘要：生产由 server 注入配置，
@@ -40,10 +44,17 @@ func NewMessageService(db *gorm.DB, applicationId int64, application ...*common_
 	return s
 }
 
-// SendMessage 发送消息：渲染模板（可选）→ 落 pending 记录 → 按渠道真实投递 → 回写 sent/failed。
-// 审计字段由服务端注入；数据归属按 namespace 隔离（ADR-0010），application_id 仅记宿主系统标记。
-// 渠道 code 命中「发送渠道管理」里的配置就走真实投递；留空或命中历史字典值（email/sms/im/test）时
-// 按模拟投递处理，保持老调用方可用。
+// UseQueue 打开异步投递路径：接口落库后只负责入队，真正投递交给 dispatch worker。
+// 不调用则保持同步投递（老行为）。
+func (s *MessageService) UseQueue(q Enqueuer) {
+	s.queue = q
+}
+
+// SendMessage 发送消息：渲染模板（可选）→ 按渠道落 pending 记录（幂等）→ 入队或同步投递。
+//
+// 渠道选择：指定 channel 就只发它（必须在模板绑定集合内）；不指定且模板绑了渠道，
+// 就按绑定顺序全部发一遍（fan-out，每个渠道一条记录、各自重试）。
+// 返回首条记录；多渠道时其余记录在发送记录列表里可见。
 func (s *MessageService) SendMessage(ctx context.Context, req *sender_v1.SendMessageRequest) (*sender_v1.MessageRecord, error) {
 	now := time.Now()
 	operator := operatorFromContext(ctx)
@@ -64,74 +75,35 @@ func (s *MessageService) SendMessage(ctx context.Context, req *sender_v1.SendMes
 		return nil, status.Error(codes.InvalidArgument, "消息内容为空：请直接给 content，或提供 template_code + variables")
 	}
 
-	channelCode := strings.TrimSpace(req.Channel)
-	// 模板绑了渠道：不指定就用第一个（优先级最高的），指定了必须在内，避免模板被发到没授权的出口。
-	if len(templateChannels) > 0 {
-		if channelCode == "" {
-			channelCode = templateChannels[0]
-		} else if !containsString(templateChannels, channelCode) {
-			return nil, status.Errorf(codes.InvalidArgument,
-				"渠道 %s 不在模板可用渠道内（可用：%s）", channelCode, strings.Join(templateChannels, "、"))
-		}
-	}
-	if channelCode == "" {
-		channelCode = model.ChannelTypeTest
-	}
-	record := model.MessageRecord{
-		Id:            krand.NewID(),
-		ApplicationId: s.applicationId,
-		NamespaceId:   nsId,
-		Recipient:     req.Recipient,
-		TemplateCode:  templateCode,
-		Content:       content,
-		Channel:       channelCode,
-		SendStatus:    model.SendStatusPending,
-		Version:       1,
-		CreatedBy:     operator,
-		UpdatedBy:     operator,
-		CreateTime:    now,
-		UpdateTime:    now,
-	}
-	// 事务内只落库：先创建 pending 记录，投递属外部 IO，必须放在事务外（宪法 XIV 4.3）。
-	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return tx.Select(model.MessageRecordFields).Create(&record).Error
-	}); err != nil {
-		slog.Warn("send message failed", "record_id", record.Id, "error", err)
-		return nil, err
+	// 模板没绑渠道时不能悄悄退化成 test 模拟投递：那会留下「已发送」但实际没发出去。
+	if templateCode != "" && len(templateChannels) == 0 && strings.TrimSpace(req.Channel) == "" {
+		return nil, status.Errorf(codes.FailedPrecondition,
+			"模板 %s 未绑定任何发送渠道，请先在消息模板里配置渠道", templateCode)
 	}
 
-	status, failReason := model.SendStatusSent, ""
-	ch, found, err := s.findChannelByCode(ctx, nsId, channelCode)
+	channels, err := targetChannelsForSend(ctx, s, nsId, templateChannels, strings.TrimSpace(req.Channel))
 	if err != nil {
 		return nil, err
 	}
-	if _, deliverable := model.DeliverableChannelTypes[ch.Type]; found && deliverable {
-		if derr := deliverWebhook(ctx, ch, content, req.Recipient); derr != nil {
-			status, failReason = model.SendStatusFailed, clipString(derr.Error(), 500)
-		}
-	}
 
-	record.SendStatus = status
-	record.FailReason = failReason
-	record.Version = 2
-	record.UpdatedBy = operator
-	record.UpdateTime = time.Now()
-	if err := s.db.WithContext(ctx).Model(&model.MessageRecord{}).
-		Where(model.MessageRecordColumnId, record.Id).
-		Updates(map[string]any{
-			model.MessageRecordColumnSendStatus: record.SendStatus,
-			model.MessageRecordColumnFailReason: record.FailReason,
-			model.MessageRecordColumnVersion:    record.Version,
-			model.MessageRecordColumnUpdatedBy:  record.UpdatedBy,
-			model.MessageRecordColumnUpdateTime: record.UpdateTime,
-		}).Error; err != nil {
-		slog.Warn("update record status failed", "record_id", record.Id, "error", err)
-		return nil, err
+	records := make([]model.MessageRecord, 0, len(channels))
+	for _, ch := range channels {
+		rec, created, err := s.createRecord(ctx, nsId, operator, templateCode, content, req.Recipient, ch,
+			dedupeOf(req.DedupeKey, ch), now)
+		if err != nil {
+			return nil, err
+		}
+		if created {
+			s.enqueueOrDeliver(ctx, rec)
+		}
+		records = append(records, rec)
 	}
-	slog.Info("deliver message",
-		"domain", "sender-service", "record_id", record.Id,
-		"channel", record.Channel, "status", record.SendStatus, "fail_reason", record.FailReason)
-	return s.messageRecordToPb(ctx, record), nil
+	// 同步模式下投递已经发生，重读一次让返回值反映真实状态（异步模式多为 pending）。
+	first := records[0]
+	if fresh, ok := s.reloadRecord(ctx, first.Id); ok {
+		first = fresh
+	}
+	return s.messageRecordToPb(ctx, first), nil
 }
 
 // renderByTemplate 读模板并按 variables 渲染，同时带出模板绑定的渠道（按优先级）。
@@ -289,6 +261,8 @@ func (s *MessageService) messageRecordToPb(ctx context.Context, m model.MessageR
 		Channel:      m.Channel,
 		SendStatus:   m.SendStatus,
 		FailReason:   m.FailReason,
+		RetryCount:   int32(m.RetryCount),
+		LastError:    m.LastError,
 		Version:      m.Version,
 		CreatedBy:    m.CreatedBy,
 		UpdatedBy:    m.UpdatedBy,

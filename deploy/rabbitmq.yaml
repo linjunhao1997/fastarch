@@ -1,0 +1,100 @@
+# RabbitMQ：sender-service 的投递队列（触发 + 延迟重试 + 死信）。
+#
+# 定位：队列只负责「什么时候投」，消息状态一律以 t_message_record 为准。
+# 因此这里用 emptyDir：pod 重建会丢队列里的在途触发消息，但补偿扫描会在 1 分钟内
+# 把 pending/retrying 的记录重新排回来，不依赖 broker 做持久化存储。
+#
+# 两套栈（fastarch-platform / fastarch-test）共用这一个 broker，
+# 通过 sender.mq.prefix 区分队列名，互不串消息。
+apiVersion: v1
+kind: Secret
+metadata:
+  name: rabbitmq-secret
+  namespace: fastarch-platform
+  labels:
+    app: rabbitmq
+    app.kubernetes.io/managed-by: fastarch-cd
+type: Opaque
+stringData:
+  username: fastarch
+  password: fastarch
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rabbitmq
+  namespace: fastarch-platform
+  labels:
+    app: rabbitmq
+    app.kubernetes.io/managed-by: fastarch-cd
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: rabbitmq
+  template:
+    metadata:
+      labels:
+        app: rabbitmq
+        app.kubernetes.io/managed-by: fastarch-cd
+    spec:
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:3.13-management-alpine
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-secret
+                  key: username
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: rabbitmq-secret
+                  key: password
+          ports:
+            - name: amqp
+              containerPort: 5672
+            - name: mgmt
+              containerPort: 15672
+          readinessProbe:
+            exec:
+              command: ["rabbitmq-diagnostics", "-q", "ping"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/rabbitmq
+      volumes:
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: fastarch-platform
+  labels:
+    app: rabbitmq
+    app.kubernetes.io/managed-by: fastarch-cd
+spec:
+  type: ClusterIP
+  selector:
+    app: rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+      targetPort: 5672
+    - name: mgmt
+      port: 15672
+      targetPort: 15672

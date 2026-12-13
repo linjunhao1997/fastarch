@@ -97,7 +97,7 @@ data:
         on_success: ""
         sender_addr: "http://sender:8081"
         iam_auth_url: "http://iam:18081/authentication/credential-auth"
-        channel: "feishu"
+        channel: ""      # 留空=由模板绑定的渠道决定（模板多选即广播），填了则固定发该渠道
         namespace: "default"
         access_key: ""     # 留空读 Secret 注入的 SENDER_ACCESS_KEY
         secret_key: ""     # 留空读 Secret 注入的 SENDER_SECRET_KEY
