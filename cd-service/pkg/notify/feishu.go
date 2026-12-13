@@ -41,10 +41,11 @@ func NewFeishu(webhook, secret string) *Feishu {
 func (f *Feishu) Enabled() bool { return f != nil && f.webhook != "" }
 
 // Notify 发一条卡片消息；level 为 error 时用红色标题栏。
-func (f *Feishu) Notify(ctx context.Context, title, level string, lines []string) error {
+func (f *Feishu) Notify(ctx context.Context, m Message) error {
 	if !f.Enabled() {
 		return nil
 	}
+	title, level, lines := m.Title, m.Level, m.Lines
 	body := map[string]any{
 		"msg_type": "interactive",
 		"card": map[string]any{

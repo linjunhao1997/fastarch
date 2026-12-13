@@ -22,6 +22,7 @@ func init() {
 		contribmodel.DictItem{},
 		MessageRecord{},
 		MessageTemplate{},
+		MessageChannel{},
 	)
 }
 

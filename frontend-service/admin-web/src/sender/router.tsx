@@ -9,6 +9,7 @@ import type { RouteObject } from 'react-router-dom';
 const HomePage = lazy(() => import('@/app/HomePage'));
 const RecordListPage = lazy(() => import('@/sender/pages/RecordListPage'));
 const TemplateManagementPage = lazy(() => import('@/sender/pages/TemplateManagementPage'));
+const ChannelsPage = lazy(() => import('@/sender/pages/ChannelsPage'));
 const MenuManagementPage = lazy(() => import('@/shared/pages/MenuManagementPage'));
 const DictManagementPage = lazy(() => import('@/shared/pages/DictManagementPage'));
 
@@ -25,5 +26,6 @@ export const senderRoutes: RouteObject[] = [
   { index: true, element: withSuspense(<HomePage />) },
   { path: 'records', element: withSuspense(<RecordListPage />) },
   { path: 'templates', element: withSuspense(<TemplateManagementPage />) },
+  { path: 'channels', element: withSuspense(<ChannelsPage />) },
   ...senderManagementRoutes,
 ];

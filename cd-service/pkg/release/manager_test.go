@@ -17,6 +17,7 @@ import (
 
 	"cd-service/conf"
 	"cd-service/pkg/model"
+	"cd-service/pkg/notify"
 	"cd-service/pkg/runner"
 	"cd-service/pkg/source"
 )
@@ -424,36 +425,20 @@ func TestRestoreFallsBackToPreviousWhenCurrentIsFailedVersion(t *testing.T) {
 // fakeNotifier 记录通知调用，用来断言失败会外发、成功不会外发。
 type fakeNotifier struct {
 	mu    sync.Mutex
-	calls []struct {
-		Title string
-		Level string
-		Lines []string
-	}
+	calls []notify.Message
 }
 
-func (f *fakeNotifier) Notify(_ context.Context, title, level string, lines []string) error {
+func (f *fakeNotifier) Notify(_ context.Context, m notify.Message) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, struct {
-		Title string
-		Level string
-		Lines []string
-	}{title, level, lines})
+	f.calls = append(f.calls, m)
 	return nil
 }
 
-func (f *fakeNotifier) snapshot() []struct {
-	Title string
-	Level string
-	Lines []string
-} {
+func (f *fakeNotifier) snapshot() []notify.Message {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]struct {
-		Title string
-		Level string
-		Lines []string
-	}{}, f.calls...)
+	return append([]notify.Message{}, f.calls...)
 }
 
 func TestFailureNotifiesOnce(t *testing.T) {
@@ -476,11 +461,7 @@ func TestFailureNotifiesOnce(t *testing.T) {
 
 	// 通知是异步的，等它落地。
 	deadline := time.Now().Add(2 * time.Second)
-	var calls []struct {
-		Title string
-		Level string
-		Lines []string
-	}
+	var calls []notify.Message
 	for time.Now().Before(deadline) {
 		if calls = n.snapshot(); len(calls) > 0 {
 			break
@@ -498,6 +479,18 @@ func TestFailureNotifiesOnce(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Fatalf("通知里缺少 %q：\n%s", want, body)
 		}
+	}
+	// 走消息中心时靠模板 + 变量发出去，缺一个 sender 都会拒绝，所以这里按契约校验。
+	if calls[0].Template != notify.TemplateFailed {
+		t.Fatalf("模板 code 不对：%q", calls[0].Template)
+	}
+	for _, k := range []string{"pipeline", "environment", "version", "stage", "reason", "operator", "url", "duration"} {
+		if _, ok := calls[0].Variables[k]; !ok {
+			t.Fatalf("模板变量缺少 %q：%v", k, calls[0].Variables)
+		}
+	}
+	if calls[0].Variables["stage"] != "验证" {
+		t.Fatalf("失败阶段变量不对：%q", calls[0].Variables["stage"])
 	}
 }
 
@@ -580,6 +573,9 @@ func TestPipelineNotifyOnSuccessOverridesGlobalScope(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(calls[0].Lines, "\n"), "0.6.0") {
 		t.Fatalf("通知里没带版本号：%v", calls[0].Lines)
+	}
+	if calls[0].Template != notify.TemplateSucceeded || calls[0].Variables["version"] != "0.6.0" {
+		t.Fatalf("成功通知模板/变量不对：%+v", calls[0])
 	}
 }
 

@@ -43,6 +43,11 @@ var (
 	ErrUpdateTemplateBusy     = NewErrorWithCode("2001004", codes.FailedPrecondition, errors.New("模板已被他人修改，请刷新后重试"))
 	ErrInvalidPermissionCode  = NewErrorWithCode("2001005", codes.InvalidArgument, errors.New("权限码格式不合法或不属于当前应用服务段"))
 
+	// 发送渠道域
+	ErrChannelNotFound       = NewErrorWithCode("2001101", codes.NotFound, errors.New("发送渠道不存在"))
+	ErrChannelCodeDuplicated = NewErrorWithCode("2001102", codes.AlreadyExists, errors.New("渠道编码已被占用"))
+	ErrUpdateChannelBusy     = NewErrorWithCode("2001103", codes.FailedPrecondition, errors.New("渠道已被他人修改，请刷新后重试"))
+
 	// 菜单/字典错误别名（业务码沿用 contrib，保持既有客户端约定）
 	ErrMenuNotFound           = menu.ErrMenuNotFound
 	ErrMenuHasChildren        = menu.ErrMenuHasChildren

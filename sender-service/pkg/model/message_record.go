@@ -15,6 +15,7 @@ type MessageRecord struct {
 	Content       string    `gorm:"column:content;size:4096"`
 	Channel       string    `gorm:"column:channel;size:32"`
 	SendStatus    string    `gorm:"column:send_status;size:16;default:pending"`
+	FailReason    string    `gorm:"column:fail_reason;size:512"`
 	Version       int64     `gorm:"column:version"`
 	IsDeleted     bool      `gorm:"column:is_deleted;default:false"`
 	CreatedBy     string    `gorm:"column:created_by;size:64"`

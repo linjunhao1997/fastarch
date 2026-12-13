@@ -27,6 +27,9 @@ func RunHttpServer(ctx context.Context, cfg *conf.Config) error {
 	if err := sender_v1.RegisterTemplateServiceHandlerFromEndpoint(ctx, mux, cfg.Http.Endpoint, dialOptions); err != nil {
 		return fmt.Errorf("register template service handler: %w", err)
 	}
+	if err := sender_v1.RegisterChannelServiceHandlerFromEndpoint(ctx, mux, cfg.Http.Endpoint, dialOptions); err != nil {
+		return fmt.Errorf("register channel service handler: %w", err)
+	}
 	if err := sender_v1.RegisterMenuServiceHandlerFromEndpoint(ctx, mux, cfg.Http.Endpoint, dialOptions); err != nil {
 		return fmt.Errorf("register menu service handler: %w", err)
 	}

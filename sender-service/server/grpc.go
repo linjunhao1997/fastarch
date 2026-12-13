@@ -89,6 +89,7 @@ func RunGrpcServer(ctx context.Context, cfg *conf.Config) error {
 func registerServices(s *grpc.Server, db *gorm.DB, appId int64, appSummary *common_v1.ApplicationSummary) error {
 	sender_v1.RegisterMessageServiceServer(s, service.NewMessageService(db, appId, appSummary))
 	sender_v1.RegisterTemplateServiceServer(s, service.NewTemplateService(db, appId, appSummary))
+	sender_v1.RegisterChannelServiceServer(s, service.NewChannelService(db, appId, appSummary))
 
 	menuSvc, err := service.NewMenuService(db, appId)
 	if err != nil {

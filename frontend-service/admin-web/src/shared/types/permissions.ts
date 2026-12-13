@@ -64,6 +64,11 @@ export const PERMISSIONS = {
   senderTemplateList: 'sender.template.list',
   senderTemplateUpdate: 'sender.template.update',
   senderTemplateDelete: 'sender.template.delete',
+  senderChannelCreate: 'sender.channel.create',
+  senderChannelGet: 'sender.channel.get',
+  senderChannelList: 'sender.channel.list',
+  senderChannelUpdate: 'sender.channel.update',
+  senderChannelDelete: 'sender.channel.delete',
   // sender 菜单/字典模块（sender 控制台自持，与 IAM 模块码两套词汇）
   senderMenuList: 'sender.menu.list',
   senderMenuCreate: 'sender.menu.create',

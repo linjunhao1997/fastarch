@@ -84,8 +84,10 @@ data:
         password: ""
         pull_secret: "harbor-pull"
 
-      # 发布通知（飞书群自定义机器人）：webhook/secret 留空时读 Secret 注入的
-      # FEISHU_WEBHOOK / FEISHU_SECRET；console_url 留空时按 ingress_domain/ingress_port 拼详情链接。
+      # 发布通知：优先走消息中心（sender-service），发送记录会落在「消息中心 → 发送记录」，
+      # 渠道与模板都能在控制台改。sender_addr/iam_auth_url + AK/SK 都齐了才启用，
+      # 否则退回直连飞书群机器人（webhook/secret 留空时读 FEISHU_WEBHOOK / FEISHU_SECRET）。
+      # console_url 留空时按 ingress_domain/ingress_port 拼详情链接。
       # on_success 只是全局兜底：空=只报失败（默认），all=所有环境，其它值按环境 code 匹配（如 prod）。
       # 日常请用流水线自己的「成功也通知」开关（控制台流水线编辑抽屉里），逐条按需打开。
       notify:
@@ -93,3 +95,10 @@ data:
         secret: ""
         console_url: ""
         on_success: ""
+        sender_addr: "http://sender:8081"
+        iam_auth_url: "http://iam:18081/authentication/credential-auth"
+        channel: "feishu"
+        namespace: "default"
+        access_key: ""     # 留空读 Secret 注入的 SENDER_ACCESS_KEY
+        secret_key: ""     # 留空读 Secret 注入的 SENDER_SECRET_KEY
+        sender_recipient: "研发群"

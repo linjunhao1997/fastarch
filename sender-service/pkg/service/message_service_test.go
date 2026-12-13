@@ -41,10 +41,9 @@ func TestSendMessageCreatesSentRecord(t *testing.T) {
 	svc := NewMessageService(db, testApplicationId)
 
 	resp, err := svc.SendMessage(operatorCtx(42), &sender_v1.SendMessageRequest{
-		Recipient:    "user@example.com",
-		TemplateCode: "welcome",
-		Content:      "hello",
-		Channel:      "email",
+		Recipient: "user@example.com",
+		Content:   "hello",
+		Channel:   "email",
 	})
 	if err != nil {
 		t.Fatalf("send message: %v", err)

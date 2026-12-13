@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -9,6 +10,8 @@ import (
 	"github.com/go-dev-frame/sponge/pkg/krand"
 	common_v1 "github.com/linjunhao1997/idl/pb/common"
 	sender_v1 "github.com/linjunhao1997/idl/pb/sender"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 	"gorm.io/gorm"
@@ -37,20 +40,40 @@ func NewMessageService(db *gorm.DB, applicationId int64, application ...*common_
 	return s
 }
 
-// SendMessage 发送消息：在单事务内创建发送记录（pending），模拟投递后流转到 sent。
+// SendMessage 发送消息：渲染模板（可选）→ 落 pending 记录 → 按渠道真实投递 → 回写 sent/failed。
 // 审计字段由服务端注入；数据归属按 namespace 隔离（ADR-0010），application_id 仅记宿主系统标记。
+// 渠道 code 命中「发送渠道管理」里的配置就走真实投递；留空或命中历史字典值（email/sms/im/test）时
+// 按模拟投递处理，保持老调用方可用。
 func (s *MessageService) SendMessage(ctx context.Context, req *sender_v1.SendMessageRequest) (*sender_v1.MessageRecord, error) {
 	now := time.Now()
 	operator := operatorFromContext(ctx)
 	nsId := dataNamespaceId(ctx, 1)
+
+	templateCode := strings.TrimSpace(req.TemplateCode)
+	content := req.Content
+	if templateCode != "" {
+		rendered, err := s.renderByTemplate(ctx, nsId, templateCode, req.Variables)
+		if err != nil {
+			return nil, err
+		}
+		content = rendered
+	}
+	if strings.TrimSpace(content) == "" {
+		return nil, status.Error(codes.InvalidArgument, "消息内容为空：请直接给 content，或提供 template_code + variables")
+	}
+
+	channelCode := strings.TrimSpace(req.Channel)
+	if channelCode == "" {
+		channelCode = model.ChannelTypeTest
+	}
 	record := model.MessageRecord{
 		Id:            krand.NewID(),
 		ApplicationId: s.applicationId,
 		NamespaceId:   nsId,
 		Recipient:     req.Recipient,
-		TemplateCode:  req.TemplateCode,
-		Content:       req.Content,
-		Channel:       req.Channel,
+		TemplateCode:  templateCode,
+		Content:       content,
+		Channel:       channelCode,
 		SendStatus:    model.SendStatusPending,
 		Version:       1,
 		CreatedBy:     operator,
@@ -58,33 +81,85 @@ func (s *MessageService) SendMessage(ctx context.Context, req *sender_v1.SendMes
 		CreateTime:    now,
 		UpdateTime:    now,
 	}
-	// 事务内仅做落库：创建 pending 记录 + 模拟投递流转到 sent（#12 MVP）。
-	// 日志属外部 IO，移到事务外（宪法 XIV 4.3 事务禁外部 IO）。
+	// 事务内只落库：先创建 pending 记录，投递属外部 IO，必须放在事务外（宪法 XIV 4.3）。
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Select(model.MessageRecordFields).Create(&record).Error; err != nil {
-			return err
-		}
-		record.SendStatus = model.SendStatusSent
-		record.Version = 2
-		record.UpdatedBy = operator
-		record.UpdateTime = time.Now()
-		return tx.Model(&model.MessageRecord{}).
-			Where(model.MessageRecordColumnId, record.Id).
-			Updates(map[string]any{
-				model.MessageRecordColumnSendStatus: record.SendStatus,
-				model.MessageRecordColumnVersion:    record.Version,
-				model.MessageRecordColumnUpdatedBy:  record.UpdatedBy,
-				model.MessageRecordColumnUpdateTime: record.UpdateTime,
-			}).Error
+		return tx.Select(model.MessageRecordFields).Create(&record).Error
 	}); err != nil {
 		slog.Warn("send message failed", "record_id", record.Id, "error", err)
 		return nil, err
 	}
-	// 模拟投递日志（真实渠道留给 #15）：接收对象脱敏，仅保留可诊断的 record_id/channel。
-	slog.Info("deliver message (mock)",
+
+	status, failReason := model.SendStatusSent, ""
+	ch, found, err := s.findChannelByCode(ctx, nsId, channelCode)
+	if err != nil {
+		return nil, err
+	}
+	if found && (ch.Type == model.ChannelTypeWebhook || ch.Type == model.ChannelTypeIm) {
+		if derr := deliverWebhook(ctx, ch, content, req.Recipient); derr != nil {
+			status, failReason = model.SendStatusFailed, clipString(derr.Error(), 500)
+		}
+	}
+
+	record.SendStatus = status
+	record.FailReason = failReason
+	record.Version = 2
+	record.UpdatedBy = operator
+	record.UpdateTime = time.Now()
+	if err := s.db.WithContext(ctx).Model(&model.MessageRecord{}).
+		Where(model.MessageRecordColumnId, record.Id).
+		Updates(map[string]any{
+			model.MessageRecordColumnSendStatus: record.SendStatus,
+			model.MessageRecordColumnFailReason: record.FailReason,
+			model.MessageRecordColumnVersion:    record.Version,
+			model.MessageRecordColumnUpdatedBy:  record.UpdatedBy,
+			model.MessageRecordColumnUpdateTime: record.UpdateTime,
+		}).Error; err != nil {
+		slog.Warn("update record status failed", "record_id", record.Id, "error", err)
+		return nil, err
+	}
+	slog.Info("deliver message",
 		"domain", "sender-service", "record_id", record.Id,
-		"channel", record.Channel, "status", record.SendStatus)
+		"channel", record.Channel, "status", record.SendStatus, "fail_reason", record.FailReason)
 	return s.messageRecordToPb(ctx, record), nil
+}
+
+// renderByTemplate 读模板并按 variables 渲染，缺变量直接报错，避免发出半截内容。
+func (s *MessageService) renderByTemplate(ctx context.Context, nsId int64, code string, vars map[string]string) (string, error) {
+	var tpl model.MessageTemplate
+	err := s.db.WithContext(ctx).
+		Select(model.MessageTemplateFields).
+		Where(model.MessageTemplateColumnNamespaceId, nsId).
+		Where(model.MessageTemplateColumnCode, code).
+		Where(model.MessageTemplateColumnIsDeleted, false).
+		First(&tpl).Error
+	if err != nil {
+		return "", translateNotFound(err, ErrTemplateNotFound)
+	}
+	return renderTemplate(tpl.Content, vars)
+}
+
+// findChannelByCode 按 code 找启用中的渠道；历史字典值（email/sms/im/test）视为「模拟投递」不查库。
+func (s *MessageService) findChannelByCode(ctx context.Context, nsId int64, code string) (model.MessageChannel, bool, error) {
+	if _, legacy := model.LegacyChannels[code]; legacy {
+		return model.MessageChannel{}, false, nil
+	}
+	var ch model.MessageChannel
+	err := s.db.WithContext(ctx).
+		Select(model.MessageChannelFields).
+		Where(model.MessageChannelColumnNamespaceId, nsId).
+		Where(model.MessageChannelColumnCode, code).
+		Where(model.MessageChannelColumnIsDeleted, false).
+		First(&ch).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return model.MessageChannel{}, false, status.Errorf(codes.InvalidArgument, "发送渠道不存在：%s", code)
+	}
+	if err != nil {
+		return model.MessageChannel{}, false, err
+	}
+	if !ch.Enabled {
+		return model.MessageChannel{}, false, status.Errorf(codes.FailedPrecondition, "发送渠道已停用：%s", code)
+	}
+	return ch, true, nil
 }
 
 // GetMessage 获取发送记录（限当前数据命名空间，跨命名空间按不存在处理；过滤已删除）。
@@ -183,6 +258,7 @@ func (s *MessageService) messageRecordToPb(ctx context.Context, m model.MessageR
 		Content:      m.Content,
 		Channel:      m.Channel,
 		SendStatus:   m.SendStatus,
+		FailReason:   m.FailReason,
 		Version:      m.Version,
 		CreatedBy:    m.CreatedBy,
 		UpdatedBy:    m.UpdatedBy,

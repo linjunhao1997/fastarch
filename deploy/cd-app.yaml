@@ -114,7 +114,20 @@ spec:
                   name: cd-secrets
                   key: HARBOR_PASSWORD
                   optional: true
-            # 发布失败通知（飞书群自定义机器人）：control.notify 留空时读这两个。
+            # 发布通知：优先走消息中心（发送记录可查），凭证留给 sender 换 token 用。
+            - name: SENDER_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cd-secrets
+                  key: SENDER_ACCESS_KEY
+                  optional: true
+            - name: SENDER_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: cd-secrets
+                  key: SENDER_SECRET_KEY
+                  optional: true
+            # 没有 sender 时的兜底：直连飞书群机器人。
             - name: FEISHU_WEBHOOK
               valueFrom:
                 secretKeyRef:

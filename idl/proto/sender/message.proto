@@ -48,9 +48,13 @@ service MessageService {
 
 message SendMessageRequest {
   string recipient = 1 [(buf.validate.field).string.min_len = 1];  // 接收对象（地址/标识）
-  string template_code = 2;                                        // 可选：所用模板 code
-  string content = 3 [(buf.validate.field).string.min_len = 1];    // 渲染后的消息内容
-  string channel = 4;                                              // 可选：渠道（字典 channel）
+  string template_code = 2;                                        // 可选：所用模板 code，填了就按模板渲染
+  // 渲染后的消息内容；配了 template_code 时可留空，由服务端用 variables 渲染模板得到。
+  string content = 3;
+  // 渠道 code（发送渠道管理里的 code）；留空或命中历史字典值（email/sms/im/test）时按模拟投递处理。
+  string channel = 4;
+  // 模板变量：支持 {name} 与 {{name}} 两种占位符。
+  map<string, string> variables = 5;
 }
 
 // 发送记录（落库实体，业务型模型）
@@ -69,6 +73,8 @@ message MessageRecord {
   google.protobuf.Timestamp update_time = 11;
   // 归属应用展示摘要（只读回传；sender 宿主应用 id 固定，值来自配置）
   common.v1.ApplicationSummary application = 12;
+  // 投递失败原因（send_status=failed 时有值）
+  string fail_reason = 13;
 }
 
 message ListMessagesRequest {
