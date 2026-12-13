@@ -29,15 +29,23 @@ interface ChannelFormValues {
   remark?: string;
 }
 
+// 当前真实可投递的类型：飞书群机器人、通用 Webhook。邮件/短信等只留后端类型位，先不在控制台暴露，
+// 免得选了之后记录显示 sent 但其实没投出去。
 const TYPE_OPTIONS = [
-  { value: 'webhook', label: 'IM Webhook（飞书/钉钉/自定义）' },
-  { value: 'email', label: '邮件' },
-  { value: 'sms', label: '短信' },
-  { value: 'im', label: 'IM（通用）' },
-  { value: 'test', label: '测试（仅留痕）' },
+  { value: 'feishu', label: '飞书群机器人' },
+  { value: 'webhook', label: '通用 Webhook' },
 ];
 
-const typeLabel = (type: string) => TYPE_OPTIONS.find((o) => o.value === type)?.label ?? type;
+// 历史数据的类型仍要能正常显示，不能露出原始 code。
+const LEGACY_TYPE_LABELS: Record<string, string> = {
+  im: 'IM（通用，历史）',
+  email: '邮件（历史）',
+  sms: '短信（历史）',
+  test: '测试（仅留痕）',
+};
+
+const typeLabel = (type: string) =>
+  TYPE_OPTIONS.find((o) => o.value === type)?.label ?? LEGACY_TYPE_LABELS[type] ?? type;
 
 export default function ChannelsPage() {
   const showNotification = useApiErrorNotification();
@@ -76,7 +84,7 @@ export default function ChannelsPage() {
   const openCreate = () => {
     setEditing(null);
     form.resetFields();
-    form.setFieldsValue({ type: 'webhook', enabled: true });
+    form.setFieldsValue({ type: 'feishu', enabled: true });
     setOpen(true);
   };
 
@@ -215,8 +223,8 @@ export default function ChannelsPage() {
           <Form.Item
             name="webhookUrl"
             label="投递地址"
-            extra="IM webhook 地址；飞书地址会自动按 msg_type=text 投递"
-            rules={watchType === 'webhook' ? [{ required: true, message: '请输入投递地址' }] : []}
+            extra="飞书群机器人地址（open.feishu.cn/.../hook/...）或你自己的 webhook 地址"
+            rules={watchType === 'webhook' || watchType === 'feishu' ? [{ required: true, message: '请输入投递地址' }] : []}
           >
             <Input placeholder="https://open.feishu.cn/open-apis/bot/v2/hook/..." />
           </Form.Item>

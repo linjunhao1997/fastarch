@@ -57,6 +57,9 @@ message CreateTemplateRequest {
   string name = 2 [(buf.validate.field).string.min_len = 1];
   string content = 3;                                           // 模板内容
   string remark = 4;
+  // 可用渠道 code 列表，顺序即优先级（不指定渠道时用第一个）；可多选。
+  // 允许为空以兼容历史脚本，但控制台建模板要求至少选一个。
+  repeated string channels = 5;
 }
 
 message UpdateTemplateRequest {
@@ -66,6 +69,8 @@ message UpdateTemplateRequest {
   string content = 4;
   string remark = 5;
   int64 version = 6 [(buf.validate.field).required = true];
+  // 传了就是全量覆盖（多选以本次为准）；传空表示不修改已有绑定，避免老调用方误清空。
+  repeated string channels = 7;
 }
 
 message ListTemplatesRequest {
@@ -93,4 +98,7 @@ message MessageTemplate {
   google.protobuf.Timestamp update_time = 10;
   // 归属应用展示摘要（只读回传；sender 宿主应用 id 固定，值来自配置）
   common.v1.ApplicationSummary application = 11;
+  // 可用渠道 code 列表：发送时只允许用这里面的渠道；不传渠道则取第一个。
+  // 空表示未绑定（历史模板），此时仍由调用方指定渠道。
+  repeated string channels = 12;
 }

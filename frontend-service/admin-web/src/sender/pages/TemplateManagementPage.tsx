@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
-import { Button, Form, Input, Modal, Space, Typography } from 'antd';
+import { Button, Form, Input, Modal, Select, Space, Tag, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
-import { templateApi } from '@/sender/api/sender';
+import { channelApi, templateApi } from '@/sender/api/sender';
 import { TemplatePreviewModal } from '@/sender/components/TemplatePreviewModal';
 import { ListPageShell } from '@/shared/components/ListPageShell';
 import { useConfirmDelete } from '@/shared/components/ConfirmDelete';
@@ -21,6 +21,7 @@ interface TemplateFormValues {
   name: string;
   content: string;
   remark?: string;
+  channels: string[];
 }
 
 /** 消息模板管理（应用内 CRUD，乐观锁由后端版本号校验） */
@@ -38,6 +39,28 @@ export default function TemplateManagementPage() {
   const [previewing, setPreviewing] = useState<MessageTemplate | null>(null);
   const [open, setOpen] = useState(false);
   const [searchParams] = useSearchParams();
+  // 启用中的渠道，供多选与列表展示 code → 名称
+  const [channelChoices, setChannelChoices] = useState<{ value: string; label: string }[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    channelApi.list({ currentPage: 1, pageSize: 100 })
+      .then((res) => {
+        if (!alive) return;
+        setChannelChoices(
+          (res.channels ?? [])
+            .filter((c) => c.enabled)
+            .map((c) => ({ value: c.code, label: `${c.name}（${c.code}）` })),
+        );
+      })
+      .catch(() => setChannelChoices([]));
+    return () => { alive = false; };
+  }, []);
+
+  const channelLabelOf = useMemo(() => {
+    const map = new Map(channelChoices.map((c) => [c.value, c.label]));
+    return (code: string) => map.get(code) ?? code;
+  }, [channelChoices]);
 
   const tableQuery = useTableQuery({
     domain: 'sender-templates',
@@ -68,6 +91,7 @@ export default function TemplateManagementPage() {
       name: record.name,
       content: record.content,
       remark: record.remark,
+      channels: record.channels ?? [],
     });
     setOpen(true);
   };
@@ -111,6 +135,21 @@ export default function TemplateManagementPage() {
       ),
     },
     { title: '备注', dataIndex: 'remark', key: 'remark', render: (v: string) => v || '-' },
+    {
+      title: '可用渠道', dataIndex: 'channels', key: 'channels', width: 200,
+      render: (codes: string[] | undefined) =>
+        codes && codes.length > 0 ? (
+          <Space size={4} wrap>
+            {codes.map((code, index) => (
+              <Tag key={code} color={index === 0 ? 'blue' : undefined}>
+                {index === 0 ? `${channelLabelOf(code)} · 默认` : channelLabelOf(code)}
+              </Tag>
+            ))}
+          </Space>
+        ) : (
+          <Text type="secondary">未绑定</Text>
+        ),
+    },
     {
       title: '操作', key: 'action', fixed: 'right', width: 210,
       render: (_, record) => (
@@ -166,6 +205,20 @@ export default function TemplateManagementPage() {
           </Form.Item>
           <Form.Item name="remark" label="备注">
             <Input />
+          </Form.Item>
+          <Form.Item
+            name="channels"
+            label="可用渠道（可多选）"
+            rules={[{ required: true, message: '请至少选择一个发送渠道' }]}
+            extra="一份内容可发往多个渠道；排在第一的作为默认渠道，发送时不指定就用它。"
+          >
+            <Select
+              mode="multiple"
+              allowClear
+              placeholder="选择飞书群、通用 Webhook 等渠道"
+              options={channelChoices}
+              optionFilterProp="label"
+            />
           </Form.Item>
         </Form>
       </Modal>

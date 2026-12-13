@@ -60,9 +60,11 @@ func deliverWebhook(ctx context.Context, ch model.MessageChannel, content, recip
 	return nil
 }
 
-// buildPayload 生成不同渠道的报文：飞书自定义机器人用 msg_type=text，其它 webhook 用通用 JSON。
+// buildPayload 生成不同渠道的报文：飞书自定义机器人用 msg_type=text（域名是飞书也会自动识别），
+// 其它 webhook 用通用 JSON。
 func buildPayload(typ, url, secret, content, recipient string) map[string]any {
-	if strings.Contains(url, "feishu.cn") || strings.Contains(url, "larksuite.com") {
+	if typ == model.ChannelTypeFeishu ||
+		strings.Contains(url, "feishu.cn") || strings.Contains(url, "larksuite.com") {
 		payload := map[string]any{
 			"msg_type": "text",
 			"content":  map[string]any{"text": content},

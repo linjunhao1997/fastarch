@@ -40,13 +40,23 @@ var MessageChannelFields = []string{
 }
 
 // 渠道类型取值（字典 channel_type 的代码值）。
+// 当前真实投递只支持 feishu（飞书群机器人）与 webhook（通用 webhook）；
+// email/sms 保留类型占位，业务上线真实投递前不出现在控制台选项里。
 const (
+	ChannelTypeFeishu  = "feishu"
 	ChannelTypeWebhook = "webhook"
 	ChannelTypeEmail   = "email"
 	ChannelTypeSms     = "sms"
 	ChannelTypeIm      = "im"
 	ChannelTypeTest    = "test"
 )
+
+// DeliverableChannelTypes 是当前真正能投递的渠道类型集合。
+var DeliverableChannelTypes = map[string]struct{}{
+	ChannelTypeFeishu:  {},
+	ChannelTypeWebhook: {},
+	ChannelTypeIm:      {},
+}
 
 // LegacyChannels 是 #15 之前只有字典代码、没有渠道配置的几个值：命中即按模拟投递处理，
 // 保持老调用方（email/sms/im/test）可用。

@@ -23,6 +23,7 @@ func init() {
 		MessageRecord{},
 		MessageTemplate{},
 		MessageChannel{},
+		MessageTemplateChannel{},
 	)
 }
 
