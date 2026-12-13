@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/linjunhao1997/contrib/pkg/authz"
 	"github.com/linjunhao1997/contrib/pkg/database"
@@ -15,6 +16,7 @@ import (
 	"gorm.io/gorm"
 
 	"sender-service/conf"
+	"sender-service/pkg/dispatch"
 	"sender-service/pkg/migration"
 	"sender-service/pkg/service"
 )
@@ -76,18 +78,54 @@ func RunGrpcServer(ctx context.Context, cfg *conf.Config) error {
 		return fmt.Errorf("init grpc server: %w", err)
 	}
 
-	if err := registerServices(srv.Grpc(), db, appId, appSummary); err != nil {
+	msgSvc, err := wireDelivery(ctx, cfg, db, appSummary)
+	if err != nil {
 		return err
 	}
-	slog.Info("sender-service grpc ready", "addr", cfg.GRpc.AddrWithPort(), "application_id", appId)
+	if err := registerServices(srv.Grpc(), db, msgSvc, appId, appSummary); err != nil {
+		return err
+	}
+	slog.Info("sender-service grpc ready", "addr", cfg.GRpc.AddrWithPort(), "application_id", appId,
+		"queue", cfg.Sender.MQ.Enabled())
 	return srv.Run(ctx)
 }
+
+// wireDelivery 组装投递链路：配了队列就接 RabbitMQ（publisher + worker + 补偿扫描），
+// 没配就保持同步投递。队列连不上直接启动失败——配置说要用队列却静默降级，
+// 结果就是「看起来发了、其实没发」，比启动失败更难查。
+func wireDelivery(ctx context.Context, cfg *conf.Config, db *gorm.DB, appSummary *common_v1.ApplicationSummary) (*service.MessageService, error) {
+	msgSvc := service.NewMessageService(db, cfg.Sender.ApplicationId, appSummary)
+	if !cfg.Sender.MQ.Enabled() {
+		slog.Info("sender delivery: sync mode (sender.mq.url 未配置)")
+		return msgSvc, nil
+	}
+	client, err := dispatch.New(dispatch.Config{
+		URL:      cfg.Sender.MQ.URL,
+		Prefix:   cfg.Sender.MQ.Prefix,
+		MaxRetry: cfg.Sender.MQ.MaxRetry,
+		Prefetch: cfg.Sender.MQ.Prefetch,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("init delivery queue: %w", err)
+	}
+	msgSvc.UseQueue(client)
+	worker := dispatch.NewConsumer(client, "sender-worker")
+	go worker.Run(ctx, msgSvc)
+	go worker.SweepLoop(ctx, msgSvc, queueSweepInterval)
+	// 进程退出时关连接：AfterFunc 不用起 goroutine，也不会被 panic 带崩。
+	context.AfterFunc(ctx, func() { _ = client.Close() })
+	slog.Info("sender delivery: rabbitmq mode", "prefix", cfg.Sender.MQ.Prefix, "max_retry", client.MaxRetry())
+	return msgSvc, nil
+}
+
+// queueSweepInterval 是补偿扫描周期：队列消息丢了最多 1 分钟内被重新排回。
+const queueSweepInterval = time.Minute
 
 // registerServices 注册消息/模板服务与 contrib 菜单/字典能力。
 // contrib 实现的方法签名与 sender.v1 接口一致（require_unimplemented_servers=false），
 // 可直接注册为 sender.v1 的服务（ADR 0003）。
-func registerServices(s *grpc.Server, db *gorm.DB, appId int64, appSummary *common_v1.ApplicationSummary) error {
-	sender_v1.RegisterMessageServiceServer(s, service.NewMessageService(db, appId, appSummary))
+func registerServices(s *grpc.Server, db *gorm.DB, msgSvc *service.MessageService, appId int64, appSummary *common_v1.ApplicationSummary) error {
+	sender_v1.RegisterMessageServiceServer(s, msgSvc)
 	sender_v1.RegisterTemplateServiceServer(s, service.NewTemplateService(db, appId, appSummary))
 	sender_v1.RegisterChannelServiceServer(s, service.NewChannelService(db, appId, appSummary))
 

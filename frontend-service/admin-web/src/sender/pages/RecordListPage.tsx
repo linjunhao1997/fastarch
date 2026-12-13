@@ -126,18 +126,13 @@ export default function RecordListPage() {
   const handleRetry = (record: MessageRecord) => {
     modal.confirm({
       title: '重新发送这条消息？',
-      content: `接收对象：${record.recipient}。会用原内容重新发起一次投递。`,
+      content: `接收对象：${record.recipient}。会复用这条记录、重置重试次数后重新排队投递。`,
       okText: '重新发送',
       onOk: async () => {
         try {
-          await messageApi.send({
-            recipient: record.recipient,
-            templateCode: record.templateCode,
-            content: record.content,
-            channel: record.channel,
-          });
+          await messageApi.resend(record.id);
           await tableQuery.refresh();
-          message.success('已重新发起发送');
+          message.success('已重新排队投递');
         } catch (error) {
           showNotification(error, '重试失败');
           throw error;
@@ -176,13 +171,18 @@ export default function RecordListPage() {
     },
     { title: '渠道', dataIndex: 'channel', key: 'channel', width: 80, render: (v: string) => channelLabel(v) },
     {
-      title: '状态', dataIndex: 'sendStatus', key: 'sendStatus', width: 88,
+      title: '状态', dataIndex: 'sendStatus', key: 'sendStatus', width: 100,
       render: (v: string, r) => (
         <Space direction="vertical" size={0}>
           <StatusTag status={v} />
-          {v === 'failed' && r.failReason ? (
-            <Paragraph ellipsis={{ rows: 1, tooltip: r.failReason }} style={{ margin: 0, maxWidth: 200, fontSize: 12 }}>
-              <Text type="danger">{r.failReason}</Text>
+          {(v === 'failed' || v === 'retrying') && (r.failReason || r.lastError) ? (
+            <Paragraph
+              ellipsis={{ rows: 1, tooltip: `${r.failReason || r.lastError}${r.retryCount ? `（已重试 ${r.retryCount} 次）` : ''}` }}
+              style={{ margin: 0, maxWidth: 200, fontSize: 12 }}
+            >
+              <Text type={v === 'failed' ? 'danger' : 'warning'}>
+                {r.retryCount ? `重试 ${r.retryCount} 次：` : ''}{r.failReason || r.lastError}
+              </Text>
             </Paragraph>
           ) : null}
         </Space>
@@ -233,6 +233,7 @@ export default function RecordListPage() {
             onChange={(value) => setFilter('send_status', value)}
             options={[
               { value: 'pending', label: '待发送' },
+              { value: 'retrying', label: '重试中' },
               { value: 'sent', label: '已发送' },
               { value: 'failed', label: '失败' },
             ]}
@@ -318,6 +319,15 @@ export default function RecordListPage() {
               <Descriptions.Item label="状态">
                 <StatusTag status={detail.sendStatus} />
               </Descriptions.Item>
+              {detail.retryCount || detail.lastError ? (
+                <Descriptions.Item label="自动重试">
+                  {`${detail.retryCount ?? 0} 次`}
+                  {/* 已发送时保留的 lastError 只作历史参考，不再显示成「当前错误」 */}
+                  {detail.lastError && detail.sendStatus !== 'sent' ? (
+                    <Text type="secondary" style={{ marginLeft: 8 }}>{detail.lastError}</Text>
+                  ) : null}
+                </Descriptions.Item>
+              ) : null}
               <Descriptions.Item label="发送时间">
                 {detail.createTime ? new Date(detail.createTime).toLocaleString() : '—'}
               </Descriptions.Item>

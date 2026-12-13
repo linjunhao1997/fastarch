@@ -51,6 +51,8 @@ export const messageApi = {
       }),
     ),
   delete: (id: string) => request<void>(`/sender/records/${id}`, { method: 'DELETE' }),
+  /** 手动重发：复用原记录、重置重试计数后重新排队（只对 failed 记录有效） */
+  resend: (id: string) => request<MessageRecord>(`/sender/records/${id}/resend`, { method: 'POST' }),
 };
 
 export const templateApi = {

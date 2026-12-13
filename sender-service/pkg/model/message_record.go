@@ -16,12 +16,20 @@ type MessageRecord struct {
 	Channel       string    `gorm:"column:channel;size:32"`
 	SendStatus    string    `gorm:"column:send_status;size:16;default:pending"`
 	FailReason    string    `gorm:"column:fail_reason;size:512"`
-	Version       int64     `gorm:"column:version"`
-	IsDeleted     bool      `gorm:"column:is_deleted;default:false"`
-	CreatedBy     string    `gorm:"column:created_by;size:64"`
-	UpdatedBy     string    `gorm:"column:updated_by;size:64"`
-	CreateTime    time.Time `gorm:"column:create_time"`
-	UpdateTime    time.Time `gorm:"column:update_time"`
+	// DedupeKey 是幂等键（namespace 内唯一）：同一业务事件重投时靠它挡住重复消息。
+	// 允许为 NULL：不需要幂等的调用不写这一列。
+	DedupeKey *string `gorm:"column:dedupe_key;size:128"`
+	// RetryCount / NextRetryAt 是后台重试的调度状态：进度存在库里，队列只负责触发。
+	RetryCount  int        `gorm:"column:retry_count;default:0"`
+	NextRetryAt *time.Time `gorm:"column:next_retry_at"`
+	// LastError 保留最近一次失败原因（成功后不清），失败原因另有一份在 FailReason。
+	LastError string    `gorm:"column:last_error;size:512"`
+	Version   int64     `gorm:"column:version"`
+	IsDeleted bool      `gorm:"column:is_deleted;default:false"`
+	CreatedBy string    `gorm:"column:created_by;size:64"`
+	UpdatedBy string    `gorm:"column:updated_by;size:64"`
+	CreateTime time.Time `gorm:"column:create_time"`
+	UpdateTime time.Time `gorm:"column:update_time"`
 }
 
 func (m *MessageRecord) TableName() string {
@@ -34,6 +42,8 @@ var MessageRecordFields = []string{
 	MessageRecordColumnRecipient,
 	MessageRecordColumnTemplateCode, MessageRecordColumnContent, MessageRecordColumnChannel,
 	MessageRecordColumnSendStatus, MessageRecordColumnVersion, MessageRecordColumnIsDeleted,
+	MessageRecordColumnDedupeKey, MessageRecordColumnRetryCount, MessageRecordColumnNextRetryAt,
+	MessageRecordColumnLastError, MessageRecordColumnFailReason,
 	MessageRecordColumnCreatedBy, MessageRecordColumnUpdatedBy,
 	MessageRecordColumnCreateTime, MessageRecordColumnUpdateTime,
 }

@@ -75,6 +75,7 @@ func (s *Sender) Notify(ctx context.Context, m Message) (err error) {
 		"channel":      s.channel,
 		"variables":    m.Variables,
 		"content":      strings.Join(m.Lines, "\n"),
+		"dedupeKey":    m.DedupeKey,
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {

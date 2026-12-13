@@ -1,6 +1,8 @@
 package conf
 
 import (
+	"strings"
+
 	"github.com/linjunhao1997/contrib/pkg/config"
 )
 
@@ -26,4 +28,24 @@ type Sender struct {
 	// IamAddr 是 IAM gRPC 地址，供入站判权薄客户端透传 JWT 调 CheckPermission。
 	// 统一登录后 sender 不再代登录，无需 IAM 服务账号 AK/SK。
 	IamAddr string `mapstructure:"iam_addr"`
+	// MQ 是投递队列配置；url 为空表示不启用队列，退回「接口内同步投递」的老路径。
+	MQ MQ `mapstructure:"mq"`
+}
+
+// MQ 是 RabbitMQ 投递队列配置。
+// 队列只负责「什么时候投」，事实状态一律落 t_message_record，broker 挂了也不丢消息。
+type MQ struct {
+	// URL 形如 amqp://user:pass@host:5672/；为空则关闭队列路径。
+	URL string `mapstructure:"url"`
+	// Prefix 是队列名前缀，用来让 dev/test 两套栈共用一个 broker 时互不串消息。
+	Prefix string `mapstructure:"prefix"`
+	// MaxRetry 是自动重试上限，超过后停在 failed，等人工重发。
+	MaxRetry int `mapstructure:"max_retry"`
+	// Prefetch 是单消费者未确认消息上限，防止一次拉太多把内存撑爆。
+	Prefetch int `mapstructure:"prefetch"`
+}
+
+// Enabled 表示启用了队列路径。
+func (m MQ) Enabled() bool {
+	return strings.TrimSpace(m.URL) != ""
 }

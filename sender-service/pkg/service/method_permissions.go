@@ -4,6 +4,8 @@ package service
 // 权限码是唯一授权词汇（GLOSSARY），sender 服务段隔离；种子见 IAM 迁移 000010。
 var methodPermissions = map[string][]string{
 	"/sender.v1.MessageService/SendMessage":   {"sender.record.send"},
+	// 重发本质是再发一次，沿用 send 权限，不另加权限码。
+	"/sender.v1.MessageService/ResendMessage": {"sender.record.send"},
 	"/sender.v1.MessageService/GetMessage":    {"sender.record.get"},
 	"/sender.v1.MessageService/ListMessages":  {"sender.record.list"},
 	"/sender.v1.MessageService/DeleteMessage": {"sender.record.delete"},

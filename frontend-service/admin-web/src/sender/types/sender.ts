@@ -11,10 +11,14 @@ export interface MessageRecord {
   templateCode: string;
   content: string;
   channel: string;
-  /** pending / sent / failed（字典 send_status） */
+  /** pending / retrying / sent / failed（字典 send_status） */
   sendStatus: string;
-  /** 投递失败原因（sendStatus=failed 时有值） */
+  /** 投递失败原因（sendStatus=failed/retrying 时有值） */
   failReason?: string;
+  /** 已自动重试次数（后台按延迟队列重试） */
+  retryCount?: number;
+  /** 最近一次失败原因（成功后也保留） */
+  lastError?: string;
   /** 归属应用摘要（服务端配置回填，sender 应用） */
   application?: ApplicationSummary;
   version: string;

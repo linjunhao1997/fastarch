@@ -956,6 +956,7 @@ func (m *Manager) notifySuccess(runID int64, p model.Pipeline, e model.Environme
 			"duration":     duration,
 		},
 		Recipient: m.cfg.Control.Notify.SenderRecipient,
+		DedupeKey: fmt.Sprintf("cd-run-%d-%s", runID, notify.TemplateSucceeded),
 	})
 }
 
@@ -1138,6 +1139,8 @@ func (m *Manager) notifyFailure(runID int64, e model.Environment, stageName stri
 		Title: title, Level: "error", Lines: lines,
 		Template: notify.TemplateFailed, Variables: vars,
 		Recipient: m.cfg.Control.Notify.SenderRecipient,
+		// 幂等键按「运行+模板」：同一条运行的同一类通知无论重投几次只发一条。
+		DedupeKey: fmt.Sprintf("cd-run-%d-%s", runID, notify.TemplateFailed),
 	})
 }
 

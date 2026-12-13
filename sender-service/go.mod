@@ -9,6 +9,7 @@ require (
 	github.com/golang-migrate/migrate/v4 v4.20.1
 	github.com/linjunhao1997/contrib v0.0.0
 	github.com/linjunhao1997/idl v0.0.0
+	github.com/rabbitmq/amqp091-go v1.9.0
 	github.com/spf13/cast v1.10.0
 	google.golang.org/grpc v1.82.0
 	google.golang.org/protobuf v1.36.11
