@@ -86,7 +86,9 @@ data:
 
       # 发布失败通知（飞书群自定义机器人）：webhook/secret 留空时读 Secret 注入的
       # FEISHU_WEBHOOK / FEISHU_SECRET；console_url 留空时按 ingress_domain/ingress_port 拼详情链接。
+      # on_success：成功发布要不要也通知。空=只报失败，all=所有环境，其它值按环境 code 匹配（如 prod）。
       notify:
         webhook: ""
         secret: ""
         console_url: ""
+        on_success: ""

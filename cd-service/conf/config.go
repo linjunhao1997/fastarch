@@ -98,11 +98,27 @@ type NotifyConfig struct {
 	// ConsoleURL 是详情链接前缀，如 http://console.fastarch.local:18080；
 	// 留空时按 ingress_domain / ingress_port 拼成 console.<domain>:<port>。
 	ConsoleURL string `yaml:"console_url"`
+	// OnSuccess 决定成功发布要不要也通知：空=只报失败（默认），
+	// all=所有环境，其它值按环境 code 精确匹配（如 prod）。
+	OnSuccess string `yaml:"on_success"`
 }
 
 // Enabled 表示配了通知出口。
 func (n NotifyConfig) Enabled() bool {
 	return strings.TrimSpace(n.Webhook) != ""
+}
+
+// SuccessScoped 判断某个环境的「发布成功」要不要通知。
+// 默认不通知：成功是常态，刷屏反而会让人忽略失败。
+func (n NotifyConfig) SuccessScoped(envCode string) bool {
+	switch strings.TrimSpace(n.OnSuccess) {
+	case "":
+		return false
+	case "all":
+		return true
+	default:
+		return strings.TrimSpace(n.OnSuccess) == strings.TrimSpace(envCode)
+	}
 }
 
 // DetailURL 拼出某次运行的详情页地址；都没配时返回空串，消息里就不放链接。

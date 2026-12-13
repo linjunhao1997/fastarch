@@ -363,32 +363,61 @@ func TestAutoRestorePointsEnvironmentAtRunningVersion(t *testing.T) {
 		t.Fatalf("create run: %v", err)
 	}
 	final := waitStatus(t, db, run.ID, model.RunStatusFailed)
-	if !strings.Contains(final.Error, "已自动恢复上一版本 0.1.0") {
-		t.Fatalf("error 没提示已恢复：%q", final.Error)
+	// 失败的这次没改过指针，失败前真正在跑的是 0.2.0，就该退回 0.2.0 而不是更老的 0.1.0。
+	if !strings.Contains(final.Error, "已自动恢复稳定版本 0.2.0") {
+		t.Fatalf("恢复版本不对：%q", final.Error)
 	}
 
-	// 恢复后真正在跑的是 previous，环境指针必须跟过去，否则页面显示的是失败前那个版本。
 	var env model.Environment
 	db.First(&env, 1)
-	if env.CurrentVersion != "0.1.0" {
-		t.Fatalf("current_version=%q，应为恢复后的 0.1.0", env.CurrentVersion)
+	if env.CurrentVersion != "0.2.0" {
+		t.Fatalf("current_version=%q，应停留在真正在跑的 0.2.0", env.CurrentVersion)
 	}
-	if env.PreviousVersion != "0.2.0" {
-		t.Fatalf("previous_version=%q，应为失败前的 0.2.0", env.PreviousVersion)
+	if env.PreviousVersion != "0.1.0" {
+		t.Fatalf("previous_version=%q，不应被这次失败污染", env.PreviousVersion)
 	}
 	if env.Status != model.EnvStatusDegraded {
-		t.Fatalf("status=%q，恢复成功应标记 degraded（可用但已回退）", env.Status)
+		t.Fatalf("status=%q，恢复成功应标记 degraded（可用但这次发布失败）", env.Status)
 	}
-	// 发布历史里要能查到这次恢复，否则翻记录会以为环境凭空退了版本。
+	// 发布历史里要能查到这次恢复，否则翻记录会以为环境凭空重发过。
 	var rel model.Release
 	if err := db.Where("run_id = ?", run.ID).First(&rel).Error; err != nil {
 		t.Fatalf("没有为自动恢复写发布记录：%v", err)
 	}
-	if rel.Version != "0.1.0" || rel.EnvironmentID != 1 {
+	if rel.Version != "0.2.0" || rel.EnvironmentID != 1 {
 		t.Fatalf("恢复记录不对：%+v", rel)
 	}
 	if env.CurrentReleaseID != rel.ID {
 		t.Fatalf("current_release_id=%d，应指向恢复记录 %d", env.CurrentReleaseID, rel.ID)
+	}
+}
+
+// 失败版本的指针若已被改到 current（历史数据/人工干预），退回 previous。
+func TestRestoreFallsBackToPreviousWhenCurrentIsFailedVersion(t *testing.T) {
+	m, fr, db := setup(t)
+	fr.verifyFailTimes = 1
+	now := time.Now()
+	prev := model.Release{PipelineID: 1, EnvironmentID: 1, RunID: 101, Version: "0.1.0", Image: "cicd/demo-web:0.1.0", Status: "superseded", CreateTime: now}
+	bad := model.Release{PipelineID: 1, EnvironmentID: 1, RunID: 102, Version: "0.3.0", Image: "cicd/demo-web:0.3.0", Status: "deployed", CreateTime: now}
+	db.Create(&prev)
+	db.Create(&bad)
+	db.Model(&model.Environment{}).Where("id = ?", 1).Updates(map[string]any{
+		"current_release_id": bad.ID, "previous_release_id": prev.ID,
+		"current_version": "0.3.0", "previous_version": "0.1.0",
+	})
+
+	run, err := m.CreateRun("demo-web", "dev", "0.3.0", "tester")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	final := waitStatus(t, db, run.ID, model.RunStatusFailed)
+	if !strings.Contains(final.Error, "已自动恢复稳定版本 0.1.0") {
+		t.Fatalf("应退回 previous 0.1.0，实际：%q", final.Error)
+	}
+	var env model.Environment
+	db.First(&env, 1)
+	if env.CurrentVersion != "0.1.0" || env.PreviousVersion != "0.3.0" {
+		t.Fatalf("指针不对：current=%q previous=%q", env.CurrentVersion, env.PreviousVersion)
 	}
 }
 
@@ -465,7 +494,7 @@ func TestFailureNotifiesOnce(t *testing.T) {
 		t.Fatalf("通知标题/级别不对：%+v", calls[0])
 	}
 	body := strings.Join(calls[0].Lines, "\n")
-	for _, want := range []string{"demo-web", "dev", "0.3.0", "验证", "已自动恢复上一版本"} {
+	for _, want := range []string{"demo-web", "dev", "0.3.0", "验证", "已自动恢复稳定版本"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("通知里缺少 %q：\n%s", want, body)
 		}
@@ -484,6 +513,44 @@ func TestSuccessDoesNotNotify(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if calls := n.snapshot(); len(calls) != 0 {
 		t.Fatalf("成功发布不该通知，实际 %d 次", len(calls))
+	}
+}
+
+// 成功通知默认关闭；按环境 code 或 all 打开后才发，避免日常刷屏。
+func TestSuccessNotifyRespectsScope(t *testing.T) {
+	cases := []struct {
+		scope   string
+		envCode string
+		want    int
+	}{
+		{"", "dev", 0},
+		{"prod", "dev", 0},
+		{"dev", "dev", 1},
+		{"all", "dev", 1},
+	}
+	for _, c := range cases {
+		m, _, db := setup(t)
+		n := &fakeNotifier{}
+		m.notify = n
+		m.cfg.Control.Notify.OnSuccess = c.scope
+		run, err := m.CreateRun("demo-web", c.envCode, "0.5.0", "tester")
+		if err != nil {
+			t.Fatalf("create run(%s,%s): %v", c.scope, c.envCode, err)
+		}
+		waitStatus(t, db, run.ID, model.RunStatusSucceeded)
+		deadline := time.Now().Add(time.Second)
+		for time.Now().Before(deadline) && len(n.snapshot()) == 0 && c.want > 0 {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if got := len(n.snapshot()); got != c.want {
+			t.Fatalf("scope=%q env=%q 通知次数=%d，期望 %d", c.scope, c.envCode, got, c.want)
+		}
+		if c.want == 1 {
+			call := n.snapshot()[0]
+			if call.Level != "success" || !strings.Contains(call.Title, "发布成功") {
+				t.Fatalf("成功通知标题/级别不对：%+v", call)
+			}
+		}
 	}
 }
 

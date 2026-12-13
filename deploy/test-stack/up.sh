@@ -72,9 +72,14 @@ print("\n---\n".join(keep))
 }
 
 rewrite "$DEPLOY/iam-config.yaml" > "$TMP/iam-config.yaml"
-# cd 的入口域名换掉，避免测试栈发布出来的 Ingress 和 dev 抢同一个 host
+# 控制台对外是 8090 端口转发（没有 Ingress），详情链接直接用本机 IP，别用 fastarch-test.local
+CONSOLE_URL="http://${HOST_IP:-$(hostname -I | awk '{print $1}')}:${CONSOLE_PORT:-8090}"
+# cd 的入口域名换掉，避免测试栈发布出来的 Ingress 和 dev 抢同一个 host；
+# 同时补上 console_url（详情链接点得开）和 on_success: all（成功也发卡，便于当场验证通知）
 rewrite "$DEPLOY/cd-config.yaml" \
-  | sed 's/ingress_domain: "fastarch.local"/ingress_domain: "fastarch-test.local"/' > "$TMP/cd-config.yaml"
+  | sed -e 's/ingress_domain: "fastarch.local"/ingress_domain: "fastarch-test.local"/' \
+        -e "s|console_url: \"\"|console_url: \"$CONSOLE_URL\"|" \
+        -e 's|on_success: ""|on_success: "all"|' > "$TMP/cd-config.yaml"
 for f in iam-app cd-app sender-app flow-app home-app; do
   rewrite "$DEPLOY/$f.yaml" | strip_cluster_scope /dev/stdin > "$TMP/$f.yaml"
 done

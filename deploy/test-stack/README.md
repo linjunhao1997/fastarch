@@ -18,7 +18,10 @@ sh deploy/test-stack/up.sh --delete # 拆栈（命名空间一起删）
 - 把 `deploy/*.yaml` 的命名空间、库名（`*_dev` → `*_test`）、IAM DNS、`ingress_domain` 改写后 apply；
 - 剥掉 Ingress 与 ClusterRole(Binding)，另建 `fastarch-cd-test` 绑定（避免抢平台 cd 的权限）；
 - 用 `admin-web/nginx.conf` 生成 `console-nginx` ConfigMap（命名空间替换后挂进控制台）；
-- 把 `cd_test.t_environment` 的 `dev` 改成 `tdev`，发布只落到 `fastarch-tdev`。
+- 把 `cd_test.t_environment` 的 `dev` 改成 `tdev`，发布只落到 `fastarch-tdev`；
+- 写 `notify.console_url` 为 `http://<本机 IP>:8090`（控制台没有 Ingress，详情链接只能这么拼，
+  IP 由 `HOST_IP` 覆盖、默认取 `hostname -I` 第一个），并置 `notify.on_success: all`
+  让成功发布也发飞书卡，便于验证通知链路。
 
 ## 克隆测试库
 
@@ -52,7 +55,10 @@ BASE=http://127.0.0.1:8090 sh deploy/test-stack/smoke.sh
    端口随意（如 8080），健康检查 `/healthz`；
 2. 发到 `tdev`，预期运行 failed，`verify` 阶段错误里带
    「工作负载诊断：… CrashLoopBackOff」和 `容器日志尾部：crash drill: ...`；
-3. 环境应自动恢复上一版本（`t_environment.previous_version`），状态回到 ready；
+3. 环境应自动恢复到失败前真正在跑的那一版（`t_environment.current_version` 不变，
+   `previous_version` 也不被污染），状态标记 `degraded`，发布历史里多一条同版本的恢复记录；
+4. 通知：配了 `notify.webhook` 时失败卡片带阶段、原因和「查看运行详情」链接，
+   `on_success: all` 时成功也发绿色卡片；
 4. 演练完把该流水线停用，并删掉演练用的 Deployment/Service/Ingress。
 
 ## 已知约束
