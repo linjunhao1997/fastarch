@@ -30,6 +30,7 @@ const defaults: PipelineInput = {
   branchFilter: '',
   versionStrategy: 'commit',
   webhookEnvironment: 'dev',
+  notifyOnSuccess: false,
   webhookSecret: '',
 };
 
@@ -62,6 +63,7 @@ export default function PipelineFormDrawer({ open, initial, onClose, onSaved }: 
       branchFilter: initial.branchFilter,
       versionStrategy: initial.versionStrategy || 'commit',
       webhookEnvironment: initial.webhookEnvironment || 'dev',
+      notifyOnSuccess: !!initial.notifyOnSuccess,
       webhookSecret: '',
     } : defaults);
     form.resetFields();
@@ -255,6 +257,14 @@ export default function PipelineFormDrawer({ open, initial, onClose, onSaved }: 
         </Form.Item>
         <Form.Item name="webhookSecret" label="Webhook 密钥" extra="至少 16 位；编辑时留空表示保留原密钥">
           <Input.Password autoComplete="new-password" placeholder={initial?.webhookConfigured ? '已配置，留空不修改' : '未配置'} />
+        </Form.Item>
+        <Form.Item
+          name="notifyOnSuccess"
+          label="成功也通知"
+          valuePropName="checked"
+          extra="打开后这条流水线发布成功也会推送通知（失败始终通知）；全局出口未配置时不发"
+        >
+          <Switch />
         </Form.Item>
         <Form.Item name="description" label="描述">
           <Input.TextArea rows={3} />

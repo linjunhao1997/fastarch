@@ -20,8 +20,8 @@ sh deploy/test-stack/up.sh --delete # 拆栈（命名空间一起删）
 - 用 `admin-web/nginx.conf` 生成 `console-nginx` ConfigMap（命名空间替换后挂进控制台）；
 - 把 `cd_test.t_environment` 的 `dev` 改成 `tdev`，发布只落到 `fastarch-tdev`；
 - 写 `notify.console_url` 为 `http://<本机 IP>:8090`（控制台没有 Ingress，详情链接只能这么拼，
-  IP 由 `HOST_IP` 覆盖、默认取 `hostname -I` 第一个），并置 `notify.on_success: all`
-  让成功发布也发飞书卡，便于验证通知链路。
+  IP 由 `HOST_IP` 覆盖、默认取 `hostname -I` 第一个）；成功通知由流水线自己的
+  「成功也通知」开关控制，不在这里写死。
 
 ## 克隆测试库
 

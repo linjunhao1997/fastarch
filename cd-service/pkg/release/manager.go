@@ -756,12 +756,14 @@ func (m *Manager) completeRun(runID int64, p model.Pipeline, e model.Environment
 		m.failRun(runID, model.StageVerify, logs, err, e, false)
 		return
 	}
-	if m.cfg.Control.Notify.SuccessScoped(e.Code) {
+	// 成功通知两档：流水线自己开了 notify_on_success 就发；
+	// 否则看全局 control.notify.on_success（空=只报失败）。
+	if p.NotifyOnSuccess || m.cfg.Control.Notify.SuccessScoped(e.Code) {
 		m.notifySuccess(runID, p, e, version)
 	}
 }
 
-// notifySuccess 推一条「发布成功」卡片；只在 control.notify.on_success 命中的环境发。
+// notifySuccess 推一条「发布成功」卡片；只在开关命中时发。
 func (m *Manager) notifySuccess(runID int64, p model.Pipeline, e model.Environment, version string) {
 	if m.notify == nil {
 		return
