@@ -611,42 +611,77 @@ func (c *Client) DeletePod(ctx context.Context, namespace, name string) error {
 // 还原成可读的根因（镜像拉不下来、容器起不来、探针不过等）。
 // 没有异常时返回空串。
 func (c *Client) PodIssues(ctx context.Context, namespace, workload string) string {
+	summary, _ := c.PodDiagnosis(ctx, namespace, workload)
+	return summary
+}
+
+// PodDiagnosis 返回异常摘要与失败容器的日志尾部。
+// 摘要进发布错误信息，日志尾部进发布日志（错误信息里只放几行，避免刷屏）。
+func (c *Client) PodDiagnosis(ctx context.Context, namespace, workload string) (string, string) {
 	list, err := c.cs.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	var lines []string
+	var (
+		lines   []string
+		tails   []string
+		logPods int
+		problem []string
+	)
 	for _, item := range list.Items {
 		if workload != "" && !strings.HasPrefix(item.Name, workload+"-") && item.Labels["app"] != workload {
 			continue
 		}
+		bad := false
 		for _, cs := range item.Status.ContainerStatuses {
 			if cs.State.Waiting != nil && cs.State.Waiting.Reason != "" {
 				lines = append(lines, fmt.Sprintf("Pod %s 容器 %s 等待中：%s（%s）",
 					item.Name, cs.Name, cs.State.Waiting.Reason, strings.TrimSpace(cs.State.Waiting.Message)))
+				bad = true
 				continue
 			}
 			if cs.State.Terminated != nil && cs.State.Terminated.ExitCode != 0 {
 				lines = append(lines, fmt.Sprintf("Pod %s 容器 %s 已退出：exit=%d %s",
 					item.Name, cs.Name, cs.State.Terminated.ExitCode, strings.TrimSpace(cs.State.Terminated.Reason)))
+				bad = true
 				continue
 			}
 			if !cs.Ready && cs.State.Running != nil {
 				lines = append(lines, fmt.Sprintf("Pod %s 容器 %s 运行中但未就绪（重启 %d 次）",
 					item.Name, cs.Name, cs.RestartCount))
+				bad = true
 			}
 		}
 		if len(item.Status.ContainerStatuses) == 0 && item.Status.Phase != "Running" {
 			lines = append(lines, fmt.Sprintf("Pod %s 阶段 %s %s", item.Name, item.Status.Phase, item.Status.Reason))
+			bad = true
+		}
+		if bad {
+			problem = append(problem, item.Name)
 		}
 	}
-	if len(lines) == 0 {
-		return ""
+	// 只为异常 Pod 取日志，最多两个，tail 40 行足够看出启动失败原因。
+	for _, pod := range problem {
+		if logPods >= 2 {
+			break
+		}
+		rc, err := c.PodLogs(ctx, namespace, pod, "", 40, false, false)
+		if err != nil {
+			continue
+		}
+		raw, _ := io.ReadAll(io.LimitReader(rc, 8<<10))
+		_ = rc.Close()
+		text := strings.TrimSpace(string(raw))
+		if text == "" {
+			continue
+		}
+		tails = append(tails, fmt.Sprintf("--- Pod %s 最近日志 ---\n%s", pod, text))
+		logPods++
 	}
 	if len(lines) > 3 {
 		lines = lines[:3]
 	}
-	return strings.Join(lines, "；")
+	return strings.Join(lines, "；"), strings.Join(tails, "\n")
 }
 
 // PodLogs 打开 Pod 日志流。

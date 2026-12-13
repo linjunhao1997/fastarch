@@ -220,6 +220,9 @@ func buildReleaseManager(d *deps, recover bool) (*release.Manager, error) {
 		k8sRunner.IngressPort = d.cfg.Control.IngressPort
 		// 配了镜像仓库就由节点自己拉镜像，不再 ctr import 灌节点。
 		k8sRunner.UseRegistry = d.cfg.Control.Registry.Enabled()
+		k8sRunner.RegistryURL = d.cfg.Control.Registry.URL
+		k8sRunner.RegistryUser = d.cfg.Control.Registry.Username
+		k8sRunner.RegistryPassword = d.cfg.Control.Registry.Password
 		r = k8sRunner
 	default:
 		r = runner.NewWSLCRunner(d.cfg.Runtime.CLI, workDir, timeout)

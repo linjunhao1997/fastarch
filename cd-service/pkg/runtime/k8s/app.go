@@ -2,6 +2,7 @@ package k8s
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -14,6 +15,44 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
+
+// EnsureDockerConfigSecret 在目标命名空间确保存在一个 dockerconfigjson 拉取凭据。
+//
+// 目标命名空间通常是发布时新建的（如 fastarch-tdev），不会有平台命名空间里那份
+// 手工建的 Secret；缺失时 Pod 只报 ImagePullBackOff + FailedToRetrieveImagePullSecret。
+// 有账号密码就自己写一份，凭据只落在集群里，不落数据库。
+func (c *Client) EnsureDockerConfigSecret(ctx context.Context, namespace, name, registry, username, password string) error {
+	if namespace == "" || name == "" || registry == "" || username == "" {
+		return nil
+	}
+	payload := map[string]any{
+		"auths": map[string]any{
+			registry: map[string]string{
+				"username": username,
+				"password": password,
+				"auth":     base64.StdEncoding.EncodeToString([]byte(username + ":" + password)),
+			},
+		},
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return err
+	}
+	secret := &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+		Type:       corev1.SecretTypeDockerConfigJson,
+		Data:       map[string][]byte{corev1.DockerConfigJsonKey: raw},
+	}
+	if _, err := c.cs.CoreV1().Secrets(namespace).Create(ctx, secret, metav1.CreateOptions{}); err != nil {
+		if !apierrors.IsAlreadyExists(err) {
+			return err
+		}
+		if _, err := c.cs.CoreV1().Secrets(namespace).Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 // AppSpec 是一次「把镜像发成一个可访问应用」的输入。
 type AppSpec struct {

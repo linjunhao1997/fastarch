@@ -25,7 +25,12 @@ type K8sRunner struct {
 	IngressPort int
 	// UseRegistry 为 true 时不再往节点灌镜像，改由节点从仓库拉。
 	UseRegistry bool
-	HTTP        *http.Client
+	// Registry 是私有仓库地址与凭据；配了就在目标命名空间确保 ImagePullSecret 存在，
+	// 否则发布到新命名空间时 Pod 会一直 ImagePullBackOff。
+	RegistryURL      string
+	RegistryUser     string
+	RegistryPassword string
+	HTTP             *http.Client
 }
 
 // NewK8sRunner 构造 Kubernetes 运行时。构建复用 DockerRunner，保证镜像落在 Docker 库。
@@ -67,6 +72,17 @@ func (r *K8sRunner) Deploy(ctx context.Context, spec DeploySpec) (string, error)
 		}
 	}
 
+	// 目标命名空间通常随发布新建，平台那份手工 Secret 不会跟着过去；
+	// 有凭据就自己写一份，避免 Pod 卡在 FailedToRetrieveImagePullSecret。
+	if r.UseRegistry && spec.ImagePullSecret != "" && r.RegistryUser != "" {
+		if err := r.Kube.EnsureDockerConfigSecret(tctx, spec.Namespace, spec.ImagePullSecret,
+			r.RegistryURL, r.RegistryUser, r.RegistryPassword); err != nil {
+			emit("[deploy] 写入镜像拉取凭据 %s 失败：%v", spec.ImagePullSecret, err)
+		} else {
+			emit("[deploy] 镜像拉取凭据 %s 已就绪", spec.ImagePullSecret)
+		}
+	}
+
 	emit("[deploy] apply %s/%s ← %s", spec.Namespace, spec.ContainerName, spec.Image)
 	if err := r.Kube.DeployApp(tctx, k8s.AppSpec{
 		Namespace:       spec.Namespace,
@@ -96,14 +112,21 @@ func (r *K8sRunner) Verify(ctx context.Context, spec VerifySpec) error {
 	return verifyHTTP(ctx, r.HTTP, spec)
 }
 
-// Diagnose 在健康检查失败后补充 Pod 侧原因（镜像拉取失败、容器起不来等）。
-// 只读查询，失败不影响主流程。
+// Diagnose 在健康检查失败后补充 Pod 侧原因（镜像拉取失败、容器起不来等），
+// 并把失败容器的日志尾部一起带回来。只读查询，失败不影响主流程。
+// 返回文本第一行是摘要，后面是日志尾部。
 func (r *K8sRunner) Diagnose(ctx context.Context, namespace, name string) (string, error) {
 	if r.Kube == nil || namespace == "" || name == "" {
 		return "", nil
 	}
-	detail := r.Kube.PodIssues(ctx, namespace, name)
-	return detail, nil
+	summary, tail := r.Kube.PodDiagnosis(ctx, namespace, name)
+	if tail == "" {
+		return summary, nil
+	}
+	if summary == "" {
+		return tail, nil
+	}
+	return summary + "\n" + tail, nil
 }
 
 // StopContainer 删除应用对象（Deployment/Service/Ingress）。
