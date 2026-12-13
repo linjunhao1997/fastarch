@@ -36,7 +36,8 @@ type MessageServiceClient interface {
 	SendMessage(ctx context.Context, in *SendMessageRequest, opts ...grpc.CallOption) (*MessageRecord, error)
 	// 获取发送记录
 	GetMessage(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*MessageRecord, error)
-	// 发送记录分页列表：keyword 模糊匹配接收对象/模板名
+	// 发送记录分页列表：keyword 模糊匹配接收对象/模板名；
+	// 分页单位是「消息组」——同一 dedupe_key 的多渠道记录折叠成一条，渠道明细见 channel_results。
 	ListMessages(ctx context.Context, in *ListMessagesRequest, opts ...grpc.CallOption) (*ListMessagesResponse, error)
 	// 删除发送记录（业务型模型：逻辑删除）
 	DeleteMessage(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
@@ -105,7 +106,8 @@ type MessageServiceServer interface {
 	SendMessage(context.Context, *SendMessageRequest) (*MessageRecord, error)
 	// 获取发送记录
 	GetMessage(context.Context, *common.GetRequest) (*MessageRecord, error)
-	// 发送记录分页列表：keyword 模糊匹配接收对象/模板名
+	// 发送记录分页列表：keyword 模糊匹配接收对象/模板名；
+	// 分页单位是「消息组」——同一 dedupe_key 的多渠道记录折叠成一条，渠道明细见 channel_results。
 	ListMessages(context.Context, *ListMessagesRequest) (*ListMessagesResponse, error)
 	// 删除发送记录（业务型模型：逻辑删除）
 	DeleteMessage(context.Context, *common.GetRequest) (*emptypb.Empty, error)

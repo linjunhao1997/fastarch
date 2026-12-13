@@ -44,10 +44,11 @@ export const messageApi = {
   send: (data: SendMessageRequest) =>
     request<MessageRecord>('/sender/messages', { method: 'POST', body: data }),
   get: (id: string) => request<MessageRecord>(`/sender/records/${id}`),
-  list: ({ currentPage = 1, pageSize = 10, keyword = '', sendStatus }: ListMessagesParams = {}) =>
+  list: ({ currentPage = 1, pageSize = 10, keyword = '', sendStatus, channel }: ListMessagesParams = {}) =>
     request<ListMessagesResponse>(
       buildListUrl('/sender/records', currentPage, pageSize, keyword, {
         send_status: sendStatus ?? '',
+        channel: channel ?? '',
       }),
     ),
   delete: (id: string) => request<void>(`/sender/records/${id}`, { method: 'DELETE' }),
