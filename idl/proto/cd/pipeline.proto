@@ -134,6 +134,8 @@ message Pipeline {
   string webhook_environment = 13;
   bool webhook_configured = 14;
   string create_time = 15;
+  // 成功发布也推送通知（飞书等出口）；默认关闭，只在需要盯成功结果的流水线打开。
+  bool notify_on_success = 16;
 }
 
 message ListPipelinesResponse {
@@ -205,6 +207,8 @@ message PipelineInput {
   string webhook_environment = 12 [(buf.validate.field).string.max_len = 64];
   // 只写不读：更新时留空表示保留原密钥。
   string webhook_secret = 13 [(buf.validate.field).string.max_len = 255];
+  // 成功发布也推送通知；默认 false。
+  bool notify_on_success = 14;
 }
 
 message UpdatePipelineRequest {

@@ -268,6 +268,7 @@ export interface Pipeline {
   versionStrategy: string;
   webhookEnvironment: string;
   webhookConfigured: boolean;
+  notifyOnSuccess: boolean;
   createTime: string;
 }
 
@@ -361,6 +362,8 @@ export interface PipelineInput {
   branchFilter: string;
   versionStrategy: string;
   webhookEnvironment: string;
+  /** 成功发布也推送通知（默认关闭） */
+  notifyOnSuccess: boolean;
   /** 更新时留空表示保留原密钥 */
   webhookSecret: string;
 }

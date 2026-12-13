@@ -845,6 +845,10 @@
         },
         "createTime": {
           "type": "string"
+        },
+        "notifyOnSuccess": {
+          "type": "boolean",
+          "title": "成功发布也推送通知（飞书等出口）；默认关闭，只在需要盯成功结果的流水线打开。"
         }
       }
     },
@@ -891,6 +895,10 @@
         "webhookSecret": {
           "type": "string",
           "title": "只写不读：更新时留空表示保留原密钥。"
+        },
+        "notifyOnSuccess": {
+          "type": "boolean",
+          "title": "成功发布也推送通知；默认 false。"
         }
       }
     },

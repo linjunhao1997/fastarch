@@ -45,6 +45,7 @@ func (s *ReleaseService) CreatePipeline(_ context.Context, in *cd_v1.PipelineInp
 		VersionStrategy:    versionStrategyOr(in.GetVersionStrategy()),
 		WebhookEnvironment: strings.TrimSpace(in.GetWebhookEnvironment()),
 		WebhookSecret:      in.GetWebhookSecret(),
+		NotifyOnSuccess:    in.GetNotifyOnSuccess(),
 		CreateTime:         timeNow(),
 		UpdateTime:         timeNow(),
 	}
@@ -82,6 +83,7 @@ func (s *ReleaseService) UpdatePipeline(_ context.Context, req *cd_v1.UpdatePipe
 		"branch_filter":       strings.TrimSpace(in.GetBranchFilter()),
 		"version_strategy":    versionStrategyOr(in.GetVersionStrategy()),
 		"webhook_environment": strings.TrimSpace(in.GetWebhookEnvironment()),
+		"notify_on_success":   in.GetNotifyOnSuccess(),
 		"update_time":         timeNow(),
 	}
 	if secret := in.GetWebhookSecret(); secret != "" {

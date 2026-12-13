@@ -51,6 +51,7 @@ type Pipeline struct {
 	WebhookSecret      string    `gorm:"column:webhook_secret;size:255" json:"-"`
 	VersionStrategy    string    `gorm:"column:version_strategy;size:32" json:"version_strategy"`
 	WebhookEnvironment string    `gorm:"column:webhook_environment;size:64" json:"webhook_environment"`
+	NotifyOnSuccess    bool      `gorm:"column:notify_on_success;default:false" json:"notify_on_success"`
 	WebhookConfigured  bool      `gorm:"-" json:"webhook_configured"`
 	CreateTime         time.Time `gorm:"column:create_time" json:"create_time"`
 	UpdateTime         time.Time `gorm:"column:update_time" json:"update_time"`

@@ -554,6 +554,51 @@ func TestSuccessNotifyRespectsScope(t *testing.T) {
 	}
 }
 
+// 流水线自己的「成功也通知」开关：全局 on_success 留空时也能发。
+func TestPipelineNotifyOnSuccessOverridesGlobalScope(t *testing.T) {
+	m, _, db := setup(t)
+	n := &fakeNotifier{}
+	m.notify = n
+	db.Model(&model.Pipeline{}).Where("id = ?", 1).Update("notify_on_success", true)
+
+	run, err := m.CreateRun("demo-web", "dev", "0.6.0", "tester")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	waitStatus(t, db, run.ID, model.RunStatusSucceeded)
+
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) && len(n.snapshot()) == 0 {
+		time.Sleep(20 * time.Millisecond)
+	}
+	calls := n.snapshot()
+	if len(calls) != 1 {
+		t.Fatalf("开了开关应通知一次，实际 %d 次", len(calls))
+	}
+	if calls[0].Level != "success" || !strings.Contains(calls[0].Title, "发布成功") {
+		t.Fatalf("成功通知标题/级别不对：%+v", calls[0])
+	}
+	if !strings.Contains(strings.Join(calls[0].Lines, "\n"), "0.6.0") {
+		t.Fatalf("通知里没带版本号：%v", calls[0].Lines)
+	}
+}
+
+// 关掉开关 + 全局留空 → 成功不发。
+func TestPipelineNotifyOnSuccessOffStaysSilent(t *testing.T) {
+	m, _, db := setup(t)
+	n := &fakeNotifier{}
+	m.notify = n
+	run, err := m.CreateRun("demo-web", "dev", "0.6.1", "tester")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	waitStatus(t, db, run.ID, model.RunStatusSucceeded)
+	time.Sleep(200 * time.Millisecond)
+	if got := len(n.snapshot()); got != 0 {
+		t.Fatalf("开关关闭不该通知，实际 %d 次", got)
+	}
+}
+
 func TestConcurrentRunRejected(t *testing.T) {
 	m, fr, db := setup(t)
 	fr.buildGate = make(chan struct{})

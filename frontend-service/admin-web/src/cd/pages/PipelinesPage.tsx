@@ -91,6 +91,11 @@ export default function PipelinesPage() {
         <Text type="secondary">{r.webhookEnvironment || 'dev'}</Text>
       </Space>
     ) },
+    { title: '通知', key: 'notify', width: 110, render: (_, r) => (
+      <Tag color={r.notifyOnSuccess ? 'blue' : 'default'}>
+        {r.notifyOnSuccess ? '成功+失败' : '仅失败'}
+      </Tag>
+    ) },
     { title: '状态', dataIndex: 'enabled', key: 'enabled', width: 90, render: (v: boolean) => (
       <Tag color={v ? 'green' : 'default'}>{v ? '启用' : '停用'}</Tag>
     ) },
