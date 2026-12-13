@@ -34,6 +34,12 @@ rules:
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get", "list"]
+  # 发布目标命名空间是按环境新建的，平台那份手工 harbor-pull 不会跟过去；
+  # cd 自己按仓库凭据在目标命名空间写一份，所以需要 secrets 的写权限。
+  # 只给 get/create/update，不给 list/watch，避免顺手能枚举全集群的敏感内容。
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "create", "update", "patch"]
   - apiGroups: ["apps"]
     resources: ["deployments", "statefulsets", "daemonsets"]
     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]

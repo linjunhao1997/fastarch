@@ -511,7 +511,12 @@ func (m *Manager) withWorkloadDiagnosis(err error, namespace, name string, logs 
 		return err
 	}
 	appendLog(logs, fmt.Sprintf("[verify] 工作负载诊断：%s\n", detail))
-	return fmt.Errorf("%w；工作负载诊断：%s", err, detail)
+	// 摘要进错误信息（界面一行能看完），Pod 日志尾部只进发布日志。
+	summary := strings.TrimSpace(strings.SplitN(detail, "\n", 2)[0])
+	if r := []rune(summary); len(r) > 300 {
+		summary = string(r[:300]) + "…"
+	}
+	return fmt.Errorf("%w；工作负载诊断：%s", err, summary)
 }
 
 func (m *Manager) Approve(runID int64, approver, comment string) error {
