@@ -275,6 +275,10 @@
         "application": {
           "$ref": "#/definitions/v1ApplicationSummary",
           "title": "归属应用展示摘要（只读回传；sender 宿主应用 id 固定，值来自配置）"
+        },
+        "failReason": {
+          "type": "string",
+          "title": "投递失败原因（send_status=failed 时有值）"
         }
       },
       "title": "发送记录（落库实体，业务型模型）"
@@ -314,15 +318,22 @@
         },
         "templateCode": {
           "type": "string",
-          "title": "可选：所用模板 code"
+          "title": "可选：所用模板 code，填了就按模板渲染"
         },
         "content": {
           "type": "string",
-          "title": "渲染后的消息内容"
+          "title": "渲染后的消息内容；配了 template_code 时可留空，由服务端用 variables 渲染模板得到。"
         },
         "channel": {
           "type": "string",
-          "title": "可选：渠道（字典 channel）"
+          "title": "渠道 code（发送渠道管理里的 code）；留空或命中历史字典值（email/sms/im/test）时按模拟投递处理。"
+        },
+        "variables": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "模板变量：支持 {name} 与 {{name}} 两种占位符。"
         }
       }
     }

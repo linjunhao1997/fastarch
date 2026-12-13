@@ -1,0 +1,108 @@
+syntax = "proto3";
+
+package sender.v1;
+
+option go_package = "github.com/linjunhao1997/idl/pb/sender;sender_v1";
+option java_multiple_files = true;
+option java_package = "com.sender.v1";
+
+import "common/common.proto";
+import "google/api/annotations.proto";
+import "google/protobuf/empty.proto";
+import "google/protobuf/timestamp.proto";
+import "buf/validate/validate.proto";
+
+// 发送渠道服务（sender 宿主）：一条可投递的出口配置（IM webhook / 邮件 / 短信），
+// code 在命名空间内唯一，发送记录的 channel 就是这里的 code。
+service ChannelService {
+  // 创建渠道，返回创建出的渠道（含 id）；secret 只写不读
+  rpc CreateChannel(CreateChannelRequest) returns (MessageChannel) {
+    option (google.api.http) = {
+      post: "/sender/channels"
+      body: "*"
+    };
+  }
+
+  // 获取渠道
+  rpc GetChannel(common.v1.GetRequest) returns (MessageChannel) {
+    option (google.api.http) = {
+      get: "/sender/channels/{id}"
+    };
+  }
+
+  // 渠道分页列表：keyword 模糊匹配 code/name
+  rpc ListChannels(ListChannelsRequest) returns (ListChannelsResponse) {
+    option (google.api.http) = {
+      get: "/sender/channels"
+    };
+  }
+
+  // 修改渠道（secret 留空表示保留原密钥）
+  rpc UpdateChannel(UpdateChannelRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      patch: "/sender/channels/{id}"
+      body: "*"
+    };
+  }
+
+  // 删除渠道（业务型模型：逻辑删除）
+  rpc DeleteChannel(common.v1.GetRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      delete: "/sender/channels/{id}"
+    };
+  }
+}
+
+message CreateChannelRequest {
+  string code = 1 [(buf.validate.field).string.min_len = 1];  // 命名空间内唯一
+  string name = 2 [(buf.validate.field).string.min_len = 1];
+  string type = 3;                                            // webhook / email / sms / im / test（字典 channel_type）
+  string webhook_url = 4;                                     // type=webhook 时的投递地址
+  string secret = 5;                                          // 签名密钥（只写）
+  bool enabled = 6;
+  string remark = 7;
+}
+
+message UpdateChannelRequest {
+  int64 id = 1 [(buf.validate.field).required = true];
+  string code = 2;
+  string name = 3;
+  string type = 4;
+  string webhook_url = 5;
+  string secret = 6;   // 留空表示保留原密钥
+  bool enabled = 7;
+  string remark = 8;
+  int64 version = 9 [(buf.validate.field).required = true];
+}
+
+message ListChannelsRequest {
+  int64 current_page = 1;
+  int64 page_size = 2;
+  string keyword = 3;
+  string type = 4;
+}
+
+message ListChannelsResponse {
+  common.v1.Page page = 1;
+  repeated MessageChannel channels = 2;
+}
+
+// 发送渠道（落库实体，业务型模型）
+message MessageChannel {
+  string id = 1;
+  string code = 2;
+  string name = 3;
+  string type = 4;
+  string webhook_url = 5;
+  // 只读回传：密钥是否已配置，明文永不出库外
+  bool secret_configured = 6;
+  bool enabled = 7;
+  string remark = 8;
+  int64 version = 9;
+  string created_by = 10;
+  string updated_by = 11;
+  google.protobuf.Timestamp create_time = 12;
+  google.protobuf.Timestamp update_time = 13;
+  // 归属应用展示摘要（只读回传；sender 宿主应用 id 固定，值来自配置）
+  common.v1.ApplicationSummary application = 14;
+}

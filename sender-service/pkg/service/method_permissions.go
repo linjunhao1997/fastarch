@@ -8,6 +8,12 @@ var methodPermissions = map[string][]string{
 	"/sender.v1.MessageService/ListMessages":  {"sender.record.list"},
 	"/sender.v1.MessageService/DeleteMessage": {"sender.record.delete"},
 
+	"/sender.v1.ChannelService/CreateChannel": {"sender.channel.create"},
+	"/sender.v1.ChannelService/GetChannel":    {"sender.channel.get"},
+	"/sender.v1.ChannelService/ListChannels":  {"sender.channel.list"},
+	"/sender.v1.ChannelService/UpdateChannel": {"sender.channel.update"},
+	"/sender.v1.ChannelService/DeleteChannel": {"sender.channel.delete"},
+
 	"/sender.v1.TemplateService/CreateTemplate": {"sender.template.create"},
 	"/sender.v1.TemplateService/GetTemplate":    {"sender.template.get"},
 	"/sender.v1.TemplateService/ListTemplates":  {"sender.template.list"},

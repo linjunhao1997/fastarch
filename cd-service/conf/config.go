@@ -101,11 +101,33 @@ type NotifyConfig struct {
 	// OnSuccess 决定成功发布要不要也通知：空=只报失败（默认），
 	// all=所有环境，其它值按环境 code 精确匹配（如 prod）。
 	OnSuccess string `yaml:"on_success"`
+	// SenderAddr 是消息中心 HTTP 入口；配了就优先走 sender（发送记录落在消息中心），
+	// 留空则退回直连 webhook。
+	SenderAddr string `yaml:"sender_addr"`
+	// IAMAuthURL 是凭证登录地址，用 AK/SK 换 sender 判权所需的 token。
+	IAMAuthURL string `yaml:"iam_auth_url"`
+	// Channel 是发送渠道 code（消息中心「发送渠道」里配的那条），默认 feishu。
+	Channel string `yaml:"channel"`
+	// Namespace 是数据命名空间 code，默认 default。
+	Namespace string `yaml:"namespace"`
+	// AccessKey / SecretKey 是应用凭证；留空时读 SENDER_ACCESS_KEY / SENDER_SECRET_KEY。
+	AccessKey string `yaml:"access_key"`
+	SecretKey string `yaml:"secret_key"`
+	// SenderRecipient 是通知接收对象（只做留痕，如「研发群」）。
+	SenderRecipient string `yaml:"sender_recipient"`
 }
 
-// Enabled 表示配了通知出口。
+// UseSender 表示通知走消息中心（而不是直连 webhook）。
+func (n NotifyConfig) UseSender() bool {
+	return strings.TrimSpace(n.SenderAddr) != "" &&
+		strings.TrimSpace(n.IAMAuthURL) != "" &&
+		strings.TrimSpace(n.AccessKey) != "" &&
+		strings.TrimSpace(n.SecretKey) != ""
+}
+
+// Enabled 表示配了通知出口（直连 webhook 或消息中心任一）。
 func (n NotifyConfig) Enabled() bool {
-	return strings.TrimSpace(n.Webhook) != ""
+	return strings.TrimSpace(n.Webhook) != "" || n.UseSender()
 }
 
 // SuccessScoped 判断某个环境的「发布成功」要不要通知。
@@ -336,6 +358,21 @@ func Load(path string) (*Config, error) {
 	}
 	if c.Control.Notify.Secret == "" {
 		c.Control.Notify.Secret = os.Getenv("FEISHU_SECRET")
+	}
+	if c.Control.Notify.AccessKey == "" {
+		c.Control.Notify.AccessKey = os.Getenv("SENDER_ACCESS_KEY")
+	}
+	if c.Control.Notify.SecretKey == "" {
+		c.Control.Notify.SecretKey = os.Getenv("SENDER_SECRET_KEY")
+	}
+	if c.Control.Notify.Channel == "" {
+		c.Control.Notify.Channel = "feishu"
+	}
+	if c.Control.Notify.Namespace == "" {
+		c.Control.Notify.Namespace = "default"
+	}
+	if c.Control.Notify.SenderRecipient == "" {
+		c.Control.Notify.SenderRecipient = "研发群"
 	}
 	return &c, nil
 }

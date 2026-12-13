@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, App, Button, Card, Input, Modal, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Input, Modal, Select, Space, Tag, Typography } from 'antd';
 import { SendOutlined } from '@ant-design/icons';
-import { messageApi } from '@/sender/api/sender';
-import type { MessageTemplate } from '@/sender/types/sender';
+import { channelApi, messageApi } from '@/sender/api/sender';
+import type { MessageChannel, MessageTemplate } from '@/sender/types/sender';
 
 const { Text, Paragraph } = Typography;
 
@@ -36,14 +36,16 @@ interface TemplatePreviewModalProps {
 /**
  * 模板预览与测试发送。
  *
- * 变量约定为 {{name}} / {{user.name}}；这里只做前端渲染预览，不改变后端模板存储格式。
- * 测试发送复用正式发送接口，并显式标记 channel=test，便于在发送记录里追踪。
+ * 变量约定为 {{name}} / {name}；预览在前端渲染，真正发送交给服务端：
+ * 传 templateCode + variables，由 sender 读模板渲染后按所选渠道投递并留痕。
  */
 export function TemplatePreviewModal({ open, template, canSend, onClose }: TemplatePreviewModalProps) {
   const { message } = App.useApp();
   const [recipient, setRecipient] = useState('');
   const [values, setValues] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
+  const [channels, setChannels] = useState<MessageChannel[]>([]);
+  const [channel, setChannel] = useState<string>('test');
 
   const variables = useMemo(() => extractVariables(template?.content ?? ''), [template?.content]);
   const rendered = useMemo(
@@ -56,19 +58,34 @@ export function TemplatePreviewModal({ open, template, canSend, onClose }: Templ
     if (!open) return;
     setRecipient('');
     setValues({});
+    setChannel('test');
+    let alive = true;
+    channelApi.list({ currentPage: 1, pageSize: 100 })
+      .then((res) => {
+        if (!alive) return;
+        const enabled = (res.channels ?? []).filter((c) => c.enabled);
+        setChannels(enabled);
+        if (enabled.length > 0) setChannel(enabled[0].code);
+      })
+      .catch(() => setChannels([]));
+    return () => { alive = false; };
   }, [open, template?.id]);
 
   const handleTestSend = async () => {
     if (!template || !recipient.trim() || missing.length > 0) return;
     setSending(true);
     try {
-      await messageApi.send({
+      const record = await messageApi.send({
         recipient: recipient.trim(),
         templateCode: template.code,
-        content: rendered,
-        channel: 'test',
+        channel,
+        variables: values,
       });
-      message.success(`已向 ${recipient.trim()} 发送测试消息`);
+      if (record.sendStatus === 'failed') {
+        message.error(`投递失败：${record.failReason || '渠道拒绝'}`);
+      } else {
+        message.success(`已通过 ${channel} 向 ${recipient.trim()} 发送测试消息`);
+      }
     } catch (error) {
       message.error(error instanceof Error ? error.message : '测试发送失败');
     } finally {
@@ -123,23 +140,39 @@ export function TemplatePreviewModal({ open, template, canSend, onClose }: Templ
           )}
 
           <Card size="small" title="测试发送">
-            <Space.Compact style={{ width: '100%' }}>
-              <Input
-                value={recipient}
-                placeholder="测试接收对象，例如邮箱或账号"
-                onChange={(event) => setRecipient(event.target.value)}
-                onPressEnter={() => void handleTestSend()}
+            <Space direction="vertical" size={8} style={{ width: '100%' }}>
+              <Select
+                style={{ width: '100%' }}
+                value={channel}
+                onChange={setChannel}
+                options={[
+                  { value: 'test', label: 'test（仅留痕，不真实投递）' },
+                  ...channels.map((c) => ({ value: c.code, label: `${c.name}（${c.code}）` })),
+                ]}
               />
-              <Button
-                type="primary"
-                icon={<SendOutlined />}
-                loading={sending}
-                disabled={!canSend || !recipient.trim() || missing.length > 0}
-                onClick={() => void handleTestSend()}
-              >
-                发送测试
-              </Button>
-            </Space.Compact>
+              <Space.Compact style={{ width: '100%' }}>
+                <Input
+                  value={recipient}
+                  placeholder="接收对象，例如群名或邮箱"
+                  onChange={(event) => setRecipient(event.target.value)}
+                  onPressEnter={() => void handleTestSend()}
+                />
+                <Button
+                  type="primary"
+                  icon={<SendOutlined />}
+                  loading={sending}
+                  disabled={!canSend || !recipient.trim() || missing.length > 0}
+                  onClick={() => void handleTestSend()}
+                >
+                  发送测试
+                </Button>
+              </Space.Compact>
+            </Space>
+            {channels.length === 0 ? (
+              <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 8 }}>
+                还没有启用的发送渠道，去「发送渠道」建一个就能真实投递。
+              </Text>
+            ) : null}
             {!canSend ? (
               <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 8 }}>
                 当前账号没有发送权限，只能预览。

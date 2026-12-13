@@ -4,14 +4,19 @@
  */
 import { request } from '@/shared/api/request';
 import type {
+  CreateChannelRequest,
   CreateTemplateRequest,
+  ListChannelsParams,
+  ListChannelsResponse,
   ListMessagesParams,
   ListMessagesResponse,
   ListTemplatesParams,
   ListTemplatesResponse,
+  MessageChannel,
   MessageRecord,
   MessageTemplate,
   SendMessageRequest,
+  UpdateChannelRequest,
   UpdateTemplateRequest,
 } from '@/sender/types/sender';
 
@@ -35,7 +40,7 @@ const buildListUrl = (
 };
 
 export const messageApi = {
-  /** 发送消息（模拟投递 pending→sent） */
+  /** 发送消息：给 templateCode + variables 时由服务端渲染模板；channel 填发送渠道 code 即真实投递 */
   send: (data: SendMessageRequest) =>
     request<MessageRecord>('/sender/messages', { method: 'POST', body: data }),
   get: (id: string) => request<MessageRecord>(`/sender/records/${id}`),
@@ -57,4 +62,17 @@ export const templateApi = {
   update: (id: string, data: UpdateTemplateRequest) =>
     request<void>(`/sender/templates/${id}`, { method: 'PATCH', body: data }),
   delete: (id: string) => request<void>(`/sender/templates/${id}`, { method: 'DELETE' }),
+};
+
+export const channelApi = {
+  create: (data: CreateChannelRequest) =>
+    request<MessageChannel>('/sender/channels', { method: 'POST', body: data }),
+  get: (id: string) => request<MessageChannel>(`/sender/channels/${id}`),
+  list: ({ currentPage = 1, pageSize = 10, keyword = '', type = '' }: ListChannelsParams = {}) =>
+    request<ListChannelsResponse>(
+      buildListUrl('/sender/channels', currentPage, pageSize, keyword, { type }),
+    ),
+  update: (id: string, data: UpdateChannelRequest) =>
+    request<void>(`/sender/channels/${id}`, { method: 'PATCH', body: data }),
+  delete: (id: string) => request<void>(`/sender/channels/${id}`, { method: 'DELETE' }),
 };

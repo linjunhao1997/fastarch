@@ -40,11 +40,9 @@ var (
 	commitRe  = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
 )
 
-// Notifier 是发布结果的外部通知出口（飞书群机器人等）。
+// Notifier 是发布结果的外部通知出口（消息中心 / 飞书群机器人）。
 // 实现必须自带超时；发送失败只记日志，不得影响发布状态。
-type Notifier interface {
-	Notify(ctx context.Context, title, level string, lines []string) error
-}
+type Notifier = notify.Notifier
 
 // Manager 是发布控制面的深模块：对外只暴露动作，状态机、互斥、失败恢复都在内部。
 type Manager struct {
@@ -85,7 +83,15 @@ func NewManagerQuiet(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
 		stageIDs:     map[int64]int64{},
 		stageOffsets: map[int64]int{},
 	}
-	if cfg.Control.Notify.Enabled() {
+	// 通知出口：配了消息中心就走 sender（发送记录可查），否则退回直连飞书机器人。
+	switch {
+	case cfg.Control.Notify.UseSender():
+		m.notify = notify.NewSender(
+			cfg.Control.Notify.SenderAddr, cfg.Control.Notify.IAMAuthURL,
+			cfg.Control.Notify.AccessKey, cfg.Control.Notify.SecretKey,
+			cfg.Control.Notify.Channel, cfg.Control.Notify.Namespace,
+		)
+	case cfg.Control.Notify.Enabled():
 		m.notify = notify.NewFeishu(cfg.Control.Notify.Webhook, cfg.Control.Notify.Secret)
 	}
 	return m
@@ -786,7 +792,29 @@ func (m *Manager) notifySuccess(runID int64, p model.Pipeline, e model.Environme
 	if u := m.cfg.Control.Notify.DetailURL(m.cfg.Control.IngressDomain, m.cfg.Control.IngressPort, runID); u != "" {
 		lines = append(lines, fmt.Sprintf("[查看运行详情](%s)", u))
 	}
-	m.sendNotify(runID, fmt.Sprintf("发布成功：%s → %s", p.Code, e.Code), "success", lines)
+	title := fmt.Sprintf("发布成功：%s → %s", p.Code, e.Code)
+	duration, detail := "", m.cfg.Control.Notify.DetailURL(m.cfg.Control.IngressDomain, m.cfg.Control.IngressPort, runID)
+	if r.StartedAt != nil && r.FinishedAt != nil {
+		duration = r.FinishedAt.Sub(*r.StartedAt).Round(time.Second).String()
+	}
+	m.sendNotify(runID, notify.Message{
+		Title: title, Level: "success", Lines: lines,
+		Template: notify.TemplateSucceeded,
+		Variables: map[string]string{
+			"title":        title,
+			"pipeline":     p.Code,
+			"pipelineName": p.Name,
+			"environment":  e.Code,
+			"envName":      e.Name,
+			"version":      version,
+			"stage":        "",
+			"reason":       "",
+			"operator":     r.Operator,
+			"url":          detail,
+			"duration":     duration,
+		},
+		Recipient: m.cfg.Control.Notify.SenderRecipient,
+	})
 }
 
 func (m *Manager) failRun(runID int64, stage, logs string, cause error, e model.Environment, allowRestore bool) {
@@ -950,12 +978,30 @@ func (m *Manager) notifyFailure(runID int64, e model.Environment, stageName stri
 		lines = append(lines, fmt.Sprintf("[查看运行详情](%s)", u))
 	}
 	title := fmt.Sprintf("发布失败：%s → %s", p.Code, e.Code)
-	m.sendNotify(runID, title, "error", lines)
+	detail := m.cfg.Control.Notify.DetailURL(m.cfg.Control.IngressDomain, m.cfg.Control.IngressPort, runID)
+	vars := map[string]string{
+		"title":       title,
+		"pipeline":    p.Code,
+		"pipelineName": p.Name,
+		"environment": e.Code,
+		"envName":     e.Name,
+		"version":     r.Version,
+		"stage":       stageName,
+		"reason":      clip(strings.TrimSpace(r.Error), 300),
+		"operator":    r.Operator,
+		"url":         detail,
+		"duration":    "",
+	}
+	m.sendNotify(runID, notify.Message{
+		Title: title, Level: "error", Lines: lines,
+		Template: notify.TemplateFailed, Variables: vars,
+		Recipient: m.cfg.Control.Notify.SenderRecipient,
+	})
 }
 
 // sendNotify 异步发一条通知，并把结果写进运行日志。
 // 通知慢或失败都不能拖住发布收尾，更不能改运行状态。
-func (m *Manager) sendNotify(runID int64, title, level string, lines []string) {
+func (m *Manager) sendNotify(runID int64, msg notify.Message) {
 	notifier := m.notify
 	if notifier == nil {
 		return
@@ -963,11 +1009,11 @@ func (m *Manager) sendNotify(runID int64, title, level string, lines []string) {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := notifier.Notify(ctx, title, level, lines); err != nil {
-			m.appendLogLine(runID, fmt.Sprintf("[notify] 飞书通知发送失败：%v", err))
+		if err := notifier.Notify(ctx, msg); err != nil {
+			m.appendLogLine(runID, fmt.Sprintf("[notify] 通知发送失败：%v", err))
 			return
 		}
-		m.appendLogLine(runID, "[notify] 飞书通知已发送")
+		m.appendLogLine(runID, "[notify] 通知已发送")
 	}()
 }
 

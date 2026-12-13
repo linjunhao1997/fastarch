@@ -177,7 +177,16 @@ export default function RecordListPage() {
     { title: '渠道', dataIndex: 'channel', key: 'channel', width: 80, render: (v: string) => channelLabel(v) },
     {
       title: '状态', dataIndex: 'sendStatus', key: 'sendStatus', width: 88,
-      render: (v: string) => <StatusTag status={v} />,
+      render: (v: string, r) => (
+        <Space direction="vertical" size={0}>
+          <StatusTag status={v} />
+          {v === 'failed' && r.failReason ? (
+            <Paragraph ellipsis={{ rows: 1, tooltip: r.failReason }} style={{ margin: 0, maxWidth: 200, fontSize: 12 }}>
+              <Text type="danger">{r.failReason}</Text>
+            </Paragraph>
+          ) : null}
+        </Space>
+      ),
     },
     {
       title: '发送时间', dataIndex: 'createTime', key: 'createTime', width: 160,
