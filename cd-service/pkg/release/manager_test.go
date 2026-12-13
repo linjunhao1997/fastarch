@@ -27,9 +27,11 @@ type FakeRunner struct {
 	builds    int
 	deploys   int
 	verifies  int
+	pushes    int
 	buildErr  error
 	deployErr error
 	verifyErr error
+	pushErr   error
 	// verifyFailTimes > 0 时前 N 次 Verify 失败，用来模拟「发布验不过、但恢复上一版能通过」。
 	verifyFailTimes int
 	buildGate       chan struct{}
@@ -83,10 +85,28 @@ func (f *FakeRunner) Verify(ctx context.Context, spec runner.VerifySpec) error {
 
 func (f *FakeRunner) StopContainer(ctx context.Context, name string) error { return nil }
 
+// Push 让 FakeRunner 具备 Pusher 能力，测试「仓库不可用 → 修复后从 push 重试」。
+func (f *FakeRunner) Push(ctx context.Context, spec runner.PushSpec) (string, error) {
+	f.mu.Lock()
+	f.pushes++
+	err := f.pushErr
+	f.mu.Unlock()
+	if err != nil {
+		return "[push] fake failed\n", err
+	}
+	return fmt.Sprintf("[push] %s OK\n", spec.Image), nil
+}
+
 func (f *FakeRunner) counts() (int, int, int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.builds, f.deploys, f.verifies
+}
+
+func (f *FakeRunner) pushCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pushes
 }
 
 // FakeSource 按 pipeline/build_context 造一个带 Dockerfile 的临时 checkout。
@@ -312,6 +332,92 @@ func TestBuildFailureStopsRelease(t *testing.T) {
 	db.First(&env, 1)
 	if env.CurrentVersion != "" {
 		t.Fatalf("env changed: %+v", env)
+	}
+}
+// TestRetryFromPushReusesCompletedStages：仓库不可用导致 push 失败，仓库恢复后重试只重跑 push 之后，
+// checkout/build 不重复执行，阶段时间线仍然只有一份。
+func TestRetryFromPushReusesCompletedStages(t *testing.T) {
+	m, fr, db := setup(t)
+	// 仓库地址指向本机不可用端口：push 走 FakeRunner，manifest 查询会立刻被拒绝，不拖慢测试。
+	m.cfg.Control.Registry = conf.RegistryConfig{
+		URL: "127.0.0.1:1", Project: "fastarch", Username: "admin", Password: "harbor",
+	}
+	fr.pushErr = errors.New("registry connection refused")
+	run, err := m.CreateRun("demo-web", "dev", "0.9.0", "tester")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	final := waitStatus(t, db, run.ID, model.RunStatusFailed)
+	if !strings.Contains(final.Error, "推送") {
+		t.Fatalf("error=%q want 推送失败", final.Error)
+	}
+	if b, d, _ := fr.counts(); b != 1 || d != 0 {
+		t.Fatalf("builds=%d deploys=%d want 1/0", b, d)
+	}
+
+	// 仓库恢复后从 push 重试：构建不再重跑，部署正常执行。
+	fr.mu.Lock()
+	fr.pushErr = nil
+	fr.mu.Unlock()
+	if _, err := m.RetryRun(run.ID, "retryer"); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	done := waitStatus(t, db, run.ID, model.RunStatusSucceeded)
+	if b, d, _ := fr.counts(); b != 1 || d != 1 {
+		t.Fatalf("after retry builds=%d deploys=%d want 1/1", b, d)
+	}
+	if n := fr.pushCount(); n != 2 {
+		t.Fatalf("pushes=%d want 2", n)
+	}
+	if !strings.Contains(done.Log, "[retry] 从 push 阶段重试") {
+		t.Fatalf("log missing retry marker: %q", done.Log)
+	}
+
+	var stages []model.RunStage
+	db.Where("run_id = ?", run.ID).Order("seq ASC").Find(&stages)
+	want := []string{model.StageCheckout, model.StageBuild, model.StagePush, model.StageDeploy, model.StageVerify}
+	if len(stages) != len(want) {
+		t.Fatalf("stages=%d want %d: %+v", len(stages), len(want), stages)
+	}
+	for i, name := range want {
+		if stages[i].Name != name || stages[i].Status != model.StageStatusSucceeded {
+			t.Fatalf("stage[%d]=%s/%s want %s/succeeded", i, stages[i].Name, stages[i].Status, name)
+		}
+	}
+}
+
+// TestRetryFromVerifyRerunsOnlyHealthCheck：健康检查失败后重试不重建工作负载，只重做检查。
+func TestRetryFromVerifyRerunsOnlyHealthCheck(t *testing.T) {
+	m, fr, db := setup(t)
+	fr.verifyFailTimes = 1
+	run, err := m.CreateRun("demo-web", "dev", "0.9.1", "tester")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	waitStatus(t, db, run.ID, model.RunStatusFailed)
+	if _, d, _ := fr.counts(); d != 1 {
+		t.Fatalf("deploys=%d want 1", d)
+	}
+
+	if _, err := m.RetryRun(run.ID, "retryer"); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	waitStatus(t, db, run.ID, model.RunStatusSucceeded)
+	if _, d, v := fr.counts(); d != 1 || v != 2 {
+		t.Fatalf("deploys=%d verifies=%d want 1/2", d, v)
+	}
+}
+
+// TestRetryRejectsNonFailedRun：只有 failed 的运行可以重试，成功的拒绝。
+func TestRetryRejectsNonFailedRun(t *testing.T) {
+	m, _, db := setup(t)
+	run, err := m.CreateRun("demo-web", "dev", "0.9.2", "tester")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	waitStatus(t, db, run.ID, model.RunStatusSucceeded)
+	if _, err := m.RetryRun(run.ID, "retryer"); !errors.Is(err, ErrStateConflict) {
+		t.Fatalf("retry succeeded run err=%v want ErrStateConflict", err)
 	}
 }
 

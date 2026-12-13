@@ -30,6 +30,7 @@ const (
 	ReleaseService_CreateRun_FullMethodName          = "/cd.v1.ReleaseService/CreateRun"
 	ReleaseService_ApproveRun_FullMethodName         = "/cd.v1.ReleaseService/ApproveRun"
 	ReleaseService_RejectRun_FullMethodName          = "/cd.v1.ReleaseService/RejectRun"
+	ReleaseService_RetryRun_FullMethodName           = "/cd.v1.ReleaseService/RetryRun"
 	ReleaseService_Rollback_FullMethodName           = "/cd.v1.ReleaseService/Rollback"
 	ReleaseService_ListWebhookEvents_FullMethodName  = "/cd.v1.ReleaseService/ListWebhookEvents"
 	ReleaseService_GetReleaseOverview_FullMethodName = "/cd.v1.ReleaseService/GetReleaseOverview"
@@ -55,6 +56,8 @@ type ReleaseServiceClient interface {
 	CreateRun(ctx context.Context, in *CreateRunRequest, opts ...grpc.CallOption) (*Run, error)
 	ApproveRun(ctx context.Context, in *ApproveRunRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	RejectRun(ctx context.Context, in *RejectRunRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
+	// 从失败阶段续跑：只重跑失败阶段及其后续，已完成阶段的日志与产物保留。
+	RetryRun(ctx context.Context, in *RetryRunRequest, opts ...grpc.CallOption) (*Run, error)
 	// 回滚到环境的上一个版本（生成一条 kind=rollback 的运行记录）。
 	Rollback(ctx context.Context, in *RollbackRequest, opts ...grpc.CallOption) (*Run, error)
 	ListWebhookEvents(ctx context.Context, in *ListWebhookEventsRequest, opts ...grpc.CallOption) (*ListWebhookEventsResponse, error)
@@ -164,6 +167,15 @@ func (c *releaseServiceClient) RejectRun(ctx context.Context, in *RejectRunReque
 	return out, nil
 }
 
+func (c *releaseServiceClient) RetryRun(ctx context.Context, in *RetryRunRequest, opts ...grpc.CallOption) (*Run, error) {
+	out := new(Run)
+	err := c.cc.Invoke(ctx, ReleaseService_RetryRun_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *releaseServiceClient) Rollback(ctx context.Context, in *RollbackRequest, opts ...grpc.CallOption) (*Run, error) {
 	out := new(Run)
 	err := c.cc.Invoke(ctx, ReleaseService_Rollback_FullMethodName, in, out, opts...)
@@ -227,6 +239,8 @@ type ReleaseServiceServer interface {
 	CreateRun(context.Context, *CreateRunRequest) (*Run, error)
 	ApproveRun(context.Context, *ApproveRunRequest) (*emptypb.Empty, error)
 	RejectRun(context.Context, *RejectRunRequest) (*emptypb.Empty, error)
+	// 从失败阶段续跑：只重跑失败阶段及其后续，已完成阶段的日志与产物保留。
+	RetryRun(context.Context, *RetryRunRequest) (*Run, error)
 	// 回滚到环境的上一个版本（生成一条 kind=rollback 的运行记录）。
 	Rollback(context.Context, *RollbackRequest) (*Run, error)
 	ListWebhookEvents(context.Context, *ListWebhookEventsRequest) (*ListWebhookEventsResponse, error)
@@ -271,6 +285,9 @@ func (UnimplementedReleaseServiceServer) ApproveRun(context.Context, *ApproveRun
 }
 func (UnimplementedReleaseServiceServer) RejectRun(context.Context, *RejectRunRequest) (*emptypb.Empty, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RejectRun not implemented")
+}
+func (UnimplementedReleaseServiceServer) RetryRun(context.Context, *RetryRunRequest) (*Run, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RetryRun not implemented")
 }
 func (UnimplementedReleaseServiceServer) Rollback(context.Context, *RollbackRequest) (*Run, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Rollback not implemented")
@@ -479,6 +496,24 @@ func _ReleaseService_RejectRun_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ReleaseService_RetryRun_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RetryRunRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).RetryRun(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_RetryRun_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).RetryRun(ctx, req.(*RetryRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ReleaseService_Rollback_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(RollbackRequest)
 	if err := dec(in); err != nil {
@@ -615,6 +650,10 @@ var ReleaseService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RejectRun",
 			Handler:    _ReleaseService_RejectRun_Handler,
+		},
+		{
+			MethodName: "RetryRun",
+			Handler:    _ReleaseService_RetryRun_Handler,
 		},
 		{
 			MethodName: "Rollback",

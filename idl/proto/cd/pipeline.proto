@@ -82,6 +82,13 @@ service ReleaseService {
     };
   }
 
+  // 从失败阶段续跑：只重跑失败阶段及其后续，已完成阶段的日志与产物保留。
+  rpc RetryRun(RetryRunRequest) returns (Run) {
+    option (google.api.http) = {
+      post: "/cd/runs/{id}/retry"
+    };
+  }
+
   // 回滚到环境的上一个版本（生成一条 kind=rollback 的运行记录）。
   rpc Rollback(RollbackRequest) returns (Run) {
     option (google.api.http) = {
@@ -331,6 +338,11 @@ message ApproveRunRequest {
 message RejectRunRequest {
   int64 id = 1 [(buf.validate.field).int64.gt = 0];
   string comment = 2;
+}
+
+// RetryRunRequest 从失败阶段重试一次运行。
+message RetryRunRequest {
+  int64 id = 1 [(buf.validate.field).int64.gt = 0];
 }
 
 message RollbackRequest {

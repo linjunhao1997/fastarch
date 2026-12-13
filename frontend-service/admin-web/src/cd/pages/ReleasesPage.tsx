@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Alert, Button, Card, Descriptions, Drawer, Form, Input, Modal, Select, Space, Steps, Table, Tag, Typography,
+  Alert, Button, Card, Descriptions, Drawer, Form, Input, Modal, Popconfirm, Select, Space, Steps, Table, Tag, Typography,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { releaseApi } from '@/cd/api/cd';
@@ -185,6 +185,18 @@ export default function ReleasesPage() {
     onError: (e: Error) => setNotice(e.message),
   });
 
+  // 重试是在同一条运行上从失败阶段续跑，不新建记录，所以提示里点明起始阶段。
+  const retry = useMutation({
+    mutationFn: (id: number) => releaseApi.retry(id),
+    onSuccess: (run) => {
+      const from = run.stage && run.stage !== 'done' ? `「${stageLabel[run.stage] ?? run.stage}」阶段` : '失败阶段';
+      setNotice(`运行 #${run.id} 已从${from}重新开始`);
+      refresh();
+      void queryClient.invalidateQueries({ queryKey: ['cd', 'run', run.id] });
+    },
+    onError: (e: Error) => setNotice(e.message),
+  });
+
   const columns: TableColumnsType<Run> = [
     { title: '运行', dataIndex: 'id', key: 'id', width: 80, render: (v: number) => `#${v}` },
     { title: '流水线', dataIndex: 'pipeline', key: 'pipeline', width: 130 },
@@ -219,6 +231,17 @@ export default function ReleasesPage() {
           ) : null}
           {r.status === 'awaiting_approval' && hasPermission(PERMISSIONS.cdReleaseReject) ? (
             <Button size="small" danger onClick={() => setRejectId(r.id)}>拒绝</Button>
+          ) : null}
+          {r.status === 'failed' && hasPermission(PERMISSIONS.cdReleaseCreate) ? (
+            <Popconfirm
+              title="从失败处重试"
+              description="重跑失败阶段及后续，已完成阶段不会重复执行"
+              okText="重试"
+              cancelText="取消"
+              onConfirm={() => retry.mutate(r.id)}
+            >
+              <Button size="small" loading={retry.isPending}>重试</Button>
+            </Popconfirm>
           ) : null}
         </Space>
       ),
@@ -326,6 +349,17 @@ export default function ReleasesPage() {
         width={760}
         open={detailId !== null}
         onClose={() => { setDetailId(null); setStageId(null); }}
+        extra={detailQuery.data && detailQuery.data.run.status === 'failed' && hasPermission(PERMISSIONS.cdReleaseCreate) ? (
+          <Popconfirm
+            title="从失败处重试"
+            description="重跑失败阶段及后续，已完成阶段不会重复执行"
+            okText="重试"
+            cancelText="取消"
+            onConfirm={() => detailId !== null && retry.mutate(detailId)}
+          >
+            <Button type="primary" size="small" loading={retry.isPending}>从失败处重试</Button>
+          </Popconfirm>
+        ) : null}
       >
         {detailQuery.data ? (() => {
           const stages = detailQuery.data.stages ?? [];
