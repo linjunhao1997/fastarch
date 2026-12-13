@@ -29,9 +29,11 @@ type FakeRunner struct {
 	buildErr  error
 	deployErr error
 	verifyErr error
-	buildGate chan struct{}
-	release   chan struct{}
-	buildOnce sync.Once
+	// verifyFailTimes > 0 时前 N 次 Verify 失败，用来模拟「发布验不过、但恢复上一版能通过」。
+	verifyFailTimes int
+	buildGate       chan struct{}
+	release         chan struct{}
+	buildOnce       sync.Once
 }
 
 func (f *FakeRunner) Build(ctx context.Context, spec runner.BuildSpec) (string, error) {
@@ -64,7 +66,14 @@ func (f *FakeRunner) Deploy(ctx context.Context, spec runner.DeploySpec) (string
 func (f *FakeRunner) Verify(ctx context.Context, spec runner.VerifySpec) error {
 	f.mu.Lock()
 	f.verifies++
+	fail := f.verifyFailTimes > 0
+	if fail {
+		f.verifyFailTimes--
+	}
 	f.mu.Unlock()
+	if fail {
+		return errors.New("health check refused")
+	}
 	if f.verifyErr != nil {
 		return f.verifyErr
 	}
@@ -333,6 +342,53 @@ func TestRollbackUsesPreviousReleaseWithoutBuild(t *testing.T) {
 	db.First(&env, 1)
 	if env.CurrentVersion != "0.1.0" || env.PreviousVersion != "0.2.0" {
 		t.Fatalf("env after rollback current=%q previous=%q", env.CurrentVersion, env.PreviousVersion)
+	}
+}
+
+func TestAutoRestorePointsEnvironmentAtRunningVersion(t *testing.T) {
+	m, fr, db := setup(t)
+	fr.verifyFailTimes = 1 // 新版本验不过，恢复上一版时放行
+	now := time.Now()
+	prev := model.Release{PipelineID: 1, EnvironmentID: 1, RunID: 101, Version: "0.1.0", Image: "cicd/demo-web:0.1.0", Status: "superseded", CreateTime: now}
+	cur := model.Release{PipelineID: 1, EnvironmentID: 1, RunID: 102, Version: "0.2.0", Image: "cicd/demo-web:0.2.0", Status: "deployed", CreateTime: now}
+	db.Create(&prev)
+	db.Create(&cur)
+	db.Model(&model.Environment{}).Where("id = ?", 1).Updates(map[string]any{
+		"current_release_id": cur.ID, "previous_release_id": prev.ID,
+		"current_version": "0.2.0", "previous_version": "0.1.0",
+	})
+
+	run, err := m.CreateRun("demo-web", "dev", "0.3.0", "tester")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	final := waitStatus(t, db, run.ID, model.RunStatusFailed)
+	if !strings.Contains(final.Error, "已自动恢复上一版本 0.1.0") {
+		t.Fatalf("error 没提示已恢复：%q", final.Error)
+	}
+
+	// 恢复后真正在跑的是 previous，环境指针必须跟过去，否则页面显示的是失败前那个版本。
+	var env model.Environment
+	db.First(&env, 1)
+	if env.CurrentVersion != "0.1.0" {
+		t.Fatalf("current_version=%q，应为恢复后的 0.1.0", env.CurrentVersion)
+	}
+	if env.PreviousVersion != "0.2.0" {
+		t.Fatalf("previous_version=%q，应为失败前的 0.2.0", env.PreviousVersion)
+	}
+	if env.Status != model.EnvStatusDegraded {
+		t.Fatalf("status=%q，恢复成功应标记 degraded（可用但已回退）", env.Status)
+	}
+	// 发布历史里要能查到这次恢复，否则翻记录会以为环境凭空退了版本。
+	var rel model.Release
+	if err := db.Where("run_id = ?", run.ID).First(&rel).Error; err != nil {
+		t.Fatalf("没有为自动恢复写发布记录：%v", err)
+	}
+	if rel.Version != "0.1.0" || rel.EnvironmentID != 1 {
+		t.Fatalf("恢复记录不对：%+v", rel)
+	}
+	if env.CurrentReleaseID != rel.ID {
+		t.Fatalf("current_release_id=%d，应指向恢复记录 %d", env.CurrentReleaseID, rel.ID)
 	}
 }
 
