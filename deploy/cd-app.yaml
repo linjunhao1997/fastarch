@@ -114,6 +114,19 @@ spec:
                   name: cd-secrets
                   key: HARBOR_PASSWORD
                   optional: true
+            # 发布失败通知（飞书群自定义机器人）：control.notify 留空时读这两个。
+            - name: FEISHU_WEBHOOK
+              valueFrom:
+                secretKeyRef:
+                  name: cd-secrets
+                  key: FEISHU_WEBHOOK
+                  optional: true
+            - name: FEISHU_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: cd-secrets
+                  key: FEISHU_SECRET
+                  optional: true
           ports:
             - name: http
               containerPort: 8085

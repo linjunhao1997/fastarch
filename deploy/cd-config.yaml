@@ -83,3 +83,10 @@ data:
         username: ""
         password: ""
         pull_secret: "harbor-pull"
+
+      # 发布失败通知（飞书群自定义机器人）：webhook/secret 留空时读 Secret 注入的
+      # FEISHU_WEBHOOK / FEISHU_SECRET；console_url 留空时按 ingress_domain/ingress_port 拼详情链接。
+      notify:
+        webhook: ""
+        secret: ""
+        console_url: ""

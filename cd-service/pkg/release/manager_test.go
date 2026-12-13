@@ -392,6 +392,101 @@ func TestAutoRestorePointsEnvironmentAtRunningVersion(t *testing.T) {
 	}
 }
 
+// fakeNotifier 记录通知调用，用来断言失败会外发、成功不会外发。
+type fakeNotifier struct {
+	mu    sync.Mutex
+	calls []struct {
+		Title string
+		Level string
+		Lines []string
+	}
+}
+
+func (f *fakeNotifier) Notify(_ context.Context, title, level string, lines []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, struct {
+		Title string
+		Level string
+		Lines []string
+	}{title, level, lines})
+	return nil
+}
+
+func (f *fakeNotifier) snapshot() []struct {
+	Title string
+	Level string
+	Lines []string
+} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]struct {
+		Title string
+		Level string
+		Lines []string
+	}{}, f.calls...)
+}
+
+func TestFailureNotifiesOnce(t *testing.T) {
+	m, fr, db := setup(t)
+	n := &fakeNotifier{}
+	m.notify = n
+	now := time.Now()
+	prev := model.Release{PipelineID: 1, EnvironmentID: 1, RunID: 201, Version: "0.1.0", Image: "cicd/demo-web:0.1.0", Status: "superseded", CreateTime: now}
+	db.Create(&prev)
+	db.Model(&model.Environment{}).Where("id = ?", 1).Updates(map[string]any{
+		"previous_release_id": prev.ID, "previous_version": "0.1.0",
+	})
+	fr.verifyFailTimes = 1
+
+	run, err := m.CreateRun("demo-web", "dev", "0.3.0", "tester")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	waitStatus(t, db, run.ID, model.RunStatusFailed)
+
+	// 通知是异步的，等它落地。
+	deadline := time.Now().Add(2 * time.Second)
+	var calls []struct {
+		Title string
+		Level string
+		Lines []string
+	}
+	for time.Now().Before(deadline) {
+		if calls = n.snapshot(); len(calls) > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("应恰好通知一次，实际 %d 次", len(calls))
+	}
+	if calls[0].Level != "error" || !strings.Contains(calls[0].Title, "发布失败") {
+		t.Fatalf("通知标题/级别不对：%+v", calls[0])
+	}
+	body := strings.Join(calls[0].Lines, "\n")
+	for _, want := range []string{"demo-web", "dev", "0.3.0", "验证", "已自动恢复上一版本"} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("通知里缺少 %q：\n%s", want, body)
+		}
+	}
+}
+
+func TestSuccessDoesNotNotify(t *testing.T) {
+	m, _, db := setup(t)
+	n := &fakeNotifier{}
+	m.notify = n
+	run, err := m.CreateRun("demo-web", "dev", "0.4.0", "tester")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	waitStatus(t, db, run.ID, model.RunStatusSucceeded)
+	time.Sleep(100 * time.Millisecond)
+	if calls := n.snapshot(); len(calls) != 0 {
+		t.Fatalf("成功发布不该通知，实际 %d 次", len(calls))
+	}
+}
+
 func TestConcurrentRunRejected(t *testing.T) {
 	m, fr, db := setup(t)
 	fr.buildGate = make(chan struct{})

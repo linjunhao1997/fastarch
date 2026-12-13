@@ -85,6 +85,37 @@ type ControlConfig struct {
 	VerifyInCluster bool `yaml:"verify_in_cluster"`
 	// Registry 是镜像仓库配置；URL 为空时退回「构建好后灌进 kind 节点」的老路径。
 	Registry RegistryConfig `yaml:"registry"`
+	// Notify 是发布结果的外部通知；webhook 为空说明没开通知。
+	Notify NotifyConfig `yaml:"notify"`
+}
+
+// NotifyConfig 是发布结果通知（目前对接飞书群自定义机器人）。
+type NotifyConfig struct {
+	// Webhook 是群机器人地址；留空时读环境变量 FEISHU_WEBHOOK。
+	Webhook string `yaml:"webhook"`
+	// Secret 是机器人「签名校验」的密钥；留空时读 FEISHU_SECRET。
+	Secret string `yaml:"secret"`
+	// ConsoleURL 是详情链接前缀，如 http://console.fastarch.local:18080；
+	// 留空时按 ingress_domain / ingress_port 拼成 console.<domain>:<port>。
+	ConsoleURL string `yaml:"console_url"`
+}
+
+// Enabled 表示配了通知出口。
+func (n NotifyConfig) Enabled() bool {
+	return strings.TrimSpace(n.Webhook) != ""
+}
+
+// DetailURL 拼出某次运行的详情页地址；都没配时返回空串，消息里就不放链接。
+func (n NotifyConfig) DetailURL(ingressDomain string, ingressPort int, runID int64) string {
+	base := strings.TrimRight(strings.TrimSpace(n.ConsoleURL), "/")
+	if base == "" {
+		d := strings.TrimSpace(ingressDomain)
+		if d == "" || ingressPort <= 0 {
+			return ""
+		}
+		base = fmt.Sprintf("http://console.%s:%d", d, ingressPort)
+	}
+	return fmt.Sprintf("%s/cd/releases/%d", base, runID)
 }
 
 // RegistryConfig 是镜像仓库（Harbor 等）的推送与拉取配置。
@@ -283,6 +314,12 @@ func Load(path string) (*Config, error) {
 	}
 	if c.Control.Registry.Enabled() && (c.Control.Registry.Username == "" || c.Control.Registry.Password == "") {
 		return nil, fmt.Errorf("control.registry.url 已配置，但缺少推送凭据（control.registry.username/password 或 HARBOR_USER/HARBOR_PASSWORD）")
+	}
+	if c.Control.Notify.Webhook == "" {
+		c.Control.Notify.Webhook = os.Getenv("FEISHU_WEBHOOK")
+	}
+	if c.Control.Notify.Secret == "" {
+		c.Control.Notify.Secret = os.Getenv("FEISHU_SECRET")
 	}
 	return &c, nil
 }

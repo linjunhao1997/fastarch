@@ -19,6 +19,7 @@ import (
 
 	"cd-service/conf"
 	"cd-service/pkg/model"
+	"cd-service/pkg/notify"
 	"cd-service/pkg/runner"
 	"cd-service/pkg/source"
 )
@@ -39,12 +40,19 @@ var (
 	commitRe  = regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`)
 )
 
+// Notifier 是发布结果的外部通知出口（飞书群机器人等）。
+// 实现必须自带超时；发送失败只记日志，不得影响发布状态。
+type Notifier interface {
+	Notify(ctx context.Context, title, level string, lines []string) error
+}
+
 // Manager 是发布控制面的深模块：对外只暴露动作，状态机、互斥、失败恢复都在内部。
 type Manager struct {
 	db      *gorm.DB
 	runner  runner.Runner
 	cfg     *conf.Config
 	fetcher source.Fetcher
+	notify  Notifier
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
@@ -71,12 +79,16 @@ func NewManager(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
 // NewManagerQuiet 只装配依赖，不做启动恢复；供仅承接 Webhook 的网关进程使用，
 // 避免把 gRPC 进程正在执行的发布误标为 interrupted。
 func NewManagerQuiet(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
-	return &Manager{
+	m := &Manager{
 		db: db, runner: r, cfg: cfg, locks: map[string]*sync.Mutex{},
 		fetcher:      source.NewGitFetcher(cfg.Server.WorkDir, cfg.Source.GitBin, cfg.Source.Depth, cfg.Source.Token, cfg.Source.CloneBase),
 		stageIDs:     map[int64]int64{},
 		stageOffsets: map[int64]int{},
 	}
+	if cfg.Control.Notify.Enabled() {
+		m.notify = notify.NewFeishu(cfg.Control.Notify.Webhook, cfg.Control.Notify.Secret)
+	}
+	return m
 }
 
 // CloneBase 返回服务端 clone 用的仓库基地址，供仓库列表把回环地址改写掉。
@@ -766,6 +778,9 @@ func (m *Manager) failRun(runID int64, stage, logs string, cause error, e model.
 		"error": msg, "finished_at": now, "update_time": now,
 	})
 	m.setEnvStatus(e.ID, model.EnvStatusFailed)
+	// 放在恢复逻辑之前登记：defer 在函数返回时执行，此时 error 已带上
+	// 「已自动恢复上一版本 / 恢复失败需人工介入」，通知内容才是最终结论。
+	defer m.notifyFailure(runID, e, stageName)
 
 	if allowRestore && e.PreviousReleaseID > 0 {
 		var prev model.Release
@@ -836,11 +851,60 @@ func (m *Manager) recordAutoRestore(runID, envID int64, prev model.Release) {
 	}
 }
 
+// notifyFailure 把失败结论推到外部通道（飞书群机器人）。
+//
+// 只发一次，异步进行：通知慢或挂了都不能拖住发布收尾，也不能改运行状态。
+// 结果写进发布日志，方便事后确认「到底有没有通知出去」。
+func (m *Manager) notifyFailure(runID int64, e model.Environment, stageName string) {
+	if m.notify == nil {
+		return
+	}
+	var r model.Run
+	if err := m.db.First(&r, runID).Error; err != nil {
+		return
+	}
+	var p model.Pipeline
+	if err := m.db.First(&p, r.PipelineID).Error; err != nil {
+		return
+	}
+	lines := []string{
+		fmt.Sprintf("**流水线**：%s（%s）", p.Code, p.Name),
+		fmt.Sprintf("**环境**：%s（%s）", e.Code, e.Name),
+		fmt.Sprintf("**版本**：%s", r.Version),
+		fmt.Sprintf("**失败阶段**：%s", stageName),
+		fmt.Sprintf("**原因**：%s", clip(strings.TrimSpace(r.Error), 300)),
+	}
+	if r.Operator != "" {
+		lines = append(lines, fmt.Sprintf("**操作人**：%s", r.Operator))
+	}
+	if u := m.cfg.Control.Notify.DetailURL(m.cfg.Control.IngressDomain, m.cfg.Control.IngressPort, runID); u != "" {
+		lines = append(lines, fmt.Sprintf("[查看运行详情](%s)", u))
+	}
+	title := fmt.Sprintf("发布失败：%s → %s", p.Code, e.Code)
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := m.notify.Notify(ctx, title, "error", lines); err != nil {
+			m.appendLogLine(runID, fmt.Sprintf("[notify] 飞书通知发送失败：%v", err))
+			return
+		}
+		m.appendLogLine(runID, "[notify] 飞书通知已发送")
+	}()
+}
+
+// appendLogLine 往运行日志末尾补一行，不改状态。
+func (m *Manager) appendLogLine(runID int64, line string) {
+	var r model.Run
+	if err := m.db.Select("log").First(&r, runID).Error; err != nil {
+		return
+	}
+	m.saveLog(runID, strings.TrimRight(r.Log, "\n")+"\n"+line+"\n")
+}
+
 func (m *Manager) patchRun(runID int64, cols map[string]any) {
 	cols["update_time"] = time.Now()
 	m.db.Model(&model.Run{}).Where("id = ?", runID).Updates(cols)
 }
-
 func (m *Manager) saveLog(runID int64, logs string) {
 	m.db.Model(&model.Run{}).Where("id = ?", runID).Updates(map[string]any{"log": capLog(logs), "update_time": time.Now()})
 }
