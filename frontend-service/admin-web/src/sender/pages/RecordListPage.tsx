@@ -18,6 +18,7 @@ import {
 } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { channelApi, messageApi, templateApi } from '@/sender/api/sender';
+import DeliveryHealthCard from '@/sender/components/DeliveryHealthCard';
 import { ListPageShell } from '@/shared/components/ListPageShell';
 import { StatusTag } from '@/shared/components/StatusTag';
 import { useConfirmDelete } from '@/shared/components/ConfirmDelete';
@@ -306,6 +307,7 @@ export default function RecordListPage() {
 
   return (
     <div>
+      <DeliveryHealthCard />
       <ListPageShell<MessageRecord>
         columns={columns}
         tableQuery={tableQuery}

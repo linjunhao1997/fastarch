@@ -229,6 +229,49 @@ func (c *Client) publishTo(ctx context.Context, queue string, recordID int64) er
 	return nil
 }
 
+// QueueStat 是队列的运行时快照。
+// 用 passive declare（QueueInspect）从 broker 读，不消费消息，也不需要 management 插件；
+// unacked 拿不到（prefetch 很小，未确认量本身有界），看板只展示「堆积 + 消费者」两个信号。
+type QueueStat struct {
+	Name      string `json:"name"`
+	Messages  int    `json:"messages"`
+	Consumers int    `json:"consumers"`
+}
+
+// QueueNames 返回本前缀下的全部队列：主队列、各级延迟重试队列、死信队列。
+// 顺序固定，看板按这个顺序展示，同一前缀的 dev/test 两套栈互不干扰。
+func (c *Client) QueueNames() []string {
+	names := make([]string, 0, c.cfg.MaxRetry+2)
+	names = append(names, c.mainQueue())
+	for tier := 0; tier < c.cfg.MaxRetry; tier++ {
+		names = append(names, c.retryQueue(tier))
+	}
+	return append(names, c.deadQueue())
+}
+
+// Inspect 读取全部队列的深度与消费者数。
+// 连接断开时先重连；任一队列查询失败整体返回错误，让上层把「不可观测」也当成异常暴露出来。
+func (c *Client) Inspect() ([]QueueStat, error) {
+	if err := c.ensure(); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pub == nil || c.pub.IsClosed() {
+		return nil, fmt.Errorf("投递连接不可用")
+	}
+	names := c.QueueNames()
+	stats := make([]QueueStat, 0, len(names))
+	for _, name := range names {
+		q, err := c.pub.QueueInspect(name)
+		if err != nil {
+			return nil, fmt.Errorf("查询队列 %s 失败：%w", name, err)
+		}
+		stats = append(stats, QueueStat{Name: name, Messages: q.Messages, Consumers: q.Consumers})
+	}
+	return stats, nil
+}
+
 // Consumer 是独立的一条消费连接：消费端断线重连不影响 publish 侧。
 type Consumer struct {
 	client *Client

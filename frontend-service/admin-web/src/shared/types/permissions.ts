@@ -63,6 +63,8 @@ export const PERMISSIONS = {
 senderDeadLetterList: 'sender.deadletter.list',
 senderDeadLetterRequeue: 'sender.deadletter.requeue',
 senderDeadLetterDiscard: 'sender.deadletter.discard',
+// 投递健康快照：只读看板，运维据此判断链路是否健康
+senderHealthGet: 'sender.health.get',
   senderTemplateCreate: 'sender.template.create',
   senderTemplateGet: 'sender.template.get',
   senderTemplateList: 'sender.template.list',

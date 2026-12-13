@@ -11,6 +11,7 @@ import type { TableColumnsType } from 'antd';
 import { useSearchParams } from 'react-router-dom';
 import { deadLetterApi } from '@/sender/api/sender';
 import { ListPageShell } from '@/shared/components/ListPageShell';
+import { formatDateTime } from '@/shared/utils/datetime';
 import { useDictOptions } from '@/shared/hooks/useDictOptions';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
 import { usePermissions } from '@/shared/hooks/permission-context';
@@ -115,7 +116,7 @@ export default function DeadLetterPage() {
   const columns: TableColumnsType<DeadLetter> = [
     {
       title: '发生时间', dataIndex: 'createTime', key: 'createTime', width: 155,
-      render: (v: string) => (v ? v.replace('T', ' ').slice(0, 19) : '—'),
+      render: formatDateTime,
     },
     {
       title: '原因', dataIndex: 'reason', key: 'reason', width: 110,
@@ -213,7 +214,7 @@ export default function DeadLetterPage() {
           <Descriptions column={1} size="small" bordered>
             <Descriptions.Item label="异常 id">{detail.id}</Descriptions.Item>
             <Descriptions.Item label="发生时间">
-              {detail.createTime ? detail.createTime.replace('T', ' ').slice(0, 19) : '—'}
+              {formatDateTime(detail.createTime)}
             </Descriptions.Item>
             <Descriptions.Item label="原因">
               <Tag color={REASON_COLORS[detail.reason] ?? 'default'}>{reasonDict.labelOf(detail.reason)}</Tag>

@@ -116,6 +116,16 @@ func wireDelivery(ctx context.Context, cfg *conf.Config, db *gorm.DB, appSummary
 	worker := dispatch.NewConsumer(client, "sender-worker")
 	go worker.Run(ctx, msgSvc)
 	go worker.SweepLoop(ctx, msgSvc, queueSweepInterval)
+	// 投递异常巡检：死信新增、队列积压、发送滞留都主动告警，别等有人盯着控制台。
+	go msgSvc.WatchDelivery(ctx, service.AlertConfig{
+		Enabled:             cfg.Sender.Alert.Enabled,
+		Channel:             cfg.Sender.Alert.Channel,
+		Recipient:           cfg.Sender.Alert.Recipient,
+		Interval:            time.Duration(cfg.Sender.Alert.IntervalSeconds) * time.Second,
+		Cooldown:            time.Duration(cfg.Sender.Alert.CooldownSeconds) * time.Second,
+		QueueDepthThreshold: cfg.Sender.Alert.QueueDepthThreshold,
+		PendingTimeout:      time.Duration(cfg.Sender.Alert.PendingTimeoutSeconds) * time.Second,
+	})
 	// 进程退出时关连接：AfterFunc 不用起 goroutine，也不会被 panic 带崩。
 	context.AfterFunc(ctx, func() { _ = client.Close() })
 	slog.Info("sender delivery: rabbitmq mode", "prefix", cfg.Sender.MQ.Prefix, "max_retry", client.MaxRetry())
