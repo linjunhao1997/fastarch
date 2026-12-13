@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	iam_v1 "github.com/linjunhao1997/idl/pb/iam"
+	"github.com/linjunhao1997/idl/lib/grpclib"
 	"github.com/redis/go-redis/v9"
 	"github.com/spf13/cast"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
@@ -25,7 +26,6 @@ const (
 	cookieHeaderKey = "cookie"
 	bearerPrefix    = "Bearer "
 	errorDomain     = "iam-service"
-	traceIDHeader   = "trace-id"
 )
 
 var notAuthMethod = map[string]struct{}{
@@ -263,11 +263,7 @@ func signatureOrigin(md metadata.MD) string {
 }
 
 func traceIDFromMetadata(md metadata.MD) string {
-	values := md.Get(traceIDHeader)
-	if len(values) == 0 {
-		return ""
-	}
-	return values[0]
+	return grpclib.TraceIDFromMetadata(md)
 }
 
 func extractTokenFromMetadata(md metadata.MD) string {

@@ -7,12 +7,46 @@ export class UnauthorizedError extends Error {
 
 export class ApiError extends Error {
   readonly status: number;
+  /** 网关回写的 W3C trace-id；拿这个号能在网关/服务端日志里定位同一次请求。 */
+  readonly traceId: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, traceId = '') {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.traceId = traceId;
   }
+}
+
+/** 最近请求的诊断记录（内存环形缓冲，F12 里 `__fastarchTraces()` 可查）。 */
+export interface RequestTrace {
+  method: string;
+  url: string;
+  status: number;
+  durationMs: number;
+  traceId: string;
+  at: string;
+}
+
+const RECENT_LIMIT = 50;
+const recentTraces: RequestTrace[] = [];
+
+export function recentRequestTraces(): RequestTrace[] {
+  return [...recentTraces];
+}
+
+/** 从响应头 traceparent 里取 trace-id 段（格式 00-<trace>-<span>-<flags>）。 */
+function traceIdFromResponse(response: Response): string {
+  const value = response.headers.get('traceparent');
+  if (!value) return '';
+  const parts = value.trim().split('-');
+  return parts.length === 4 && parts[1].length === 32 ? parts[1] : '';
+}
+
+/** 网关未回 trace（请求没到网关/网关未启用）时返回空串，调用方自行降级。 */
+function recordTrace(entry: RequestTrace): void {
+  recentTraces.unshift(entry);
+  if (recentTraces.length > RECENT_LIMIT) recentTraces.length = RECENT_LIMIT;
 }
 
 export interface RequestOptions {
@@ -124,12 +158,25 @@ export async function request<T>(endpoint: string, options: RequestOptions = {})
     defaultHeaders['X-Fa-App-Code'] = appScopeCode;
   }
 
-  const response = await fetch(endpoint, {
-    method,
-    headers: { ...defaultHeaders, ...headers },
-    body: body ? JSON.stringify(body) : undefined,
-    credentials: 'include',
-  });
+  const startedAt = performance.now();
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method,
+      headers: { ...defaultHeaders, ...headers },
+      body: body ? JSON.stringify(body) : undefined,
+      credentials: 'include',
+    });
+  } catch (e) {
+    // 请求没到网关（断网/连接被拒），没有 trace-id；记一条 status=0 供按时间反查。
+    recordTrace({
+      method, url: endpoint, status: 0, durationMs: Math.round(performance.now() - startedAt),
+      traceId: '', at: new Date().toISOString(),
+    });
+    throw e;
+  }
+  const traceId = traceIdFromResponse(response);
+  const durationMs = Math.round(performance.now() - startedAt);
 
   let data: unknown = {};
   try {
@@ -155,9 +202,15 @@ export async function request<T>(endpoint: string, options: RequestOptions = {})
     }
 
     const errorMessage = serverMessage || `HTTP ${response.status} Error`;
-    throw new ApiError(errorMessage, response.status);
+    recordTrace({
+      method, url: endpoint, status: response.status, durationMs, traceId, at: new Date().toISOString(),
+    });
+    throw new ApiError(errorMessage, response.status, traceId);
   }
 
+  recordTrace({
+    method, url: endpoint, status: response.status, durationMs, traceId, at: new Date().toISOString(),
+  });
   return data as T;
 }
 
@@ -166,4 +219,11 @@ export interface Page {
   currentPage: number;
   pageSize: number;
   totalPages: number;
+}
+
+// 排查入口：F12 控制台执行 __fastarchTraces() 查看最近 50 条请求与 trace-id，
+// 便于把「页面报错」和「网关/服务端日志」对上号。
+if (typeof window !== 'undefined') {
+  (window as unknown as { __fastarchTraces?: () => RequestTrace[] }).__fastarchTraces =
+    recentRequestTraces;
 }

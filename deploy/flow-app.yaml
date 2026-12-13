@@ -70,6 +70,10 @@ spec:
           image: airepo/fastarch-flow:1
           imagePullPolicy: IfNotPresent
           args: ["grpc", "-c", "/etc/flow/config.yaml"]
+          env:
+            # 链路追踪：OTLP/HTTP 上报宿主机 Jaeger。
+            - name: FASTARCH_OTEL_ENDPOINT
+              value: "172.17.0.1:4318"
           envFrom:
             - secretRef:
                 name: iam-secrets
@@ -90,6 +94,10 @@ spec:
           image: airepo/fastarch-flow:1
           imagePullPolicy: IfNotPresent
           args: ["http", "-c", "/etc/flow/config.yaml"]
+          env:
+            # 链路追踪：OTLP/HTTP 上报宿主机 Jaeger。
+            - name: FASTARCH_OTEL_ENDPOINT
+              value: "172.17.0.1:4318"
           envFrom:
             - secretRef:
                 name: iam-secrets

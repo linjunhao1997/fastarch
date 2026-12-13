@@ -7,6 +7,7 @@ import (
 
 	"github.com/linjunhao1997/contrib/pkg/server/httpserver"
 	flow_v1 "github.com/linjunhao1997/idl/pb/flow"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -19,6 +20,8 @@ func RunHttpServer(ctx context.Context, cfg *conf.Config) error {
 	dialOptions := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultServiceConfig(`{"loadBalancingPolicy": "round_robin"}`),
+		// 网关到服务的这一跳把 traceparent 注入 metadata，保证同一条 trace。
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 	}
 	mux := httpserver.NewMux()
 
@@ -51,5 +54,6 @@ func RunHttpServer(ctx context.Context, cfg *conf.Config) error {
 	root.Handle("/flow/mcp", mcpHandler)
 	root.Handle("/", mux)
 
-	return httpserver.Run(ctx, cfg.Http.AddrWithPort(), root)
+	// 网关是 trace 起点：MCP 与 REST 共用同一个入口 trace。
+	return httpserver.Run(ctx, cfg.Http.AddrWithPort(), httpserver.TraceMiddleware("flow-gateway")(root))
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/linjunhao1997/contrib/pkg/server/httpserver"
 	iam_v1 "github.com/linjunhao1997/idl/pb/iam"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -18,6 +19,9 @@ func RunHttpServer(ctx context.Context, cfg *conf.Config) error {
 	dialOptions := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultServiceConfig(`{"loadBalancingPolicy": "round_robin"}`),
+		// 关键：网关到业务服务的这一跳用 OTel 客户端 span 把 traceparent 注入 metadata，
+		// 否则服务端只能自己新起一条 trace，浏览器拿到的 trace-id 就对不上服务端日志。
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 	}
 
 	mux := httpserver.NewMux()
@@ -49,5 +53,6 @@ func RunHttpServer(ctx context.Context, cfg *conf.Config) error {
 		return fmt.Errorf("register namespace service handler: %w", err)
 	}
 
-	return httpserver.Run(ctx, cfg.Http.AddrWithPort(), mux)
+	// 网关是 trace 起点：统一生成/沿用 W3C traceparent，并在响应头回写。
+	return httpserver.Run(ctx, cfg.Http.AddrWithPort(), httpserver.TraceMiddleware("iam-gateway")(mux))
 }
