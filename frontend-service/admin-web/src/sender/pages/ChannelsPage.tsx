@@ -1,8 +1,9 @@
 /**
- * 发送渠道管理（sender.v1 ChannelService）：配置可投递的出口（IM webhook / 邮件 / 短信 / 测试）。
+ * 发送渠道管理（sender.v1 ChannelService）：配置可投递的出口（飞书群机器人 / 通用 Webhook 等）。
  * 发送记录的 channel 就是这里的 code；密钥只写不读，编辑时留空表示保留原密钥。
+ * 可选「类型」来自字典 channel_type，新增类型只要在字典管理里配，不用改前端。
  */
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Alert, Button, Form, Input, Modal, Select, Space, Switch, Tag, Typography } from 'antd';
 import type { TableColumnsType } from 'antd';
@@ -12,6 +13,7 @@ import type { MessageChannel } from '@/sender/types/sender';
 import { ListPageShell } from '@/shared/components/ListPageShell';
 import { useConfirmDelete } from '@/shared/components/ConfirmDelete';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
+import { useDictOptions } from '@/shared/hooks/useDictOptions';
 import { usePermissions } from '@/shared/hooks/permission-context';
 import { useSubmitLock } from '@/shared/hooks/useSubmitLock';
 import { useTableQuery } from '@/shared/hooks/useTableQuery';
@@ -29,23 +31,13 @@ interface ChannelFormValues {
   remark?: string;
 }
 
-// 当前真实可投递的类型：飞书群机器人、通用 Webhook。邮件/短信等只留后端类型位，先不在控制台暴露，
-// 免得选了之后记录显示 sent 但其实没投出去。
-const TYPE_OPTIONS = [
-  { value: 'feishu', label: '飞书群机器人' },
-  { value: 'webhook', label: '通用 Webhook' },
-];
-
-// 历史数据的类型仍要能正常显示，不能露出原始 code。
+// 字典里没有的历史类型仍要能正常显示，不能露出原始 code。
 const LEGACY_TYPE_LABELS: Record<string, string> = {
   im: 'IM（通用，历史）',
   email: '邮件（历史）',
   sms: '短信（历史）',
   test: '测试（仅留痕）',
 };
-
-const typeLabel = (type: string) =>
-  TYPE_OPTIONS.find((o) => o.value === type)?.label ?? LEGACY_TYPE_LABELS[type] ?? type;
 
 export default function ChannelsPage() {
   const showNotification = useApiErrorNotification();
@@ -60,6 +52,22 @@ export default function ChannelsPage() {
   const [open, setOpen] = useState(false);
   const [type, setType] = useState('');
   const [searchParams] = useSearchParams();
+
+  // 类型选项走字典 channel_type：启用哪些类型（feishu/webhook/email…）由字典管理控制，前端不再硬编码。
+  const typeDict = useDictOptions('channel_type');
+  const typeLabel = (value: string) =>
+    typeDict.items.find((item) => item.value === value)?.label ?? LEGACY_TYPE_LABELS[value] ?? value;
+
+  // 编辑历史渠道时，它的类型可能已被停用：补进下拉只做展示，不诱导新建时选择。
+  const formTypeOptions = useMemo(() => {
+    const base = typeDict.options;
+    const current = editing?.type;
+    if (current && !base.some((option) => option.value === current)) {
+      const disabledItem = typeDict.items.find((item) => item.value === current);
+      if (disabledItem) return [...base, { value: disabledItem.value, label: `${disabledItem.label}（未启用）` }];
+    }
+    return base;
+  }, [typeDict.options, typeDict.items, editing]);
 
   const tableQuery = useTableQuery({
     domain: 'sender-channels',
@@ -84,7 +92,7 @@ export default function ChannelsPage() {
   const openCreate = () => {
     setEditing(null);
     form.resetFields();
-    form.setFieldsValue({ type: 'feishu', enabled: true });
+    form.setFieldsValue({ type: typeDict.options[0]?.value ?? 'feishu', enabled: true });
     setOpen(true);
   };
 
@@ -183,7 +191,7 @@ export default function ChannelsPage() {
             placeholder="按类型筛选"
             style={{ width: 220 }}
             value={type || undefined}
-            options={TYPE_OPTIONS}
+            options={typeDict.allOptions}
             onChange={(v) => setType(v ?? '')}
           />
         )}
@@ -217,8 +225,13 @@ export default function ChannelsPage() {
           <Form.Item name="name" label="名称" rules={[{ required: true, message: '请输入名称' }]}>
             <Input placeholder="例如 飞书研发群" />
           </Form.Item>
-          <Form.Item name="type" label="类型" rules={[{ required: true, message: '请选择类型' }]}>
-            <Select options={TYPE_OPTIONS} />
+          <Form.Item
+            name="type"
+            label="类型"
+            extra="类型来自字典 channel_type；字典里停用的类型不会出现在新建下拉里"
+            rules={[{ required: true, message: '请选择类型' }]}
+          >
+            <Select loading={typeDict.isLoading} options={formTypeOptions} />
           </Form.Item>
           <Form.Item
             name="webhookUrl"

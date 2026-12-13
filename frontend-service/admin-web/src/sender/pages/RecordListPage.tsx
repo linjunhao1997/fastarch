@@ -15,10 +15,11 @@ import {
   Typography,
 } from 'antd';
 import type { TableColumnsType } from 'antd';
-import { messageApi, templateApi } from '@/sender/api/sender';
+import { channelApi, messageApi, templateApi } from '@/sender/api/sender';
 import { ListPageShell } from '@/shared/components/ListPageShell';
 import { StatusTag } from '@/shared/components/StatusTag';
 import { useConfirmDelete } from '@/shared/components/ConfirmDelete';
+import { useDictOptions } from '@/shared/hooks/useDictOptions';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
 import { usePermissions } from '@/shared/hooks/permission-context';
 import { useSubmitLock } from '@/shared/hooks/useSubmitLock';
@@ -29,23 +30,15 @@ import { PERMISSIONS } from '@/shared/types/permissions';
 
 const { Text, Paragraph } = Typography;
 
-const CHANNEL_OPTIONS = [
-  { value: 'email', label: '邮件' },
-  { value: 'sms', label: '短信' },
-  { value: 'im', label: '站内信' },
-  { value: 'test', label: '测试' },
-];
-
-// 历史数据里邮件渠道有两种写法（email / mail），展示统一成中文。
-const CHANNEL_LABELS: Record<string, string> = {
+// 历史数据里的渠道写法（mail/email、inbox/im、test）保留中文兜底；真实渠道名走「渠道管理」。
+const LEGACY_CHANNEL_LABELS: Record<string, string> = {
   email: '邮件',
   mail: '邮件',
   sms: '短信',
+  inbox: '站内信',
   im: '站内信',
   test: '测试',
 };
-
-const channelLabel = (value?: string) => (value ? CHANNEL_LABELS[value] ?? value : '—');
 
 interface SendFormValues {
   recipient: string;
@@ -69,6 +62,25 @@ export default function RecordListPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const watchedContent = Form.useWatch('content', form);
   const watchedTemplateCode = Form.useWatch('templateCode', form);
+
+  // 状态选项走字典 send_status：新增状态只要在字典管理里配，页面自动出现。
+  const statusDict = useDictOptions('send_status');
+
+  // 渠道只能选「渠道管理」里启用的真实渠道，避免选到只留痕的测试类型后显示已发送但没投出去。
+  const channelsQuery = useQuery({
+    queryKey: ['sender', 'channel-options'],
+    queryFn: () => channelApi.list({ currentPage: 1, pageSize: 200 }),
+    staleTime: 60 * 1000,
+  });
+  const allChannels = channelsQuery.data?.channels ?? [];
+  const channelOptions = allChannels
+    .filter((item) => item.enabled)
+    .map((item) => ({ value: item.code, label: `${item.name}（${item.code}）` }));
+
+  const channelLabel = (value?: string) => {
+    if (!value) return '—';
+    return allChannels.find((item) => item.code === value)?.name ?? LEGACY_CHANNEL_LABELS[value] ?? value;
+  };
 
   const templatesQuery = useQuery({
     queryKey: ['sender', 'template-options'],
@@ -231,12 +243,7 @@ export default function RecordListPage() {
             style={{ width: 140 }}
             value={searchParams.get('send_status') ?? undefined}
             onChange={(value) => setFilter('send_status', value)}
-            options={[
-              { value: 'pending', label: '待发送' },
-              { value: 'retrying', label: '重试中' },
-              { value: 'sent', label: '已发送' },
-              { value: 'failed', label: '失败' },
-            ]}
+            options={statusDict.allOptions}
           />
         }
       />
@@ -270,8 +277,17 @@ export default function RecordListPage() {
               }))}
             />
           </Form.Item>
-          <Form.Item name="channel" label="渠道">
-            <Select allowClear placeholder="选择投递渠道" options={CHANNEL_OPTIONS} />
+          <Form.Item
+            name="channel"
+            label="渠道"
+            extra="只有「渠道管理」里启用的渠道才会出现在这里；没配渠道时后端会直接拒绝发送。"
+          >
+            <Select
+              allowClear
+              placeholder={channelOptions.length ? '选择投递渠道' : '还没有启用的渠道，请先到「渠道管理」添加'}
+              loading={channelsQuery.isLoading}
+              options={channelOptions}
+            />
           </Form.Item>
           <Form.Item
             name="content"
