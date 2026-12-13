@@ -780,7 +780,7 @@ func (m *Manager) failRun(runID int64, stage, logs string, cause error, e model.
 					verify := m.verifySpec(p, e)
 					verify.Timeout = 15 * time.Second
 					if verr := m.runner.Verify(context.Background(), verify); verr == nil {
-						m.setEnvStatus(e.ID, model.EnvStatusDegraded)
+						m.recordAutoRestore(runID, e.ID, prev)
 						m.appendError(runID, "已自动恢复上一版本 "+prev.Version)
 						return
 					}
@@ -789,6 +789,50 @@ func (m *Manager) failRun(runID int64, stage, logs string, cause error, e model.
 		}
 		m.appendError(runID, "自动恢复上一版本失败，需人工介入")
 		m.setEnvStatus(e.ID, model.EnvStatusFailed)
+	}
+}
+
+// recordAutoRestore 在自动恢复成功后校正环境指针。
+//
+// 失败的那次尝试没改过环境版本，但恢复部署的是 previous，实际在跑的是它；
+// 页面上的「当前版本」必须跟着变，否则显示的还是失败前那个，和集群里对不上。
+// 状态保持 degraded：服务可用，但版本已回退，需要人确认再决定是否重发。
+func (m *Manager) recordAutoRestore(runID, envID int64, prev model.Release) {
+	now := time.Now()
+	err := m.db.Transaction(func(tx *gorm.DB) error {
+		var cur model.Environment
+		if err := tx.First(&cur, envID).Error; err != nil {
+			return err
+		}
+		rel := model.Release{
+			PipelineID: prev.PipelineID, EnvironmentID: envID, RunID: runID,
+			Version: prev.Version, Image: prev.Image, Status: "deployed", CreateTime: now,
+		}
+		if err := tx.Create(&rel).Error; err != nil {
+			return err
+		}
+		// 恢复也是一次「上线」，旧记录要让位，发布历史里只留一条 deployed。
+		if err := tx.Model(&model.Release{}).
+			Where("environment_id = ? AND status = ? AND id <> ?", envID, "deployed", rel.ID).
+			Update("status", "superseded").Error; err != nil {
+			return err
+		}
+		cols := map[string]any{
+			"current_release_id": rel.ID,
+			"current_version":    prev.Version,
+			"status":             model.EnvStatusDegraded,
+			"update_time":        now,
+		}
+		// 正常情况下失败前那份就是 previous；只有指针本来就指向 prev 时才跳过，
+		// 免得把 previous 写成自己、回滚时原地打转。
+		if cur.CurrentReleaseID != prev.ID {
+			cols["previous_release_id"] = cur.CurrentReleaseID
+			cols["previous_version"] = cur.CurrentVersion
+		}
+		return tx.Model(&model.Environment{}).Where("id = ?", envID).Updates(cols).Error
+	})
+	if err != nil {
+		m.appendError(runID, "自动恢复后环境版本未更新："+err.Error())
 	}
 }
 
