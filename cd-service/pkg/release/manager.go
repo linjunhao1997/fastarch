@@ -754,7 +754,37 @@ func (m *Manager) completeRun(runID int64, p model.Pipeline, e model.Environment
 	})
 	if err != nil {
 		m.failRun(runID, model.StageVerify, logs, err, e, false)
+		return
 	}
+	if m.cfg.Control.Notify.SuccessScoped(e.Code) {
+		m.notifySuccess(runID, p, e, version)
+	}
+}
+
+// notifySuccess 推一条「发布成功」卡片；只在 control.notify.on_success 命中的环境发。
+func (m *Manager) notifySuccess(runID int64, p model.Pipeline, e model.Environment, version string) {
+	if m.notify == nil {
+		return
+	}
+	var r model.Run
+	if err := m.db.First(&r, runID).Error; err != nil {
+		return
+	}
+	lines := []string{
+		fmt.Sprintf("**流水线**：%s（%s）", p.Code, p.Name),
+		fmt.Sprintf("**环境**：%s（%s）", e.Code, e.Name),
+		fmt.Sprintf("**版本**：%s", version),
+	}
+	if r.StartedAt != nil && r.FinishedAt != nil {
+		lines = append(lines, fmt.Sprintf("**耗时**：%s", r.FinishedAt.Sub(*r.StartedAt).Round(time.Second)))
+	}
+	if r.Operator != "" {
+		lines = append(lines, fmt.Sprintf("**操作人**：%s", r.Operator))
+	}
+	if u := m.cfg.Control.Notify.DetailURL(m.cfg.Control.IngressDomain, m.cfg.Control.IngressPort, runID); u != "" {
+		lines = append(lines, fmt.Sprintf("[查看运行详情](%s)", u))
+	}
+	m.sendNotify(runID, fmt.Sprintf("发布成功：%s → %s", p.Code, e.Code), "success", lines)
 }
 
 func (m *Manager) failRun(runID int64, stage, logs string, cause error, e model.Environment, allowRestore bool) {
@@ -779,39 +809,76 @@ func (m *Manager) failRun(runID int64, stage, logs string, cause error, e model.
 	})
 	m.setEnvStatus(e.ID, model.EnvStatusFailed)
 	// 放在恢复逻辑之前登记：defer 在函数返回时执行，此时 error 已带上
-	// 「已自动恢复上一版本 / 恢复失败需人工介入」，通知内容才是最终结论。
+	// 「已自动恢复 / 恢复失败需人工介入」，通知内容才是最终结论。
 	defer m.notifyFailure(runID, e, stageName)
 
-	if allowRestore && e.PreviousReleaseID > 0 {
-		var prev model.Release
-		if err := m.db.First(&prev, e.PreviousReleaseID).Error; err == nil {
+	if allowRestore {
+		if keep, ok := m.restoreTarget(e.ID, runID); ok {
 			var p model.Pipeline
-			if err := m.db.First(&p, prev.PipelineID).Error; err == nil {
+			if err := m.db.First(&p, keep.PipelineID).Error; err == nil {
 				timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
 				ctx, cancel := context.WithTimeout(context.Background(), timeout)
-				_, derr := m.runner.Deploy(ctx, m.deploySpec(p, e, prev.Version, prev.Image))
+				_, derr := m.runner.Deploy(ctx, m.deploySpec(p, e, keep.Version, keep.Image))
 				cancel()
 				if derr == nil {
 					verify := m.verifySpec(p, e)
 					verify.Timeout = 15 * time.Second
 					if verr := m.runner.Verify(context.Background(), verify); verr == nil {
-						m.recordAutoRestore(runID, e.ID, prev)
-						m.appendError(runID, "已自动恢复上一版本 "+prev.Version)
+						m.recordAutoRestore(runID, e.ID, keep)
+						m.appendError(runID, "已自动恢复稳定版本 "+keep.Version)
 						return
 					}
 				}
 			}
 		}
-		m.appendError(runID, "自动恢复上一版本失败，需人工介入")
+		m.appendError(runID, "自动恢复失败，需人工介入")
 		m.setEnvStatus(e.ID, model.EnvStatusFailed)
 	}
 }
 
+// restoreTarget 选出这次失败要退回的那份发布。
+//
+// 失败的这次尝试不会改环境指针，所以「失败前真正在跑」的是 current；
+// 只有 current 恰好就是失败版本（历史数据或人工改过）时，才退回 previous。
+// 这里一律重新读库，不信调用方手里可能过期的环境快照。
+func (m *Manager) restoreTarget(envID, runID int64) (model.Release, bool) {
+	var cur model.Environment
+	if err := m.db.First(&cur, envID).Error; err != nil {
+		return model.Release{}, false
+	}
+	var r model.Run
+	failedVersion := ""
+	if err := m.db.Select("version").First(&r, runID).Error; err == nil {
+		failedVersion = r.Version
+	}
+	try := func(id int64) (model.Release, bool) {
+		if id <= 0 {
+			return model.Release{}, false
+		}
+		var rel model.Release
+		if err := m.db.First(&rel, id).Error; err != nil {
+			return model.Release{}, false
+		}
+		if failedVersion != "" && rel.Version == failedVersion {
+			return model.Release{}, false
+		}
+		return rel, true
+	}
+	if rel, ok := try(cur.CurrentReleaseID); ok {
+		return rel, true
+	}
+	if cur.PreviousReleaseID != cur.CurrentReleaseID {
+		return try(cur.PreviousReleaseID)
+	}
+	return model.Release{}, false
+}
+
 // recordAutoRestore 在自动恢复成功后校正环境指针。
 //
-// 失败的那次尝试没改过环境版本，但恢复部署的是 previous，实际在跑的是它；
-// 页面上的「当前版本」必须跟着变，否则显示的还是失败前那个，和集群里对不上。
-// 状态保持 degraded：服务可用，但版本已回退，需要人确认再决定是否重发。
+// 恢复部署的是「失败前就在跑」的那份发布：正常路径下它本来就是 current，
+// 指针无需移动，只补一条发布记录（这次确实重新部署过）并置 degraded。
+// 只有指针恰好还指着更老的一版时才需要把它挪到恢复目标上。
+// 状态保持 degraded：服务可用，但这次发布没成，需要人确认再决定是否重发。
 func (m *Manager) recordAutoRestore(runID, envID int64, prev model.Release) {
 	now := time.Now()
 	err := m.db.Transaction(func(tx *gorm.DB) error {
@@ -881,10 +948,20 @@ func (m *Manager) notifyFailure(runID int64, e model.Environment, stageName stri
 		lines = append(lines, fmt.Sprintf("[查看运行详情](%s)", u))
 	}
 	title := fmt.Sprintf("发布失败：%s → %s", p.Code, e.Code)
+	m.sendNotify(runID, title, "error", lines)
+}
+
+// sendNotify 异步发一条通知，并把结果写进运行日志。
+// 通知慢或失败都不能拖住发布收尾，更不能改运行状态。
+func (m *Manager) sendNotify(runID int64, title, level string, lines []string) {
+	notifier := m.notify
+	if notifier == nil {
+		return
+	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := m.notify.Notify(ctx, title, "error", lines); err != nil {
+		if err := notifier.Notify(ctx, title, level, lines); err != nil {
 			m.appendLogLine(runID, fmt.Sprintf("[notify] 飞书通知发送失败：%v", err))
 			return
 		}
