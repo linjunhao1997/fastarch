@@ -15,6 +15,10 @@ FROM alpine:3.20
 
 RUN apk add --no-cache git docker-cli ca-certificates tzdata
 
+# 时区必须是本地时区：cd 把时间格式化成不带时区的字符串回给前端（"2026-12-13 18:17:39"），
+# 容器默认 UTC 会让页面上的开始/结束时间整体差 8 小时，而 MySQL 那边是 +08:00。
+ENV TZ=Asia/Shanghai
+
 COPY bin/cd-service-linux /usr/local/bin/cd-service
 
 # 源码 checkout 与构建上下文都落在 /work（发布链路里一个 emptyDir）
