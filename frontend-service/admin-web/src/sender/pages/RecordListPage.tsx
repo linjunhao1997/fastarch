@@ -30,11 +30,22 @@ import { PERMISSIONS } from '@/shared/types/permissions';
 const { Text, Paragraph } = Typography;
 
 const CHANNEL_OPTIONS = [
-  { value: 'mail', label: '邮件' },
+  { value: 'email', label: '邮件' },
   { value: 'sms', label: '短信' },
   { value: 'im', label: '站内信' },
   { value: 'test', label: '测试' },
 ];
+
+// 历史数据里邮件渠道有两种写法（email / mail），展示统一成中文。
+const CHANNEL_LABELS: Record<string, string> = {
+  email: '邮件',
+  mail: '邮件',
+  sms: '短信',
+  im: '站内信',
+  test: '测试',
+};
+
+const channelLabel = (value?: string) => (value ? CHANNEL_LABELS[value] ?? value : '—');
 
 interface SendFormValues {
   recipient: string;
@@ -152,28 +163,30 @@ export default function RecordListPage() {
   };
 
   const columns: TableColumnsType<MessageRecord> = [
-    { title: '接收对象', dataIndex: 'recipient', key: 'recipient', width: 160 },
+    { title: '接收对象', dataIndex: 'recipient', key: 'recipient', width: 150 },
     {
-      title: '模板', dataIndex: 'templateCode', key: 'templateCode', width: 120,
+      title: '模板', dataIndex: 'templateCode', key: 'templateCode', width: 110,
       render: (v: string) => v || '-',
     },
     {
       title: '内容', dataIndex: 'content', key: 'content',
       render: (v: string) => (
-        <Paragraph ellipsis={{ rows: 1, tooltip: v }} style={{ margin: 0, maxWidth: 280 }}>{v}</Paragraph>
+        <Paragraph ellipsis={{ rows: 1, tooltip: v }} style={{ margin: 0 }}>{v}</Paragraph>
       ),
     },
-    { title: '渠道', dataIndex: 'channel', key: 'channel', width: 90, render: (v: string) => v || '-' },
+    { title: '渠道', dataIndex: 'channel', key: 'channel', width: 80, render: (v: string) => channelLabel(v) },
     {
-      title: '状态', dataIndex: 'sendStatus', key: 'sendStatus', width: 90,
+      title: '状态', dataIndex: 'sendStatus', key: 'sendStatus', width: 88,
       render: (v: string) => <StatusTag status={v} />,
     },
     {
-      title: '发送时间', dataIndex: 'createTime', key: 'createTime', width: 180,
+      title: '发送时间', dataIndex: 'createTime', key: 'createTime', width: 160,
+      // 窄屏（<1200px）先隐藏时间列，避免固定操作列压住状态/时间；宽屏照常显示。
+      responsive: ['xl'],
       render: (v: string) => (v ? new Date(v).toLocaleString() : '-'),
     },
     {
-      title: '操作', key: 'action', fixed: 'right', width: 190,
+      title: '操作', key: 'action', fixed: 'right', width: 150,
       render: (_, record) => (
         <Space size={0}>
           <Button type="link" size="small" onClick={() => setDetail(record)}>详情</Button>
@@ -292,7 +305,7 @@ export default function RecordListPage() {
             <Descriptions column={1} size="small" bordered>
               <Descriptions.Item label="接收对象">{detail.recipient}</Descriptions.Item>
               <Descriptions.Item label="模板">{detail.templateCode || '—'}</Descriptions.Item>
-              <Descriptions.Item label="渠道">{detail.channel || '—'}</Descriptions.Item>
+              <Descriptions.Item label="渠道">{channelLabel(detail.channel)}</Descriptions.Item>
               <Descriptions.Item label="状态">
                 <StatusTag status={detail.sendStatus} />
               </Descriptions.Item>

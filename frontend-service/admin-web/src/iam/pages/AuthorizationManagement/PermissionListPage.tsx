@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Button, Flex, Tag, Tooltip, message } from 'antd';
+import { Button, Flex, message } from 'antd';
 import { useNavigate, useSearchParams } from 'react-router';
 import { permissionApi } from '@/iam/api/iam';
 import { ListPageShell } from '@/shared/components/ListPageShell';
@@ -8,17 +8,10 @@ import { useConfirmDelete } from '@/shared/components/ConfirmDelete';
 import { useApiErrorNotification } from '@/shared/hooks/useApiError';
 import { usePermissions } from '@/shared/hooks/permission-context';
 import { useTableQuery } from '@/shared/hooks/useTableQuery';
-import type { Permission, PermissionKind } from '@/iam/types';
-import { PERMISSION_KIND_LABELS } from '@/iam/types';
+import type { Permission } from '@/iam/types';
 import { ACTIONS, buildSuccessMessage } from '@/shared/types/copywriting';
 import { PERMISSIONS } from '@/shared/types/permissions';
 import { formatDateTime } from '@/shared/utils/datetime';
-
-const KIND_TAG_COLORS: Record<PermissionKind, string> = {
-  menu: 'blue',
-  http_api: 'green',
-  grpc: 'purple',
-};
 
 export default function PermissionListPage() {
   const navigate = useNavigate();
@@ -47,34 +40,16 @@ export default function PermissionListPage() {
         app ? `${app.name}（${app.code}）` : '—',
     },
     {
-      title: '类型',
-      dataIndex: 'kind',
-      key: 'kind',
-      render: (kind: PermissionKind) => kind
-        ? <Tag color={KIND_TAG_COLORS[kind]}>{PERMISSION_KIND_LABELS[kind] ?? kind}</Tag>
-        : '—',
-    },
-    {
-      title: '绑定资源',
-      dataIndex: 'resourceList',
-      key: 'resourceList',
-      render: (resourceList: Permission['resourceList']) => {
-        if (!resourceList || resourceList.length === 0) return '—';
-        const label = resourceList.map((resource) => resource.name || resource.key).join('、');
-        const text = label.length > 20 ? `${label.slice(0, 20)}…` : label;
-        return <Tooltip title={label}>{text}</Tooltip>;
-      },
-    },
-    {
       title: '状态',
       dataIndex: 'enabledStatus',
       key: 'enabledStatus',
       render: (status: string) => <StatusTag status={status} />,
     },
-    { title: '创建人', dataIndex: 'createdBy', key: 'createdBy' },
-    { title: '创建时间', dataIndex: 'createTime', key: 'createTime', render: formatDateTime },
-    { title: '修改人', dataIndex: 'updatedBy', key: 'updatedBy' },
-    { title: '修改时间', dataIndex: 'updateTime', key: 'updateTime', render: formatDateTime },
+    // 审计字段在窄屏（<1200px）隐藏，优先保证权限编码/应用/状态可读。
+    { title: '创建人', dataIndex: 'createdBy', key: 'createdBy', responsive: ['xl' as const] },
+    { title: '创建时间', dataIndex: 'createTime', key: 'createTime', responsive: ['xl' as const], render: formatDateTime },
+    { title: '修改人', dataIndex: 'updatedBy', key: 'updatedBy', responsive: ['xl' as const] },
+    { title: '修改时间', dataIndex: 'updateTime', key: 'updateTime', responsive: ['xl' as const], render: formatDateTime },
     {
       title: '操作',
       fixed: 'right' as const,

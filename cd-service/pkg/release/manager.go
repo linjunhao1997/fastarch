@@ -73,10 +73,18 @@ func NewManager(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
 func NewManagerQuiet(db *gorm.DB, r runner.Runner, cfg *conf.Config) *Manager {
 	return &Manager{
 		db: db, runner: r, cfg: cfg, locks: map[string]*sync.Mutex{},
-		fetcher:      source.NewGitFetcher(cfg.Server.WorkDir, cfg.Source.GitBin, cfg.Source.Depth, cfg.Source.Token),
+		fetcher:      source.NewGitFetcher(cfg.Server.WorkDir, cfg.Source.GitBin, cfg.Source.Depth, cfg.Source.Token, cfg.Source.CloneBase),
 		stageIDs:     map[int64]int64{},
 		stageOffsets: map[int64]int{},
 	}
+}
+
+// CloneBase 返回服务端 clone 用的仓库基地址，供仓库列表把回环地址改写掉。
+func (m *Manager) CloneBase() string {
+	if m.cfg == nil {
+		return ""
+	}
+	return m.cfg.Source.CloneBase
 }
 
 func (m *Manager) envLock(code string) *sync.Mutex {
@@ -461,6 +469,7 @@ func (m *Manager) deployAndVerify(runID int64, p model.Pipeline, e model.Environ
 	m.upsertArtifact(runID, model.StageVerify, model.ArtifactKindEndpoint, "health",
 		verify.URL, "", 0, map[string]any{"ok": err == nil, "error": errText(err)})
 	if err != nil {
+		err = m.withWorkloadDiagnosis(err, deploySpec.Namespace, deploySpec.ContainerName, logs)
 		m.failRun(runID, model.StageVerify, logs.String(), err, e, true)
 		return
 	}
@@ -477,6 +486,32 @@ func errText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// WorkloadDiagnoser 是运行时可选的诊断能力：健康检查失败后回查工作负载，
+// 把「connection refused」还原成 Pod 侧的真实原因。
+type WorkloadDiagnoser interface {
+	Diagnose(ctx context.Context, namespace, name string) (string, error)
+}
+
+// withWorkloadDiagnosis 在错误上补充 Pod 状态，并写进发布日志；诊断本身失败
+// 不影响原始错误。
+func (m *Manager) withWorkloadDiagnosis(err error, namespace, name string, logs *strings.Builder) error {
+	if err == nil {
+		return nil
+	}
+	d, ok := m.runner.(WorkloadDiagnoser)
+	if !ok {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	detail, derr := d.Diagnose(ctx, namespace, name)
+	if derr != nil || strings.TrimSpace(detail) == "" {
+		return err
+	}
+	appendLog(logs, fmt.Sprintf("[verify] 工作负载诊断：%s\n", detail))
+	return fmt.Errorf("%w；工作负载诊断：%s", err, detail)
 }
 
 func (m *Manager) Approve(runID int64, approver, comment string) error {
@@ -618,7 +653,8 @@ func (m *Manager) executeRollback(runID int64, p model.Pipeline, e model.Environ
 
 	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	deployLog, err := m.runner.Deploy(ctx, m.deploySpec(p, e, prev.Version, prev.Image))
+	rollbackSpec := m.deploySpec(p, e, prev.Version, prev.Image)
+	deployLog, err := m.runner.Deploy(ctx, rollbackSpec)
 	cancel()
 	appendLog(logs, deployLog)
 	if err != nil {
@@ -631,6 +667,7 @@ func (m *Manager) executeRollback(runID int64, p model.Pipeline, e model.Environ
 	err = m.runner.Verify(context.Background(), verify)
 	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verify.URL))
 	if err != nil {
+		err = m.withWorkloadDiagnosis(err, rollbackSpec.Namespace, rollbackSpec.ContainerName, logs)
 		m.failRun(runID, model.StageVerify, logs.String(), err, e, false)
 		return
 	}

@@ -34,7 +34,7 @@ func (s *ReleaseService) ListGitRepos(ctx context.Context, req *cd_v1.ListGitRep
 		items = append(items, &cd_v1.GitRepo{
 			FullName:      r.FullName,
 			Name:          r.Name,
-			CloneUrl:      r.CloneURL,
+			CloneUrl:      source.RewriteCloneBase(r.CloneURL, s.mgr.CloneBase()),
 			WebUrl:        r.WebURL,
 			DefaultBranch: r.DefaultBranch,
 			Private:       r.Private,

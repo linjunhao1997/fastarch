@@ -45,13 +45,14 @@ type Fetcher interface {
 
 // GitFetcher 用系统 git 做浅克隆，支持 HTTPS Token 与 SSH agent。
 type GitFetcher struct {
-	workDir string
-	gitBin  string
-	depth   int
-	token   string
+	workDir   string
+	gitBin    string
+	depth     int
+	token     string
+	cloneBase string
 }
 
-func NewGitFetcher(workDir, gitBin string, depth int, token string) *GitFetcher {
+func NewGitFetcher(workDir, gitBin string, depth int, token, cloneBase string) *GitFetcher {
 	if gitBin == "" {
 		gitBin = "git"
 	}
@@ -61,11 +62,45 @@ func NewGitFetcher(workDir, gitBin string, depth int, token string) *GitFetcher 
 	if token == "" {
 		token = os.Getenv("CD_GIT_TOKEN")
 	}
-	return &GitFetcher{workDir: workDir, gitBin: gitBin, depth: depth, token: token}
+	if cloneBase == "" {
+		cloneBase = os.Getenv("CD_GIT_CLONE_BASE")
+	}
+	return &GitFetcher{workDir: workDir, gitBin: gitBin, depth: depth, token: token, cloneBase: cloneBase}
+}
+
+// RewriteCloneBase 对外暴露同一套改写规则：仓库列表给前端的地址也要是可用的。
+func RewriteCloneBase(repoURL, cloneBase string) string {
+	return rewriteLoopback(repoURL, cloneBase)
+}
+
+// rewriteLoopback 把 127.0.0.1 / localhost / 0.0.0.0 形式的仓库地址替换成
+// cloneBase 的 scheme+host。自建 Git 控制台地址常写成 127.0.0.1，浏览器能开、
+// 集群里的 cd-service 却打不通；配置 cloneBase 后两边都拿到可用地址。
+// cloneBase 为空、地址无 scheme 或不是回环地址时原样返回。
+func rewriteLoopback(repoURL, cloneBase string) string {
+	base := strings.TrimSpace(cloneBase)
+	if base == "" {
+		return repoURL
+	}
+	baseURL, err := url.Parse(base)
+	if err != nil || baseURL.Host == "" {
+		return repoURL
+	}
+	parsed, err := url.Parse(strings.TrimSpace(repoURL))
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return repoURL
+	}
+	host := parsed.Hostname()
+	if host != "127.0.0.1" && host != "localhost" && host != "0.0.0.0" && host != "::1" {
+		return repoURL
+	}
+	parsed.Scheme = baseURL.Scheme
+	parsed.Host = baseURL.Host
+	return parsed.String()
 }
 
 func (f *GitFetcher) Fetch(ctx context.Context, spec Spec) (Result, error) {
-	repo, err := NormalizeRepoURL(spec.RepoURL)
+	repo, err := NormalizeRepoURL(rewriteLoopback(spec.RepoURL, f.cloneBase))
 	if err != nil {
 		return Result{}, err
 	}

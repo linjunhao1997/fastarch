@@ -96,6 +96,16 @@ func (r *K8sRunner) Verify(ctx context.Context, spec VerifySpec) error {
 	return verifyHTTP(ctx, r.HTTP, spec)
 }
 
+// Diagnose 在健康检查失败后补充 Pod 侧原因（镜像拉取失败、容器起不来等）。
+// 只读查询，失败不影响主流程。
+func (r *K8sRunner) Diagnose(ctx context.Context, namespace, name string) (string, error) {
+	if r.Kube == nil || namespace == "" || name == "" {
+		return "", nil
+	}
+	detail := r.Kube.PodIssues(ctx, namespace, name)
+	return detail, nil
+}
+
 // StopContainer 删除应用对象（Deployment/Service/Ingress）。
 // 发布链路不回滚到这一步：回滚走 Deploy + 上一版镜像，这里是显式下线用的。
 func (r *K8sRunner) StopContainer(ctx context.Context, name string) error {

@@ -152,6 +152,10 @@ type SourceConfig struct {
 	GitBin            string `yaml:"git_bin"`
 	Depth             int    `yaml:"depth"`
 	Token             string `yaml:"token"`
+	// CloneBase 是「服务端 clone 用」的仓库基地址（如 http://172.17.0.1:3000）。
+	// 自建 Git 控制台常配成 127.0.0.1，浏览器能开但集群里的服务打不通；
+	// 配置后仓库列表与 clone 都会把回环地址换成这个 host。留空表示不改写。
+	CloneBase string `yaml:"clone_base"`
 }
 
 type RuntimeConfig struct {

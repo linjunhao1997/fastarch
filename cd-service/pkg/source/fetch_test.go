@@ -40,7 +40,7 @@ func TestGitFetcherClonesBranchAndChecksOutCommit(t *testing.T) {
 	gitRun(t, repo, "add", ".")
 	gitRun(t, repo, "-c", "user.email=test@example.com", "-c", "user.name=test", "commit", "-m", "two")
 
-	f := NewGitFetcher(t.TempDir(), "git", 1, "")
+	f := NewGitFetcher(t.TempDir(), "git", 1, "", "")
 	res, err := f.Fetch(context.Background(), Spec{
 		RepoURL: "file:///" + strings.ReplaceAll(repo, `\`, "/"), Ref: "main", CommitSHA: first, Pipeline: "demo", RunID: 7,
 	})
@@ -132,7 +132,7 @@ func TestRepoHost(t *testing.T) {
 }
 
 func TestGitFetcherRejectsBadRef(t *testing.T) {
-	f := NewGitFetcher(t.TempDir(), "git", 1, "")
+	f := NewGitFetcher(t.TempDir(), "git", 1, "", "")
 	_, err := f.Fetch(context.Background(), Spec{RepoURL: "https://example.com/a/b", Ref: "--evil", Pipeline: "x", RunID: 1})
 	if err == nil || !strings.Contains(err.Error(), "引用不合法") {
 		t.Fatalf("err=%v", err)
