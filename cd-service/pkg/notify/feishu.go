@@ -41,9 +41,12 @@ func NewFeishu(webhook, secret string) *Feishu {
 func (f *Feishu) Enabled() bool { return f != nil && f.webhook != "" }
 
 // Notify 发一条卡片消息；level 为 error 时用红色标题栏。
-func (f *Feishu) Notify(ctx context.Context, m Message) error {
+func (f *Feishu) Notify(ctx context.Context, m Message) (Result, error) {
+	fail := func(err error) (Result, error) {
+		return Result{Status: "failed", Channel: "feishu", Error: err.Error()}, err
+	}
 	if !f.Enabled() {
-		return nil
+		return Result{Status: "skipped"}, nil
 	}
 	title, level, lines := m.Title, m.Level, m.Lines
 	body := map[string]any{
@@ -70,21 +73,21 @@ func (f *Feishu) Notify(ctx context.Context, m Message) error {
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.webhook, bytes.NewReader(raw))
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return err
+		return fail(err)
 	}
 	defer resp.Body.Close()
 	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("飞书返回 HTTP %d：%s", resp.StatusCode, truncate(string(payload), 200))
+		return fail(fmt.Errorf("飞书返回 HTTP %d：%s", resp.StatusCode, truncate(string(payload), 200)))
 	}
 	// 成功是 {"code":0,"msg":"success"}；老版本返回 {"StatusCode":0}。
 	var out struct {
@@ -93,15 +96,15 @@ func (f *Feishu) Notify(ctx context.Context, m Message) error {
 		StatusCode *int   `json:"StatusCode"`
 	}
 	if err := json.Unmarshal(payload, &out); err != nil {
-		return fmt.Errorf("飞书响应不是 JSON：%s", truncate(string(payload), 200))
+		return fail(fmt.Errorf("飞书响应不是 JSON：%s", truncate(string(payload), 200)))
 	}
 	if out.Code != nil && *out.Code != 0 {
-		return fmt.Errorf("飞书拒绝接收：code=%d msg=%s", *out.Code, out.Msg)
+		return fail(fmt.Errorf("飞书拒绝接收：code=%d msg=%s", *out.Code, out.Msg))
 	}
 	if out.Code == nil && out.StatusCode != nil && *out.StatusCode != 0 {
-		return fmt.Errorf("飞书拒绝接收：StatusCode=%d msg=%s", *out.StatusCode, out.Msg)
+		return fail(fmt.Errorf("飞书拒绝接收：StatusCode=%d msg=%s", *out.StatusCode, out.Msg))
 	}
-	return nil
+	return Result{Status: "sent", Channel: "feishu"}, nil
 }
 
 // Sign 是飞书自定义机器人的签名算法：以 "timestamp\nsecret" 为密钥，

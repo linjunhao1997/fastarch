@@ -31,9 +31,12 @@ func TestNotifySendsSignedCard(t *testing.T) {
 
 	f := NewFeishu(srv.URL+"/open-apis/bot/v2/hook/token", "s3cret")
 	f.now = func() time.Time { return time.Unix(1700000000, 0) }
-	err := f.Notify(context.Background(), Message{Title: "发布失败", Level: "error", Lines: []string{"**流水线**：tprobe", "**环境**：tdev"}})
+	res, err := f.Notify(context.Background(), Message{Title: "发布失败", Level: "error", Lines: []string{"**流水线**：tprobe", "**环境**：tdev"}})
 	if err != nil {
 		t.Fatalf("notify: %v", err)
+	}
+	if res.Status != "sent" || res.Channel != "feishu" {
+		t.Fatalf("结果不对：%+v", res)
 	}
 	if path != "/open-apis/bot/v2/hook/token" {
 		t.Fatalf("path=%q", path)
@@ -70,15 +73,22 @@ func TestNotifyUnsignedAndRejection(t *testing.T) {
 	defer srv.Close()
 
 	f := NewFeishu(srv.URL, "")
-	err := f.Notify(context.Background(), Message{Title: "发布失败", Level: "error", Lines: []string{"x"}})
+	res, err := f.Notify(context.Background(), Message{Title: "发布失败", Level: "error", Lines: []string{"x"}})
 	if err == nil || !strings.Contains(err.Error(), "19021") {
 		t.Fatalf("应当把飞书的拒绝原因带出来，实际 %v", err)
+	}
+	if res.Status != "failed" || !strings.Contains(res.Error, "19021") {
+		t.Fatalf("失败结果应带原因：%+v", res)
 	}
 }
 
 // 没配 webhook 时静默跳过，不能因为没开通知就报错。
 func TestNotifyDisabledIsNoop(t *testing.T) {
-	if err := NewFeishu("", "").Notify(context.Background(), Message{Title: "x", Level: "error"}); err != nil {
+	res, err := NewFeishu("", "").Notify(context.Background(), Message{Title: "x", Level: "error"})
+	if err != nil {
 		t.Fatalf("未配置时应跳过：%v", err)
+	}
+	if res.Status != "skipped" {
+		t.Fatalf("未配置应标记 skipped：%+v", res)
 	}
 }

@@ -95,8 +95,16 @@ type Run struct {
 	CommitSHA     string     `gorm:"column:commit_sha;size:64" json:"commit_sha"`
 	StartedAt     *time.Time `gorm:"column:started_at" json:"started_at"`
 	FinishedAt    *time.Time `gorm:"column:finished_at" json:"finished_at"`
-	CreateTime    time.Time  `gorm:"column:create_time" json:"create_time"`
-	UpdateTime    time.Time  `gorm:"column:update_time" json:"update_time"`
+	// 通知投递结果快照：状态/渠道/消息中心记录 id/失败原因/落定时间。
+	// 与 run 自身状态解耦——通知失败不改运行结果，只影响这一组列。
+	NotifyStatus     string     `gorm:"column:notify_status;size:16" json:"notify_status"`
+	NotifyChannel    string     `gorm:"column:notify_channel;size:64" json:"notify_channel"`
+	NotifyRecordID   int64      `gorm:"column:notify_record_id" json:"notify_record_id"`
+	NotifyError      string     `gorm:"column:notify_error;size:512" json:"notify_error"`
+	NotifyRetryCount int32      `gorm:"column:notify_retry_count;default:0" json:"notify_retry_count"`
+	NotifyTime       *time.Time `gorm:"column:notify_time" json:"notify_time"`
+	CreateTime     time.Time  `gorm:"column:create_time" json:"create_time"`
+	UpdateTime     time.Time  `gorm:"column:update_time" json:"update_time"`
 }
 
 func (Run) TableName() string { return "t_run" }

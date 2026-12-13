@@ -452,6 +452,38 @@
         ]
       }
     },
+    "/cd/runs/{id}/notify/retry": {
+      "post": {
+        "summary": "重发本次运行的通知：按 run 上记的 sender 记录 id 触发消息中心重投，只对失败/卡住的通知有意义。",
+        "operationId": "ReleaseService_RetryNotify",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Notification"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "format": "int64"
+          }
+        ],
+        "tags": [
+          "ReleaseService"
+        ]
+      }
+    },
     "/cd/runs/{id}/reject": {
       "post": {
         "operationId": "ReleaseService_RejectRun",
@@ -828,6 +860,35 @@
         }
       }
     },
+    "v1Notification": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string",
+          "title": "投递渠道 code（消息中心「发送渠道」里的那条）"
+        },
+        "recordId": {
+          "type": "string",
+          "format": "int64",
+          "title": "消息中心的发送记录 id；重发时按它触发"
+        },
+        "error": {
+          "type": "string"
+        },
+        "time": {
+          "type": "string"
+        },
+        "retryCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "消息中心已自动重试的次数（失败时便于判断是不是重试耗尽）"
+        }
+      },
+      "title": "Notification 是一次运行的通知投递结果。\n状态：pending（已提交待投递）/ sent / failed / skipped（没配通知或按配置跳过）。"
+    },
     "v1Pipeline": {
       "type": "object",
       "properties": {
@@ -1005,6 +1066,10 @@
         },
         "commitSha": {
           "type": "string"
+        },
+        "notification": {
+          "$ref": "#/definitions/v1Notification",
+          "title": "本次运行的通知投递结果（消息中心 sender 记录的快照）。"
         }
       }
     },

@@ -108,8 +108,23 @@ func (s *ReleaseService) GetRun(ctx context.Context, req *cd_v1.GetRunRequest) (
 	return out, nil
 }
 
-func (s *ReleaseService) CreateRun(ctx context.Context, req *cd_v1.CreateRunRequest) (*cd_v1.Run, error) {
-	run, err := s.mgr.CreateRun(req.GetPipeline(), req.GetEnvironment(), req.GetVersion(), operatorOf(ctx))
+// RetryNotify 重发某次运行的通知：按运行上记的发送记录 id 触发消息中心重投。
+func (s *ReleaseService) RetryNotify(ctx context.Context, req *cd_v1.GetRunRequest) (*cd_v1.Notification, error) {
+	res, err := s.mgr.RetryNotify(ctx, req.GetId())
+	if err != nil {
+		return nil, releaseError(err)
+	}
+	return &cd_v1.Notification{
+		Status:     res.Status,
+		Channel:    res.Channel,
+		RecordId:   res.RecordID,
+		Error:      res.Error,
+		Time:       time.Now().Format(timeLayout),
+		RetryCount: int32(res.RetryCount),
+	}, nil
+}
+
+func (s *ReleaseService) CreateRun(ctx context.Context, req *cd_v1.CreateRunRequest) (*cd_v1.Run, error) {	run, err := s.mgr.CreateRun(req.GetPipeline(), req.GetEnvironment(), req.GetVersion(), operatorOf(ctx))
 	if err != nil {
 		return nil, releaseError(err)
 	}
@@ -260,7 +275,7 @@ func toPBEnvironment(e model.Environment) *cd_v1.Environment {
 }
 
 func toPBRun(r model.Run, pipelines, envs map[int64]string) *cd_v1.Run {
-	return &cd_v1.Run{
+	out := &cd_v1.Run{
 		Id:          r.ID,
 		Pipeline:    pipelines[r.PipelineID],
 		Environment: envs[r.EnvironmentID],
@@ -277,6 +292,18 @@ func toPBRun(r model.Run, pipelines, envs map[int64]string) *cd_v1.Run {
 		FinishedAt:  formatTimePtr(r.FinishedAt),
 		CreateTime:  r.CreateTime.Format(timeLayout),
 	}
+	// 通知结果只在发过（或正在发）时才回填，避免老运行记录显示成一条空状态。
+	if r.NotifyStatus != "" {
+		out.Notification = &cd_v1.Notification{
+			Status:     r.NotifyStatus,
+			Channel:    r.NotifyChannel,
+			RecordId:   r.NotifyRecordID,
+			Error:      r.NotifyError,
+			Time:       formatTimePtr(r.NotifyTime),
+			RetryCount: r.NotifyRetryCount,
+		}
+	}
+	return out
 }
 
 func toPBRunStages(stages []model.RunStage) []*cd_v1.RunStage {

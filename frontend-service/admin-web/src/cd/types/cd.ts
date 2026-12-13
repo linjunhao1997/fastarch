@@ -301,6 +301,21 @@ export interface Run {
   startedAt: string;
   finishedAt: string;
   createTime: string;
+  /** 本次运行的通知投递结果（没配通知或老记录时为空） */
+  notification?: Notification;
+}
+
+/** 通知投递结果：pending / sent / failed / skipped */
+export interface Notification {
+  status: string;
+  /** 消息中心渠道 code */
+  channel: string;
+  /** 消息中心发送记录 id，重发按它触发 */
+  recordId: number;
+  error: string;
+  time: string;
+  /** 消息中心已自动重试次数 */
+  retryCount: number;
 }
 
 export interface Approval {

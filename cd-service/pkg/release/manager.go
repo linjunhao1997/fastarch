@@ -1144,21 +1144,114 @@ func (m *Manager) notifyFailure(runID int64, e model.Environment, stageName stri
 	})
 }
 
-// sendNotify 异步发一条通知，并把结果写进运行日志。
+// sendNotify 异步发一条通知，并把结果写进运行记录与运行日志。
 // 通知慢或失败都不能拖住发布收尾，更不能改运行状态。
 func (m *Manager) sendNotify(runID int64, msg notify.Message) {
 	notifier := m.notify
 	if notifier == nil {
 		return
 	}
+	// 先落 pending：进程在发送途中被重启时，控制台能看出「通知卡住了」而不是空白。
+	m.recordNotify(runID, notify.Result{Status: "pending", Channel: m.cfg.Control.Notify.Channel})
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		if err := notifier.Notify(ctx, msg); err != nil {
+		res, err := notifier.Notify(ctx, msg)
+		if err != nil {
+			if res.Error == "" {
+				res.Error = err.Error()
+			}
+			if res.Status == "" {
+				res.Status = "failed"
+			}
+			m.recordNotify(runID, res)
 			m.appendLogLine(runID, fmt.Sprintf("[notify] 通知发送失败：%v", err))
 			return
 		}
+		m.recordNotify(runID, res)
 		m.appendLogLine(runID, "[notify] 通知已发送")
+	}()
+}
+
+// recordNotify 把通知投递结果写到 t_run 的 notify_* 列（不动运行状态与 update_time）。
+func (m *Manager) recordNotify(runID int64, res notify.Result) {
+	if res.Channel == "" {
+		res.Channel = m.cfg.Control.Notify.Channel
+	}
+	now := time.Now()
+	updates := map[string]any{
+		"notify_status":      res.Status,
+		"notify_channel":     res.Channel,
+		"notify_record_id":   res.RecordID,
+		"notify_error":       clip(strings.TrimSpace(res.Error), 500),
+		"notify_retry_count": res.RetryCount,
+		"notify_time":        now,
+	}
+	if err := m.db.Model(&model.Run{}).Where("id = ?", runID).Updates(updates).Error; err != nil {
+		log.Printf("record run notify failed: run=%d err=%v", runID, err)
+	}
+}
+
+// RetryNotify 重发某次运行的通知（投递失败或卡在 pending 时人工兜底）。
+// 走消息中心的「重发发送记录」，复用原记录与幂等键，不会重复留痕。
+func (m *Manager) RetryNotify(ctx context.Context, runID int64) (notify.Result, error) {
+	var r model.Run
+	if err := m.db.First(&r, runID).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return notify.Result{}, ErrNotFound
+		}
+		return notify.Result{}, err
+	}
+	resender, ok := m.notify.(interface {
+		Resend(context.Context, int64) (notify.Result, error)
+	})
+	if !ok {
+		return notify.Result{}, ErrInvalidInput
+	}
+	res, err := resender.Resend(ctx, r.NotifyRecordID)
+	if res.Error == "" && err != nil {
+		res.Error = err.Error()
+	}
+	if res.Status == "" && err != nil {
+		res.Status = "failed"
+	}
+	m.recordNotify(runID, res)
+	if err != nil {
+		m.appendLogLine(runID, fmt.Sprintf("[notify] 重发通知失败：%v", err))
+		return res, err
+	}
+	m.appendLogLine(runID, "[notify] 已重新排队发送通知")
+	m.pollNotifyResult(runID, res.RecordID)
+	return res, nil
+}
+
+// pollNotifyResult 在重发后回头确认最终投递结果：sender 的重发是异步入队，
+// 接口只返回 pending，不轮询的话控制台会一直停在「待投递」。
+// 最多查 90 秒；拿不到终态就保持 pending，下次手动重发或页面刷新仍可继续看。
+func (m *Manager) pollNotifyResult(runID, recordID int64) {
+	reader, ok := m.notify.(interface {
+		Record(context.Context, int64) (notify.Result, error)
+	})
+	if !ok || recordID <= 0 {
+		return
+	}
+	go func() {
+		ticker := time.NewTicker(3 * time.Second)
+		defer ticker.Stop()
+		deadline := time.Now().Add(90 * time.Second)
+		for time.Now().Before(deadline) {
+			<-ticker.C
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			res, err := reader.Record(ctx, recordID)
+			cancel()
+			if err != nil {
+				continue
+			}
+			if res.Status == "sent" || res.Status == "failed" {
+				m.recordNotify(runID, res)
+				return
+			}
+		}
 	}()
 }
 

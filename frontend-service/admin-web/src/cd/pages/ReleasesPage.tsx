@@ -197,6 +197,16 @@ export default function ReleasesPage() {
     onError: (e: Error) => setNotice(e.message),
   });
 
+  // 通知重发只对失败/卡住的通知有意义：复用消息中心那条发送记录，不新建留痕。
+  const retryNotify = useMutation({
+    mutationFn: (id: number) => releaseApi.retryNotify(id),
+    onSuccess: (n, id) => {
+      setNotice(`运行 #${id} 的通知已重新排队（${n.status || 'pending'}）`);
+      void queryClient.invalidateQueries({ queryKey: ['cd', 'run', id] });
+    },
+    onError: (e: Error) => setNotice(e.message),
+  });
+
   const columns: TableColumnsType<Run> = [
     { title: '运行', dataIndex: 'id', key: 'id', width: 80, render: (v: number) => `#${v}` },
     { title: '流水线', dataIndex: 'pipeline', key: 'pipeline', width: 130 },
@@ -436,9 +446,71 @@ export default function ReleasesPage() {
                 />
               )}
 
+              <Card
+                size="small"
+                title="通知投递"
+                extra={
+                  hasPermission(PERMISSIONS.cdReleaseCreate) &&
+                  detailQuery.data.run.notification &&
+                  (detailQuery.data.run.notification.status === 'failed' ||
+                    detailQuery.data.run.notification.status === 'pending') ? (
+                    <Button
+                      size="small"
+                      loading={retryNotify.isPending}
+                      onClick={() => retryNotify.mutate(detailQuery.data.run.id)}
+                    >
+                      重发通知
+                    </Button>
+                  ) : null
+                }
+              >
+                {(() => {
+                  const n = detailQuery.data.run.notification;
+                  if (!n) {
+                    return <Text type="secondary">这次运行没有发通知（未配置通知出口，或按流水线配置跳过）</Text>;
+                  }
+                  const meta: Record<string, { color: string; text: string }> = {
+                    sent: { color: 'green', text: '已发送' },
+                    failed: { color: 'red', text: '发送失败' },
+                    pending: { color: 'processing', text: '待投递' },
+                    skipped: { color: 'default', text: '已跳过' },
+                  };
+                  const view = meta[n.status] ?? { color: 'default', text: n.status };
+                  return (
+                    <Space direction="vertical" size={6} style={{ width: '100%' }}>
+                      <Space size={16} wrap>
+                        <span>
+                          <Text type="secondary">状态：</Text>
+                          <Tag color={view.color}>{view.text}</Tag>
+                        </span>
+                        <span>
+                          <Text type="secondary">渠道：</Text>
+                          <Text>{n.channel || '-'}</Text>
+                        </span>
+                        <span>
+                          <Text type="secondary">结果时间：</Text>
+                          <Text>{n.time || '-'}</Text>
+                        </span>
+                        {n.recordId ? (
+                          <span>
+                            <Text type="secondary">消息记录：</Text>
+                            <Text>#{n.recordId}</Text>
+                          </span>
+                        ) : null}
+                      </Space>
+                      {n.retryCount ? (
+                        <Text type="secondary" style={{ fontSize: 12 }}>
+                          消息中心已自动重试 {n.retryCount} 次
+                        </Text>
+                      ) : null}
+                      {n.error ? <Text type="danger" style={{ fontSize: 12 }}>{n.error}</Text> : null}
+                    </Space>
+                  );
+                })()}
+              </Card>
+
               <Card size="small" title="产物" extra={<Text type="secondary">本次运行留下的可核对凭据</Text>}>
-                {detailQuery.data.artifacts?.length ? (
-                  <Space direction="vertical" size={10} style={{ width: '100%' }}>
+                {detailQuery.data.artifacts?.length ? (                  <Space direction="vertical" size={10} style={{ width: '100%' }}>
                     {detailQuery.data.artifacts.map((a) => (
                       <div key={`${a.kind}-${a.name}`}>
                         <Space size={8} wrap>

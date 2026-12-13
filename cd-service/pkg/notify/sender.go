@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -56,18 +57,20 @@ func (s *Sender) Enabled() bool {
 }
 
 // Notify 让 sender 按模板渲染并投递，发送记录同时落在消息中心。
-func (s *Sender) Notify(ctx context.Context, m Message) (err error) {
+// 返回值带消息中心记录 id，用于把投递结果记到运行记录上（控制台「通知投递」）。
+func (s *Sender) Notify(ctx context.Context, m Message) (res Result, err error) {
 	if !s.Enabled() {
-		return nil
+		return Result{Status: "skipped"}, nil
 	}
 	defer func() {
 		if r := recover(); r != nil {
 			err = fmt.Errorf("通知发送异常：%v", r)
+			res = Result{Status: "failed", Channel: s.channel, Error: err.Error()}
 		}
 	}()
 	token, err := s.tokenOf(ctx)
 	if err != nil {
-		return err
+		return Result{Status: "failed", Channel: s.channel, Error: err.Error()}, err
 	}
 	body := map[string]any{
 		"recipient":    m.Recipient,
@@ -79,32 +82,142 @@ func (s *Sender) Notify(ctx context.Context, m Message) (err error) {
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return fmt.Errorf("构造通知报文失败：%w", err)
+		return Result{Status: "failed", Channel: s.channel, Error: err.Error()}, fmt.Errorf("构造通知报文失败：%w", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.baseURL+"/sender/messages", bytes.NewReader(raw))
 	if err != nil {
-		return fmt.Errorf("构造通知请求失败：%w", err)
+		return Result{Status: "failed", Channel: s.channel, Error: err.Error()}, fmt.Errorf("构造通知请求失败：%w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("X-Fa-Namespace-Code", s.namespace)
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("调用消息中心失败：%w", err)
+		return Result{Status: "failed", Channel: s.channel, Error: err.Error()}, fmt.Errorf("调用消息中心失败：%w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("消息中心返回 HTTP %d：%s", resp.StatusCode, truncate(string(payload), 200))
+		msg := fmt.Sprintf("消息中心返回 HTTP %d：%s", resp.StatusCode, truncate(string(payload), 200))
+		return Result{Status: "failed", Channel: s.channel, Error: msg}, errors.New(msg)
+	}
+	var record struct {
+		ID         string `json:"id"`
+		SendStatus string `json:"sendStatus"`
+		FailReason string `json:"failReason"`
+		LastError  string `json:"lastError"`
+		RetryCount int32  `json:"retryCount"`
+	}
+	out := Result{Status: "sent", Channel: s.channel}
+	if err := json.Unmarshal(payload, &record); err == nil {
+		if id, perr := strconv.ParseInt(strings.TrimSpace(record.ID), 10, 64); perr == nil {
+			out.RecordID = id
+		}
+		out.RetryCount = int(record.RetryCount)
+		if record.SendStatus == "failed" {
+			reason := record.FailReason
+			if reason == "" {
+				reason = record.LastError
+			}
+			return Result{Status: "failed", Channel: s.channel, RecordID: out.RecordID,
+				RetryCount: out.RetryCount, Error: "渠道投递失败：" + reason}, fmt.Errorf("渠道投递失败：%s", reason)
+		}
+	}
+	return out, nil
+}
+
+// Resend 让消息中心按发送记录 id 重投一次（记录已是 failed 终态时用）。
+// 返回重投后的记录状态，便于把最新的重试次数写回运行记录。
+func (s *Sender) Resend(ctx context.Context, recordID int64) (Result, error) {
+	if !s.Enabled() {
+		return Result{Status: "skipped"}, nil
+	}
+	if recordID <= 0 {
+		return Result{Status: "skipped", Channel: s.channel}, fmt.Errorf("没有可重发的发送记录")
+	}
+	token, err := s.tokenOf(ctx)
+	if err != nil {
+		return Result{Status: "failed", Channel: s.channel, RecordID: recordID, Error: err.Error()}, err
+	}
+	url := fmt.Sprintf("%s/sender/records/%d/resend", s.baseURL, recordID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+	if err != nil {
+		return Result{Status: "failed", Channel: s.channel, RecordID: recordID, Error: err.Error()}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Fa-Namespace-Code", s.namespace)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return Result{Status: "failed", Channel: s.channel, RecordID: recordID, Error: err.Error()}, fmt.Errorf("调用消息中心失败：%w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg := fmt.Sprintf("消息中心返回 HTTP %d：%s", resp.StatusCode, truncate(string(payload), 200))
+		return Result{Status: "failed", Channel: s.channel, RecordID: recordID, Error: msg}, errors.New(msg)
+	}
+	out := Result{Status: "pending", Channel: s.channel, RecordID: recordID}
+	var record struct {
+		SendStatus string `json:"sendStatus"`
+		FailReason string `json:"failReason"`
+		RetryCount int32  `json:"retryCount"`
+	}
+	if err := json.Unmarshal(payload, &record); err == nil {
+		out.RetryCount = int(record.RetryCount)
+		if record.SendStatus != "" {
+			out.Status = record.SendStatus
+		}
+	}
+	return out, nil
+}
+
+// Record 查询一条发送记录的当前状态（重发是异步的，需要回头确认最终结果）。
+func (s *Sender) Record(ctx context.Context, recordID int64) (Result, error) {
+	if !s.Enabled() || recordID <= 0 {
+		return Result{Status: "skipped", Channel: s.channel}, nil
+	}
+	token, err := s.tokenOf(ctx)
+	if err != nil {
+		return Result{Status: "failed", Channel: s.channel, RecordID: recordID, Error: err.Error()}, err
+	}
+	url := fmt.Sprintf("%s/sender/records/%d", s.baseURL, recordID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return Result{}, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Fa-Namespace-Code", s.namespace)
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return Result{}, fmt.Errorf("调用消息中心失败：%w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	payload, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return Result{}, fmt.Errorf("消息中心返回 HTTP %d：%s", resp.StatusCode, truncate(string(payload), 200))
 	}
 	var record struct {
 		SendStatus string `json:"sendStatus"`
 		FailReason string `json:"failReason"`
+		LastError  string `json:"lastError"`
+		RetryCount int32  `json:"retryCount"`
 	}
-	if err := json.Unmarshal(payload, &record); err == nil && record.SendStatus == "failed" {
-		return fmt.Errorf("渠道投递失败：%s", record.FailReason)
+	if err := json.Unmarshal(payload, &record); err != nil {
+		return Result{}, fmt.Errorf("解析发送记录失败：%w", err)
 	}
-	return nil
+	out := Result{
+		Status:     record.SendStatus,
+		Channel:    s.channel,
+		RecordID:   recordID,
+		RetryCount: int(record.RetryCount),
+	}
+	if record.SendStatus == "failed" {
+		out.Error = record.FailReason
+		if out.Error == "" {
+			out.Error = record.LastError
+		}
+	}
+	return out, nil
 }
 
 // tokenOf 返回可用的 access token，必要时用 AK/SK 换一枚。
