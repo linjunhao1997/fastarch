@@ -14,6 +14,7 @@ import { usePermissions } from '@/shared/hooks/permission-context';
 import { useSubmitLock } from '@/shared/hooks/useSubmitLock';
 import { MENU_ICONS } from '@/app/router';
 import type { Menu, MenuTreeNode } from '@/shared/types';
+import type { Permission } from '@/iam/types/authorization';
 import { ACTIONS, buildSuccessMessage } from '@/shared/types/copywriting';
 import { MENU_MODULE_CODES } from '@/shared/types/permissions';
 
@@ -71,13 +72,31 @@ export default function MenuManagementPage() {
   });
   const permissionQuery = useQuery({
     queryKey: ['permissions', 'all', getConsole()],
-    queryFn: () => permissionApi.list(1, 500),
+    // 权限列表按 100/页返回（服务端上限），单页会漏码：先翻完全部页，再按当前控制台筛选。
+    queryFn: async (): Promise<Permission[]> => {
+      const collected: Permission[] = [];
+      for (let page = 1; page <= 20; page += 1) {
+        const res = await permissionApi.list(page, 100);
+        collected.push(...res.permissions);
+        const totalPages = Number(res.page?.totalPages ?? 1);
+        if (page >= totalPages) break;
+      }
+      return collected;
+    },
   });
 
-  const permissionCodeOptions = useMemo(
-    () => (permissionQuery.data?.permissions ?? []).map((p) => ({ value: p.permissionCode })),
-    [permissionQuery.data],
-  );
+  // 只列当前控制台自己的权限码：sender 控制台不出现 iam.* / cd.* 等其它应用的码，
+  // 否则会把菜单绑定到本应用根本无法鉴权的码上。application 缺失时按码前缀兜底。
+  const permissionCodeOptions = useMemo(() => {
+    const consoleCode = getConsole();
+    return (permissionQuery.data ?? [])
+      .filter((p) => {
+        const owner = p.application?.code ?? p.permissionCode.split('.')[0];
+        return owner === consoleCode;
+      })
+      .map((p) => ({ value: p.permissionCode, label: `${p.permissionCode}（${p.name}）` }))
+      .sort((a, b) => a.value.localeCompare(b.value));
+  }, [permissionQuery.data]);
 
   /** 树展平：id → menu（父节点校验、回编辑缓存用） */
   const menuById = useMemo(() => {
