@@ -5,6 +5,8 @@
 FROM alpine:3.20
 
 RUN apk add --no-cache ca-certificates tzdata
+# 与 cd/sender/iam 一致固定本地时区，否则日志时间是 UTC，和业务数据差 8 小时。
+ENV TZ=Asia/Shanghai
 
 COPY bin/home-service-linux /usr/local/bin/home-service
 

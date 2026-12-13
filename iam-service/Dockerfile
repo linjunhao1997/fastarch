@@ -9,6 +9,9 @@
 FROM alpine:3.20
 
 RUN apk add --no-cache ca-certificates tzdata
+# 容器默认 UTC；日志/记录时间按本地时区（MySQL 是 +08:00），
+# 不固定时区会和 cd/sender 的日志差 8 小时，排查时对不上时间点。
+ENV TZ=Asia/Shanghai
 
 COPY bin/iam-service-linux /usr/local/bin/iam-service
 

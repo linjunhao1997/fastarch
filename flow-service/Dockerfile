@@ -7,6 +7,8 @@
 FROM alpine:3.20
 
 RUN apk add --no-cache ca-certificates tzdata
+# 与 cd/sender/iam 一致固定本地时区，否则任务/日志时间按 UTC 记，和业务数据差 8 小时。
+ENV TZ=Asia/Shanghai
 
 COPY bin/flow-service-linux /usr/local/bin/flow-service
 
