@@ -21,11 +21,14 @@ import (
 const _ = grpc.SupportPackageIsVersion7
 
 const (
-	MessageService_SendMessage_FullMethodName   = "/sender.v1.MessageService/SendMessage"
-	MessageService_GetMessage_FullMethodName    = "/sender.v1.MessageService/GetMessage"
-	MessageService_ListMessages_FullMethodName  = "/sender.v1.MessageService/ListMessages"
-	MessageService_DeleteMessage_FullMethodName = "/sender.v1.MessageService/DeleteMessage"
-	MessageService_ResendMessage_FullMethodName = "/sender.v1.MessageService/ResendMessage"
+	MessageService_SendMessage_FullMethodName       = "/sender.v1.MessageService/SendMessage"
+	MessageService_GetMessage_FullMethodName        = "/sender.v1.MessageService/GetMessage"
+	MessageService_ListMessages_FullMethodName      = "/sender.v1.MessageService/ListMessages"
+	MessageService_DeleteMessage_FullMethodName     = "/sender.v1.MessageService/DeleteMessage"
+	MessageService_ResendMessage_FullMethodName     = "/sender.v1.MessageService/ResendMessage"
+	MessageService_ListDeadLetters_FullMethodName   = "/sender.v1.MessageService/ListDeadLetters"
+	MessageService_RequeueDeadLetter_FullMethodName = "/sender.v1.MessageService/RequeueDeadLetter"
+	MessageService_DiscardDeadLetter_FullMethodName = "/sender.v1.MessageService/DiscardDeadLetter"
 )
 
 // MessageServiceClient is the client API for MessageService service.
@@ -43,6 +46,13 @@ type MessageServiceClient interface {
 	DeleteMessage(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// 手动重发：把终态失败的记录重新排队，重置重试次数（投递仍由后台 worker 执行）
 	ResendMessage(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*MessageRecord, error)
+	// 投递异常（死信）列表：worker 明确放弃的消息——重试耗尽、记录缺失、消息体非法。
+	// 投递是异步的，这些消息没有人在等，只有在这里留痕才不会凭空消失。
+	ListDeadLetters(ctx context.Context, in *ListDeadLettersRequest, opts ...grpc.CallOption) (*ListDeadLettersResponse, error)
+	// 重投一条异常：把关联记录重置为待发送并重新排队（关联记录已不存在时只能忽略）。
+	RequeueDeadLetter(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*DeadLetter, error)
+	// 忽略一条异常：确认不再重投，只留痕（状态置 discarded）。
+	DiscardDeadLetter(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*DeadLetter, error)
 }
 
 type messageServiceClient struct {
@@ -98,6 +108,33 @@ func (c *messageServiceClient) ResendMessage(ctx context.Context, in *common.Get
 	return out, nil
 }
 
+func (c *messageServiceClient) ListDeadLetters(ctx context.Context, in *ListDeadLettersRequest, opts ...grpc.CallOption) (*ListDeadLettersResponse, error) {
+	out := new(ListDeadLettersResponse)
+	err := c.cc.Invoke(ctx, MessageService_ListDeadLetters_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *messageServiceClient) RequeueDeadLetter(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*DeadLetter, error) {
+	out := new(DeadLetter)
+	err := c.cc.Invoke(ctx, MessageService_RequeueDeadLetter_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *messageServiceClient) DiscardDeadLetter(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*DeadLetter, error) {
+	out := new(DeadLetter)
+	err := c.cc.Invoke(ctx, MessageService_DiscardDeadLetter_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // MessageServiceServer is the server API for MessageService service.
 // All implementations should embed UnimplementedMessageServiceServer
 // for forward compatibility
@@ -113,6 +150,13 @@ type MessageServiceServer interface {
 	DeleteMessage(context.Context, *common.GetRequest) (*emptypb.Empty, error)
 	// 手动重发：把终态失败的记录重新排队，重置重试次数（投递仍由后台 worker 执行）
 	ResendMessage(context.Context, *common.GetRequest) (*MessageRecord, error)
+	// 投递异常（死信）列表：worker 明确放弃的消息——重试耗尽、记录缺失、消息体非法。
+	// 投递是异步的，这些消息没有人在等，只有在这里留痕才不会凭空消失。
+	ListDeadLetters(context.Context, *ListDeadLettersRequest) (*ListDeadLettersResponse, error)
+	// 重投一条异常：把关联记录重置为待发送并重新排队（关联记录已不存在时只能忽略）。
+	RequeueDeadLetter(context.Context, *common.GetRequest) (*DeadLetter, error)
+	// 忽略一条异常：确认不再重投，只留痕（状态置 discarded）。
+	DiscardDeadLetter(context.Context, *common.GetRequest) (*DeadLetter, error)
 }
 
 // UnimplementedMessageServiceServer should be embedded to have forward compatible implementations.
@@ -133,6 +177,15 @@ func (UnimplementedMessageServiceServer) DeleteMessage(context.Context, *common.
 }
 func (UnimplementedMessageServiceServer) ResendMessage(context.Context, *common.GetRequest) (*MessageRecord, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ResendMessage not implemented")
+}
+func (UnimplementedMessageServiceServer) ListDeadLetters(context.Context, *ListDeadLettersRequest) (*ListDeadLettersResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListDeadLetters not implemented")
+}
+func (UnimplementedMessageServiceServer) RequeueDeadLetter(context.Context, *common.GetRequest) (*DeadLetter, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RequeueDeadLetter not implemented")
+}
+func (UnimplementedMessageServiceServer) DiscardDeadLetter(context.Context, *common.GetRequest) (*DeadLetter, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DiscardDeadLetter not implemented")
 }
 
 // UnsafeMessageServiceServer may be embedded to opt out of forward compatibility for this service.
@@ -236,6 +289,60 @@ func _MessageService_ResendMessage_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _MessageService_ListDeadLetters_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListDeadLettersRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MessageServiceServer).ListDeadLetters(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MessageService_ListDeadLetters_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MessageServiceServer).ListDeadLetters(ctx, req.(*ListDeadLettersRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MessageService_RequeueDeadLetter_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(common.GetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MessageServiceServer).RequeueDeadLetter(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MessageService_RequeueDeadLetter_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MessageServiceServer).RequeueDeadLetter(ctx, req.(*common.GetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MessageService_DiscardDeadLetter_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(common.GetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MessageServiceServer).DiscardDeadLetter(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MessageService_DiscardDeadLetter_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MessageServiceServer).DiscardDeadLetter(ctx, req.(*common.GetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // MessageService_ServiceDesc is the grpc.ServiceDesc for MessageService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -262,6 +369,18 @@ var MessageService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ResendMessage",
 			Handler:    _MessageService_ResendMessage_Handler,
+		},
+		{
+			MethodName: "ListDeadLetters",
+			Handler:    _MessageService_ListDeadLetters_Handler,
+		},
+		{
+			MethodName: "RequeueDeadLetter",
+			Handler:    _MessageService_RequeueDeadLetter_Handler,
+		},
+		{
+			MethodName: "DiscardDeadLetter",
+			Handler:    _MessageService_DiscardDeadLetter_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

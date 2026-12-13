@@ -13,6 +13,7 @@ const HomePage = lazy(() => import('@/app/HomePage'));
 const RecordListPage = lazy(() => import('@/sender/pages/RecordListPage'));
 const TemplateManagementPage = lazy(() => import('@/sender/pages/TemplateManagementPage'));
 const ChannelsPage = lazy(() => import('@/sender/pages/ChannelsPage'));
+const DeadLetterPage = lazy(() => import('@/sender/pages/DeadLetterPage'));
 const MenuManagementPage = lazy(() => import('@/shared/pages/MenuManagementPage'));
 const DictManagementPage = lazy(() => import('@/shared/pages/DictManagementPage'));
 
@@ -50,6 +51,12 @@ export const senderRoutes: RouteObject[] = [
     path: 'channels',
     handle: { breadcrumb: '发送渠道', permission: PERMISSIONS.senderChannelList },
     element: withSuspense(<ChannelsPage />),
+  },
+  {
+    // 路由段与菜单路径 /sender/dead-letters 对齐（ADR 0007：菜单路径精确匹配路由表）
+    path: 'dead-letters',
+    handle: { breadcrumb: '投递异常', permission: PERMISSIONS.senderDeadLetterList },
+    element: withSuspense(<DeadLetterPage />),
   },
   ...senderManagementRoutes,
 ];

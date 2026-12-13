@@ -6,8 +6,11 @@ import { request } from '@/shared/api/request';
 import type {
   CreateChannelRequest,
   CreateTemplateRequest,
+  DeadLetter,
   ListChannelsParams,
   ListChannelsResponse,
+  ListDeadLettersParams,
+  ListDeadLettersResponse,
   ListMessagesParams,
   ListMessagesResponse,
   ListTemplatesParams,
@@ -78,4 +81,16 @@ export const channelApi = {
   update: (id: string, data: UpdateChannelRequest) =>
     request<void>(`/sender/channels/${id}`, { method: 'PATCH', body: data }),
   delete: (id: string) => request<void>(`/sender/channels/${id}`, { method: 'DELETE' }),
+};
+
+/** 投递异常（死信）：异步投递里唯一能兜住「消息没人再管」的地方 */
+export const deadLetterApi = {
+  list: ({ currentPage = 1, pageSize = 10, keyword = '', status = '', reason = '' }: ListDeadLettersParams = {}) =>
+    request<ListDeadLettersResponse>(
+      buildListUrl('/sender/dead-letters', currentPage, pageSize, keyword, { status, reason }),
+    ),
+  /** 重投：把关联记录重置为待发送并重新排队（关联记录已删时只允许忽略） */
+  requeue: (id: string) => request<DeadLetter>(`/sender/dead-letters/${id}/requeue`, { method: 'POST' }),
+  /** 忽略：确认不再重投，只留痕 */
+  discard: (id: string) => request<DeadLetter>(`/sender/dead-letters/${id}/discard`, { method: 'POST' }),
 };

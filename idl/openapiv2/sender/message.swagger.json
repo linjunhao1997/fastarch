@@ -16,6 +16,148 @@
     "application/json"
   ],
   "paths": {
+    "/sender/dead-letters": {
+      "get": {
+        "summary": "投递异常（死信）列表：worker 明确放弃的消息——重试耗尽、记录缺失、消息体非法。\n投递是异步的，这些消息没有人在等，只有在这里留痕才不会凭空消失。",
+        "operationId": "MessageService_ListDeadLetters",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1ListDeadLettersResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "currentPage",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "required": false,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "keyword",
+            "description": "模糊匹配接收对象/模板",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "status",
+            "description": "new / requeued / discarded",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "reason",
+            "description": "retry_exhausted / record_missing / payload_invalid",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "MessageService"
+        ]
+      }
+    },
+    "/sender/dead-letters/{id}/discard": {
+      "post": {
+        "summary": "忽略一条异常：确认不再重投，只留痕（状态置 discarded）。",
+        "operationId": "MessageService_DiscardDeadLetter",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1DeadLetter"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "title": "按 id 查询/操作的通用请求（Get/Update/Delete 等跨资源复用）"
+            }
+          }
+        ],
+        "tags": [
+          "MessageService"
+        ]
+      }
+    },
+    "/sender/dead-letters/{id}/requeue": {
+      "post": {
+        "summary": "重投一条异常：把关联记录重置为待发送并重新排队（关联记录已不存在时只能忽略）。",
+        "operationId": "MessageService_RequeueDeadLetter",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1DeadLetter"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "format": "int64"
+          },
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "type": "object",
+              "title": "按 id 查询/操作的通用请求（Get/Update/Delete 等跨资源复用）"
+            }
+          }
+        ],
+        "tags": [
+          "MessageService"
+        ]
+      }
+    },
     "/sender/messages": {
       "post": {
         "summary": "发送消息：生成发送记录并模拟投递（pending→sent）",
@@ -293,6 +435,75 @@
         }
       },
       "title": "单渠道投递结果：一次发送（同 dedupe_key）按模板绑定渠道广播时，每个渠道各留一条记录，\n列表按组展示，组内每个渠道的独立状态由该结构承载。"
+    },
+    "v1DeadLetter": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "recordId": {
+          "type": "string",
+          "title": "关联发送记录；消息体非法或记录已删时为空"
+        },
+        "reason": {
+          "type": "string",
+          "title": "retry_exhausted / record_missing / payload_invalid"
+        },
+        "error": {
+          "type": "string",
+          "title": "放弃原因（最近一次投递错误）"
+        },
+        "payload": {
+          "type": "string",
+          "title": "原始队列消息体（仅 payload_invalid 有价值）"
+        },
+        "status": {
+          "type": "string",
+          "title": "new / requeued / discarded"
+        },
+        "retryCount": {
+          "type": "integer",
+          "format": "int32",
+          "title": "进入异常前已自动重试次数"
+        },
+        "channel": {
+          "type": "string",
+          "title": "关联记录的渠道（便于一眼看出坏在哪条通道）"
+        },
+        "recipient": {
+          "type": "string",
+          "title": "关联记录的接收对象"
+        },
+        "templateCode": {
+          "type": "string",
+          "title": "关联记录所用模板"
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "投递异常（死信）：一次「投递层放弃」的留痕，不是业务消息本身。"
+    },
+    "v1ListDeadLettersResponse": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "$ref": "#/definitions/v1Page"
+        },
+        "deadLetters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1DeadLetter"
+          }
+        }
+      }
     },
     "v1ListMessagesResponse": {
       "type": "object",
