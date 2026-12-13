@@ -22,9 +22,20 @@ type Message struct {
 	DedupeKey string
 }
 
+// Result 是一次通知投递的结果快照，用来落在运行记录上（控制台「通知投递」）。
+type Result struct {
+	// Status：pending / sent / failed；空表示没发（未配置通知）
+	Status   string
+	Channel  string
+	RecordID int64
+	Error    string
+	// RetryCount 是消息中心已自动重试的次数（sender 返回时带）。
+	RetryCount int
+}
+
 // Notifier 是通知出口；实现必须自带超时。
 type Notifier interface {
-	Notify(ctx context.Context, m Message) error
+	Notify(ctx context.Context, m Message) (Result, error)
 }
 
 // Templates 是两条发布通知使用的模板 code（sender 里由迁移/控制台建好）。

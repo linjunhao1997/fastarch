@@ -28,6 +28,7 @@ import type {
   ListWorkloadsResponse,
   Namespace,
   Node,
+  Notification,
   Pipeline,
   PipelineInput,
   Pod,
@@ -368,6 +369,8 @@ export const releaseApi = {
     request<void>(`/cd/runs/${id}/reject`, { method: 'POST', body: { comment } }),
   // retry 只对 failed 的运行开放：从失败阶段续跑，已完成阶段不重做。
   retry: (id: number) => request<Run>(`/cd/runs/${id}/retry`, { method: 'POST' }),
+  // retryNotify 重发本次运行的通知（按运行上记的消息中心记录 id 触发重投）。
+  retryNotify: (id: number) => request<Notification>(`/cd/runs/${id}/notify/retry`, { method: 'POST' }),
   rollback: (environment: string, comment = '') =>
     request<Run>(`/cd/environments/${enc(environment)}/rollback`, {
       method: 'POST',

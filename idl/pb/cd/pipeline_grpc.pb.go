@@ -32,6 +32,7 @@ const (
 	ReleaseService_RejectRun_FullMethodName          = "/cd.v1.ReleaseService/RejectRun"
 	ReleaseService_RetryRun_FullMethodName           = "/cd.v1.ReleaseService/RetryRun"
 	ReleaseService_Rollback_FullMethodName           = "/cd.v1.ReleaseService/Rollback"
+	ReleaseService_RetryNotify_FullMethodName        = "/cd.v1.ReleaseService/RetryNotify"
 	ReleaseService_ListWebhookEvents_FullMethodName  = "/cd.v1.ReleaseService/ListWebhookEvents"
 	ReleaseService_GetReleaseOverview_FullMethodName = "/cd.v1.ReleaseService/GetReleaseOverview"
 	ReleaseService_ListGitRepos_FullMethodName       = "/cd.v1.ReleaseService/ListGitRepos"
@@ -60,6 +61,8 @@ type ReleaseServiceClient interface {
 	RetryRun(ctx context.Context, in *RetryRunRequest, opts ...grpc.CallOption) (*Run, error)
 	// 回滚到环境的上一个版本（生成一条 kind=rollback 的运行记录）。
 	Rollback(ctx context.Context, in *RollbackRequest, opts ...grpc.CallOption) (*Run, error)
+	// 重发本次运行的通知：按 run 上记的 sender 记录 id 触发消息中心重投，只对失败/卡住的通知有意义。
+	RetryNotify(ctx context.Context, in *GetRunRequest, opts ...grpc.CallOption) (*Notification, error)
 	ListWebhookEvents(ctx context.Context, in *ListWebhookEventsRequest, opts ...grpc.CallOption) (*ListWebhookEventsResponse, error)
 	// 发布总览：流水线/环境计数与待审批数，供控制台首屏卡片。
 	GetReleaseOverview(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*ReleaseOverview, error)
@@ -185,6 +188,15 @@ func (c *releaseServiceClient) Rollback(ctx context.Context, in *RollbackRequest
 	return out, nil
 }
 
+func (c *releaseServiceClient) RetryNotify(ctx context.Context, in *GetRunRequest, opts ...grpc.CallOption) (*Notification, error) {
+	out := new(Notification)
+	err := c.cc.Invoke(ctx, ReleaseService_RetryNotify_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *releaseServiceClient) ListWebhookEvents(ctx context.Context, in *ListWebhookEventsRequest, opts ...grpc.CallOption) (*ListWebhookEventsResponse, error) {
 	out := new(ListWebhookEventsResponse)
 	err := c.cc.Invoke(ctx, ReleaseService_ListWebhookEvents_FullMethodName, in, out, opts...)
@@ -243,6 +255,8 @@ type ReleaseServiceServer interface {
 	RetryRun(context.Context, *RetryRunRequest) (*Run, error)
 	// 回滚到环境的上一个版本（生成一条 kind=rollback 的运行记录）。
 	Rollback(context.Context, *RollbackRequest) (*Run, error)
+	// 重发本次运行的通知：按 run 上记的 sender 记录 id 触发消息中心重投，只对失败/卡住的通知有意义。
+	RetryNotify(context.Context, *GetRunRequest) (*Notification, error)
 	ListWebhookEvents(context.Context, *ListWebhookEventsRequest) (*ListWebhookEventsResponse, error)
 	// 发布总览：流水线/环境计数与待审批数，供控制台首屏卡片。
 	GetReleaseOverview(context.Context, *emptypb.Empty) (*ReleaseOverview, error)
@@ -291,6 +305,9 @@ func (UnimplementedReleaseServiceServer) RetryRun(context.Context, *RetryRunRequ
 }
 func (UnimplementedReleaseServiceServer) Rollback(context.Context, *RollbackRequest) (*Run, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method Rollback not implemented")
+}
+func (UnimplementedReleaseServiceServer) RetryNotify(context.Context, *GetRunRequest) (*Notification, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RetryNotify not implemented")
 }
 func (UnimplementedReleaseServiceServer) ListWebhookEvents(context.Context, *ListWebhookEventsRequest) (*ListWebhookEventsResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListWebhookEvents not implemented")
@@ -532,6 +549,24 @@ func _ReleaseService_Rollback_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _ReleaseService_RetryNotify_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetRunRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ReleaseServiceServer).RetryNotify(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ReleaseService_RetryNotify_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ReleaseServiceServer).RetryNotify(ctx, req.(*GetRunRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _ReleaseService_ListWebhookEvents_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListWebhookEventsRequest)
 	if err := dec(in); err != nil {
@@ -658,6 +693,10 @@ var ReleaseService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Rollback",
 			Handler:    _ReleaseService_Rollback_Handler,
+		},
+		{
+			MethodName: "RetryNotify",
+			Handler:    _ReleaseService_RetryNotify_Handler,
 		},
 		{
 			MethodName: "ListWebhookEvents",

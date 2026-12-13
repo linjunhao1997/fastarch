@@ -534,11 +534,11 @@ type fakeNotifier struct {
 	calls []notify.Message
 }
 
-func (f *fakeNotifier) Notify(_ context.Context, m notify.Message) error {
+func (f *fakeNotifier) Notify(_ context.Context, m notify.Message) (notify.Result, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls = append(f.calls, m)
-	return nil
+	return notify.Result{Status: "sent", Channel: "feishu", RecordID: int64(len(f.calls))}, nil
 }
 
 func (f *fakeNotifier) snapshot() []notify.Message {

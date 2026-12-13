@@ -97,6 +97,13 @@ service ReleaseService {
     };
   }
 
+  // 重发本次运行的通知：按 run 上记的 sender 记录 id 触发消息中心重投，只对失败/卡住的通知有意义。
+  rpc RetryNotify(GetRunRequest) returns (Notification) {
+    option (google.api.http) = {
+      post: "/cd/runs/{id}/notify/retry"
+    };
+  }
+
   rpc ListWebhookEvents(ListWebhookEventsRequest) returns (ListWebhookEventsResponse) {
     option (google.api.http) = {
       get: "/cd/webhook-events"
@@ -261,6 +268,22 @@ message Run {
   // Git 引用（分支/标签）与实际构建的提交 SHA。
   string source_ref = 14;
   string commit_sha = 15;
+  // 本次运行的通知投递结果（消息中心 sender 记录的快照）。
+  Notification notification = 16;
+}
+
+// Notification 是一次运行的通知投递结果。
+// 状态：pending（已提交待投递）/ sent / failed / skipped（没配通知或按配置跳过）。
+message Notification {
+  string status = 1;
+  // 投递渠道 code（消息中心「发送渠道」里的那条）
+  string channel = 2;
+  // 消息中心的发送记录 id；重发时按它触发
+  int64 record_id = 3;
+  string error = 4;
+  string time = 5;
+  // 消息中心已自动重试的次数（失败时便于判断是不是重试耗尽）
+  int32 retry_count = 6;
 }
 
 message Approval {
