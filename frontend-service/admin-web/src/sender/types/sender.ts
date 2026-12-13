@@ -120,6 +120,43 @@ export interface ListMessagesResponse {
   records: MessageRecord[];
 }
 
+/**
+ * 投递异常（死信）：投递层「主动放弃」一条消息时的留痕。
+ * 跟发送记录的区别是——发送记录回答「发到哪一步」，异常回答「没人再管了」。
+ */
+export interface DeadLetter {
+  id: string;
+  /** 关联发送记录；消息体非法或记录已删时为空 */
+  recordId?: string;
+  /** retry_exhausted / record_missing / payload_invalid / channel_unavailable */
+  reason: string;
+  /** 放弃原因（最近一次投递错误） */
+  error?: string;
+  /** 原始队列消息体（仅消息体非法时有价值） */
+  payload?: string;
+  /** new / requeued / discarded（字典 dead_status） */
+  status: string;
+  retryCount?: number;
+  channel?: string;
+  recipient?: string;
+  templateCode?: string;
+  createTime: string;
+  updateTime: string;
+}
+
+export interface ListDeadLettersParams {
+  currentPage?: number;
+  pageSize?: number;
+  keyword?: string;
+  status?: string;
+  reason?: string;
+}
+
+export interface ListDeadLettersResponse {
+  page: import('@/shared/api/request').Page;
+  deadLetters: DeadLetter[];
+}
+
 /** 消息模板（MessageTemplate） */
 export interface MessageTemplate {
   id: string;

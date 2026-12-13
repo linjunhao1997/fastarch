@@ -182,7 +182,13 @@ func (s *MessageService) Deliver(ctx context.Context, recordID int64) (int, erro
 		Where(model.MessageRecordColumnId, recordID).
 		Where(model.MessageRecordColumnIsDeleted, false).
 		First(&rec).Error; err != nil {
-		// 记录不存在或已删除：重试没有意义。
+		// 记录不存在或已删除：重试没有意义，但不能只写一行日志——
+		// 队列里残留的脏消息要在控制台留痕，否则谁也不知道它来过。
+		s.RecordDead(ctx, dispatch.DeadMessage{
+			RecordID: recordID,
+			Reason:   model.DeadReasonRecordMissing,
+			Error:    "队列中的发送记录不存在或已删除",
+		})
 		return -1, nil
 	}
 	if rec.SendStatus == model.SendStatusSent {
@@ -256,6 +262,11 @@ func (s *MessageService) markFailure(ctx context.Context, rec model.MessageRecor
 		}).Error; err != nil {
 		return -1, err
 	}
+	// 自动重试到这里就没有下一次了：落一条异常，控制台上能看见、能一键重投。
+	if tier < 0 {
+		rec.RetryCount = retry
+		s.recordDeadOfRecord(ctx, rec, model.DeadReasonRetryExhausted, msg)
+	}
 	return tier, cause
 }
 
@@ -272,7 +283,7 @@ func auditOf(rec model.MessageRecord) string {
 func (s *MessageService) markFailed(ctx context.Context, rec model.MessageRecord, reason string) error {
 	msg := clipString(reason, 500)
 	slog.Warn("deliver message terminal", "domain", "sender-service", "record_id", rec.Id, "error", msg)
-	return s.db.WithContext(ctx).Model(&model.MessageRecord{}).
+	if err := s.db.WithContext(ctx).Model(&model.MessageRecord{}).
 		Where(model.MessageRecordColumnId, rec.Id).
 		Updates(map[string]any{
 			model.MessageRecordColumnSendStatus:  model.SendStatusFailed,
@@ -282,7 +293,12 @@ func (s *MessageService) markFailed(ctx context.Context, rec model.MessageRecord
 			model.MessageRecordColumnVersion:     rec.Version + 1,
 			model.MessageRecordColumnUpdatedBy:   auditOf(rec),
 			model.MessageRecordColumnUpdateTime:  time.Now(),
-		}).Error
+		}).Error; err != nil {
+		return err
+	}
+	// 渠道不可用属于「改配置前不可能成功」：记录停在 failed，同时进异常台账等人处理。
+	s.recordDeadOfRecord(ctx, rec, model.DeadReasonChannelUnavailable, msg)
+	return nil
 }
 
 // DueRecordIDs 找出「该发但队列里没有」的记录：补偿扫描用。

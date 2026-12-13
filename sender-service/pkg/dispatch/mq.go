@@ -40,6 +40,32 @@ type Handler interface {
 	DueRecordIDs(ctx context.Context, limit int) ([]int64, error)
 }
 
+// DeadMessage 是一条「投递层放弃」的消息：连 recordID 都取不出来，
+// 或者业务方明确不再重试，只有业务侧留痕才不会凭空消失。
+type DeadMessage struct {
+	RecordID int64
+	Reason   string
+	Error    string
+	Payload  string
+}
+
+// DeadRecorder 是可选能力，不塞进 Handler 是为了不让已有实现被迫改造。
+type DeadRecorder interface {
+	RecordDead(ctx context.Context, m DeadMessage) error
+}
+
+// recordDead 尽力留痕：留痕本身失败只记日志，不能让毒消息堵住队列。
+func recordDead(ctx context.Context, h Handler, m DeadMessage) {
+	r, ok := h.(DeadRecorder)
+	if !ok {
+		slog.Warn("sender worker has no dead letter recorder", "reason", m.Reason)
+		return
+	}
+	if err := r.RecordDead(ctx, m); err != nil {
+		slog.Error("sender worker record dead letter failed", "reason", m.Reason, "error", err)
+	}
+}
+
 // Client 持有连接与队列拓扑；publish 用 confirm 模式，确保 broker 真的收下了。
 type Client struct {
 	cfg Config
@@ -271,7 +297,14 @@ func (cs *Consumer) consumeOnce(ctx context.Context, h Handler) error {
 func (cs *Consumer) handleOne(ctx context.Context, h Handler, d amqp.Delivery) {
 	var p payload
 	if err := json.Unmarshal(d.Body, &p); err != nil {
+		// 消息体都不是约定格式：这条消息永远不会成功，ack 掉之前先留痕，
+		// 否则控制台上什么都看不到（这正是「死信可见」要补的洞）。
 		slog.Warn("sender worker bad payload", "error", err)
+		recordDead(ctx, h, DeadMessage{
+			Reason:  "payload_invalid",
+			Error:   err.Error(),
+			Payload: clipPayload(d.Body),
+		})
 		_ = d.Ack(false)
 		return
 	}
@@ -341,3 +374,12 @@ func DelayOf(tier int) time.Duration {
 
 // Tiers 返回退避梯度长度。
 func Tiers() int { return len(retryDelays) }
+
+// clipPayload 截断原始消息体：留证据用，别让一条脏消息把表撑爆。
+func clipPayload(b []byte) string {
+	const max = 2000
+	if len(b) <= max {
+		return string(b)
+	}
+	return string(b[:max]) + "…(truncated)"
+}

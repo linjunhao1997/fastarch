@@ -10,6 +10,11 @@ var methodPermissions = map[string][]string{
 	"/sender.v1.MessageService/ListMessages":  {"sender.record.list"},
 	"/sender.v1.MessageService/DeleteMessage": {"sender.record.delete"},
 
+	// 投递异常（死信）：看得见才谈得上兜底；重投沿用 send 语义，但独立成码便于只给运维看。
+	"/sender.v1.MessageService/ListDeadLetters":   {"sender.deadletter.list"},
+	"/sender.v1.MessageService/RequeueDeadLetter": {"sender.deadletter.requeue"},
+	"/sender.v1.MessageService/DiscardDeadLetter": {"sender.deadletter.discard"},
+
 	"/sender.v1.ChannelService/CreateChannel": {"sender.channel.create"},
 	"/sender.v1.ChannelService/GetChannel":    {"sender.channel.get"},
 	"/sender.v1.ChannelService/ListChannels":  {"sender.channel.list"},

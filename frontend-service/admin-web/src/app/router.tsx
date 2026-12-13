@@ -20,6 +20,7 @@ import {
   QuestionCircleOutlined,
   RocketOutlined,
   SafetyOutlined,
+  WarningOutlined,
   SecurityScanOutlined,
   SendOutlined,
   TeamOutlined,
@@ -276,6 +277,7 @@ export const MENU_ICONS: Record<string, ReactNode> = {
   FileTextOutlined: <FileTextOutlined />,
   MessageOutlined: <MessageOutlined />,
   SendOutlined: <SendOutlined />,
+  WarningOutlined: <WarningOutlined />,
 RocketOutlined: <RocketOutlined />,
 HistoryOutlined: <HistoryOutlined />,
 };

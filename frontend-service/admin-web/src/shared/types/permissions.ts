@@ -59,6 +59,10 @@ export const PERMISSIONS = {
   senderRecordGet: 'sender.record.get',
   senderRecordList: 'sender.record.list',
   senderRecordDelete: 'sender.record.delete',
+// 投递异常（死信）：重投/忽略单独成码，便于只给运维开
+senderDeadLetterList: 'sender.deadletter.list',
+senderDeadLetterRequeue: 'sender.deadletter.requeue',
+senderDeadLetterDiscard: 'sender.deadletter.discard',
   senderTemplateCreate: 'sender.template.create',
   senderTemplateGet: 'sender.template.get',
   senderTemplateList: 'sender.template.list',
