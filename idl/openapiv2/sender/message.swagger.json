@@ -51,7 +51,7 @@
     },
     "/sender/records": {
       "get": {
-        "summary": "发送记录分页列表：keyword 模糊匹配接收对象/模板名",
+        "summary": "发送记录分页列表：keyword 模糊匹配接收对象/模板名；\n分页单位是「消息组」——同一 dedupe_key 的多渠道记录折叠成一条，渠道明细见 channel_results。",
         "operationId": "MessageService_ListMessages",
         "responses": {
           "200": {
@@ -90,7 +90,14 @@
           },
           {
             "name": "sendStatus",
-            "description": "可选状态过滤",
+            "description": "可选状态过滤（命中组内任一渠道即返回整组）",
+            "in": "query",
+            "required": false,
+            "type": "string"
+          },
+          {
+            "name": "channel",
+            "description": "可选渠道过滤（渠道 code，命中组内该渠道即返回整组）",
             "in": "query",
             "required": false,
             "type": "string"
@@ -257,6 +264,36 @@
       },
       "title": "应用展示摘要（跨服务通用，只读回传；仅含展示字段，不含 app_id/密钥等机器字段）。\n用于让列表/详情直接渲染\"归属应用\"，避免前端二次查询应用目录。"
     },
+    "v1ChannelDelivery": {
+      "type": "object",
+      "properties": {
+        "recordId": {
+          "type": "string",
+          "title": "该渠道对应的发送记录 id（重发/删除按它操作）"
+        },
+        "channel": {
+          "type": "string",
+          "title": "渠道 code"
+        },
+        "sendStatus": {
+          "type": "string",
+          "title": "pending / retrying / sent / failed"
+        },
+        "retryCount": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "lastError": {
+          "type": "string",
+          "title": "最近一次失败原因（成功后也保留，便于排查历史抖动）"
+        },
+        "updateTime": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "单渠道投递结果：一次发送（同 dedupe_key）按模板绑定渠道广播时，每个渠道各留一条记录，\n列表按组展示，组内每个渠道的独立状态由该结构承载。"
+    },
     "v1ListMessagesResponse": {
       "type": "object",
       "properties": {
@@ -292,7 +329,7 @@
         },
         "sendStatus": {
           "type": "string",
-          "title": "pending / sent / failed（字典 send_status）"
+          "title": "pending / retrying / sent / failed（字典 send_status）"
         },
         "version": {
           "type": "string",
@@ -329,6 +366,14 @@
         "lastError": {
           "type": "string",
           "title": "最近一次失败原因（重试成功后也保留，便于排查历史抖动）"
+        },
+        "channelResults": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1ChannelDelivery"
+          },
+          "title": "列表聚合视图：同一 dedupe_key 下各渠道的投递明细（单渠道记录时只有一项）。\n主字段（channel/send_status/retry_count…）保留组内最新一条记录的值，便于排序与兼容旧调用方。"
         }
       },
       "title": "发送记录（落库实体，业务型模型）"

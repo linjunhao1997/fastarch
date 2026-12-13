@@ -4,6 +4,18 @@
  */
 import type { ApplicationSummary } from '@/shared/types';
 
+/** 单渠道投递结果：一次发送（同 dedupe_key）广播到多个渠道时，每个渠道各有一条记录 */
+export interface ChannelDelivery {
+  /** 该渠道对应的发送记录 id（重发/删除按它操作） */
+  recordId: string;
+  channel: string;
+  /** pending / retrying / sent / failed */
+  sendStatus: string;
+  retryCount?: number;
+  lastError?: string;
+  updateTime: string;
+}
+
 /** 发送记录（MessageRecord） */
 export interface MessageRecord {
   id: string;
@@ -19,6 +31,8 @@ export interface MessageRecord {
   retryCount?: number;
   /** 最近一次失败原因（成功后也保留） */
   lastError?: string;
+  /** 列表聚合视图：同一 dedupe_key 下各渠道的投递明细（单渠道时只有一项） */
+  channelResults?: ChannelDelivery[];
   /** 归属应用摘要（服务端配置回填，sender 应用） */
   application?: ApplicationSummary;
   version: string;
@@ -98,6 +112,7 @@ export interface ListMessagesParams {
   pageSize?: number;
   keyword?: string;
   sendStatus?: string;
+  channel?: string;
 }
 
 export interface ListMessagesResponse {

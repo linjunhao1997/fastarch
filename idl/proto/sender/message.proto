@@ -31,7 +31,8 @@ service MessageService {
     };
   }
 
-  // 发送记录分页列表：keyword 模糊匹配接收对象/模板名
+  // 发送记录分页列表：keyword 模糊匹配接收对象/模板名；
+  // 分页单位是「消息组」——同一 dedupe_key 的多渠道记录折叠成一条，渠道明细见 channel_results。
   rpc ListMessages(ListMessagesRequest) returns (ListMessagesResponse) {
     option (google.api.http) = {
       get: "/sender/records"
@@ -67,6 +68,17 @@ message SendMessageRequest {
   string dedupe_key = 6;
 }
 
+// 单渠道投递结果：一次发送（同 dedupe_key）按模板绑定渠道广播时，每个渠道各留一条记录，
+// 列表按组展示，组内每个渠道的独立状态由该结构承载。
+message ChannelDelivery {
+  string record_id = 1;    // 该渠道对应的发送记录 id（重发/删除按它操作）
+  string channel = 2;      // 渠道 code
+  string send_status = 3;  // pending / retrying / sent / failed
+  int32 retry_count = 4;
+  string last_error = 5;   // 最近一次失败原因（成功后也保留，便于排查历史抖动）
+  google.protobuf.Timestamp update_time = 6;
+}
+
 // 发送记录（落库实体，业务型模型）
 message MessageRecord {
   string id = 1;
@@ -74,7 +86,7 @@ message MessageRecord {
   string template_code = 3;
   string content = 4;
   string channel = 5;
-  string send_status = 6;  // pending / sent / failed（字典 send_status）
+  string send_status = 6;  // pending / retrying / sent / failed（字典 send_status）
   int64 version = 7;
   // 审计字段（只读回传，由服务端注入；请求消息不含此类字段，宪法 XII）
   string created_by = 8;
@@ -89,13 +101,17 @@ message MessageRecord {
   int32 retry_count = 14;
   // 最近一次失败原因（重试成功后也保留，便于排查历史抖动）
   string last_error = 15;
+  // 列表聚合视图：同一 dedupe_key 下各渠道的投递明细（单渠道记录时只有一项）。
+  // 主字段（channel/send_status/retry_count…）保留组内最新一条记录的值，便于排序与兼容旧调用方。
+  repeated ChannelDelivery channel_results = 16;
 }
 
 message ListMessagesRequest {
   int64 current_page = 1;
   int64 page_size = 2;
   string keyword = 3;
-  string send_status = 4;  // 可选状态过滤
+  string send_status = 4;  // 可选状态过滤（命中组内任一渠道即返回整组）
+  string channel = 5;      // 可选渠道过滤（渠道 code，命中组内该渠道即返回整组）
 }
 
 message ListMessagesResponse {

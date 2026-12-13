@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -180,38 +181,154 @@ func (s *MessageService) GetMessage(ctx context.Context, req *common_v1.GetReque
 	return s.messageRecordToPb(ctx, record), nil
 }
 
+// groupKeyExpr 是发送记录的分组键：一次发送广播到 N 个渠道时，dedupe_key 落库形如
+// "<业务键>:<渠道>"（见 dedupeOf），分组要把尾部渠道后缀去掉才折叠成一条；
+// 无 dedupe_key 的手工发送用 'rec:<id>' 各自成组，避免被并成一条。
+// 拼接/截取函数分方言（MySQL CONCAT/CHAR_LENGTH/LEFT，SQLite ||/length/substr，单测跑内存 SQLite）。
+func groupKeyExpr(db *gorm.DB) string {
+	dedupe := model.MessageRecordColumnDedupeKey
+	id := model.MessageRecordColumnId
+	channel := model.MessageRecordColumnChannel
+	if db != nil && db.Dialector != nil && db.Dialector.Name() == "sqlite" {
+		return fmt.Sprintf(
+			"CASE WHEN %s IS NULL OR %s = '' THEN 'rec:' || %s "+
+				"WHEN %s LIKE '%%:' || %s THEN substr(%s, 1, length(%s) - length(%s) - 1) "+
+				"ELSE %s END",
+			dedupe, dedupe, id, dedupe, channel, dedupe, dedupe, channel, dedupe)
+	}
+	return fmt.Sprintf(
+		"CASE WHEN %s IS NULL OR %s = '' THEN CONCAT('rec:', %s) "+
+			"WHEN %s LIKE CONCAT('%%:', %s) THEN LEFT(%s, CHAR_LENGTH(%s) - CHAR_LENGTH(%s) - 1) "+
+			"ELSE %s END",
+		dedupe, dedupe, id, dedupe, channel, dedupe, dedupe, channel, dedupe)
+}
+
+// groupKeyOf 用与 groupKeyExpr 相同的规则在 Go 侧算组键，用于把明细记录分桶。
+func groupKeyOf(record model.MessageRecord) string {
+	if record.DedupeKey == nil || *record.DedupeKey == "" {
+		return fmt.Sprintf("rec:%d", record.Id)
+	}
+	suffix := ":" + record.Channel
+	if record.Channel != "" && strings.HasSuffix(*record.DedupeKey, suffix) &&
+		len(*record.DedupeKey) > len(suffix) {
+		return strings.TrimSuffix(*record.DedupeKey, suffix)
+	}
+	return *record.DedupeKey
+}
+
 // ListMessages 发送记录分页列表（限当前数据命名空间，过滤已删除）。
+//
+// 按「消息组」分页：一次发布通知广播到 N 个渠道就是 N 条记录，逐条平铺会让人以为发了 N 次消息，
+// 这里以 groupKeyExpr（业务幂等键，去掉尾部渠道后缀）为组键分页，组内各渠道状态回填到 channel_results。
+// 状态/渠道过滤命中组内任一记录即返回整组（便于「只看失败」时不丢同组其它渠道）。
 func (s *MessageService) ListMessages(ctx context.Context, req *sender_v1.ListMessagesRequest) (*sender_v1.ListMessagesResponse, error) {
 	limit, offset := limitAndOffset(req.CurrentPage, req.PageSize)
 	nsId := dataNamespaceId(ctx, 1)
-	build := func() *gorm.DB {
-		q := s.db.WithContext(ctx).Model(&model.MessageRecord{}).
-			Where(model.MessageRecordColumnNamespaceId, nsId).
-			Where(model.MessageRecordColumnIsDeleted, false)
-		if keyword := strings.TrimSpace(req.Keyword); keyword != "" {
-			like := "%" + keyword + "%"
-			q = q.Where("("+model.MessageRecordColumnRecipient+" LIKE ? OR "+model.MessageRecordColumnTemplateCode+" LIKE ?)", like, like)
-		}
-		if req.SendStatus != "" {
-			q = q.Where(model.MessageRecordColumnSendStatus, req.SendStatus)
-		}
-		return q
+
+	conditions := []string{
+		model.MessageRecordColumnNamespaceId + " = ?",
+		model.MessageRecordColumnIsDeleted + " = 0",
 	}
+	args := []any{nsId}
+	if keyword := strings.TrimSpace(req.Keyword); keyword != "" {
+		like := "%" + keyword + "%"
+		conditions = append(conditions, "("+model.MessageRecordColumnRecipient+" LIKE ? OR "+model.MessageRecordColumnTemplateCode+" LIKE ?)")
+		args = append(args, like, like)
+	}
+	if req.SendStatus != "" {
+		conditions = append(conditions, model.MessageRecordColumnSendStatus+" = ?")
+		args = append(args, req.SendStatus)
+	}
+	if req.Channel != "" {
+		conditions = append(conditions, model.MessageRecordColumnChannel+" = ?")
+		args = append(args, req.Channel)
+	}
+	whereSQL := strings.Join(conditions, " AND ")
+	// 无 dedupe_key 的手工发送各自成组，用 id 兜底，避免被并成一条。
+	groupExpr := groupKeyExpr(s.db)
+	table := (&model.MessageRecord{}).TableName()
+
 	var total int64
-	if err := build().Count(&total).Error; err != nil {
+	countSQL := fmt.Sprintf("SELECT COUNT(*) FROM (SELECT 1 FROM `%s` WHERE %s GROUP BY %s) AS grouped", table, whereSQL, groupExpr)
+	if err := s.db.WithContext(ctx).Raw(countSQL, args...).Scan(&total).Error; err != nil {
 		return nil, err
 	}
+
+	// 每组取 MAX(id) 作为代表行（id 单调递增，等于组内最新那条）。
+	var reps []struct {
+		RepId int64 `gorm:"column:rep_id"`
+	}
+	groupSQL := fmt.Sprintf("SELECT MAX(%s) AS rep_id FROM `%s` WHERE %s GROUP BY %s ORDER BY rep_id DESC LIMIT ? OFFSET ?",
+		model.MessageRecordColumnId, table, whereSQL, groupExpr)
+	if err := s.db.WithContext(ctx).Raw(groupSQL, append(args, limit, offset)...).Scan(&reps).Error; err != nil {
+		return nil, err
+	}
+	if len(reps) == 0 {
+		return &sender_v1.ListMessagesResponse{Page: pageOf(req.CurrentPage, req.PageSize, total)}, nil
+	}
+	repIDs := make([]int64, 0, len(reps))
+	for _, rep := range reps {
+		repIDs = append(repIDs, rep.RepId)
+	}
+
 	var records []model.MessageRecord
-	if err := build().
+	if err := s.db.WithContext(ctx).Model(&model.MessageRecord{}).
 		Select(model.MessageRecordFields).
-		Order(model.MessageRecordColumnCreateTime + " DESC").
-		Limit(limit).Offset(offset).
+		Where(model.MessageRecordColumnId+" IN ?", repIDs).
+		Order(model.MessageRecordColumnId + " DESC").
 		Find(&records).Error; err != nil {
 		return nil, err
 	}
+
+	// 组内明细一次查回：不受上面的状态/渠道/关键字过滤影响，组展示要看全部渠道。
+	// 注意组键和 dedupe_key 不是一回事（前者去了尾部渠道后缀），必须按组键表达式匹配。
+	keys := make([]string, 0, len(records))
+	seen := make(map[string]struct{}, len(records))
+	for _, record := range records {
+		key := groupKeyOf(record)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		keys = append(keys, key)
+	}
+	details := make(map[string][]model.MessageRecord, len(keys))
+	if len(keys) > 0 {
+		var all []model.MessageRecord
+		if err := s.db.WithContext(ctx).Model(&model.MessageRecord{}).
+			Select(model.MessageRecordFields).
+			Where(model.MessageRecordColumnNamespaceId+" = ?", nsId).
+			Where(model.MessageRecordColumnIsDeleted+" = false").
+			Where("("+groupExpr+") IN ?", keys).
+			Order(model.MessageRecordColumnId + " ASC").
+			Find(&all).Error; err != nil {
+			return nil, err
+		}
+		for _, record := range all {
+			key := groupKeyOf(record)
+			details[key] = append(details[key], record)
+		}
+	}
+
 	list := make([]*sender_v1.MessageRecord, 0, len(records))
-	for _, r := range records {
-		list = append(list, s.messageRecordToPb(ctx, r))
+	for _, record := range records {
+		pb := s.messageRecordToPb(ctx, record)
+		group := []model.MessageRecord{record}
+		if items, ok := details[groupKeyOf(record)]; ok && len(items) > 0 {
+			group = items
+		}
+		pb.ChannelResults = make([]*sender_v1.ChannelDelivery, 0, len(group))
+		for _, item := range group {
+			pb.ChannelResults = append(pb.ChannelResults, &sender_v1.ChannelDelivery{
+				RecordId:   toString(item.Id),
+				Channel:    item.Channel,
+				SendStatus: item.SendStatus,
+				RetryCount: int32(item.RetryCount),
+				LastError:  item.LastError,
+				UpdateTime: timestamppb.New(item.UpdateTime),
+			})
+		}
+		list = append(list, pb)
 	}
 	return &sender_v1.ListMessagesResponse{
 		Page:    pageOf(req.CurrentPage, req.PageSize, total),
