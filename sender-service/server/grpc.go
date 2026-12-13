@@ -26,6 +26,10 @@ const errorDomain = "sender-service"
 // RunGrpcServer 组装 sender-service 的 gRPC 服务：迁移、DB、判权客户端、
 // 拦截器链、服务注册后阻塞运行，ctx 取消时优雅退出。
 func RunGrpcServer(ctx context.Context, cfg *conf.Config) error {
+	// broker 口令走 Secret 注入，这里把 sender.mq.url 里的占位符展开。
+	if err := cfg.ExpandMQURL(); err != nil {
+		return err
+	}
 	// 表创建与种子由内嵌迁移承担，失败 fail-fast。
 	if err := migration.Run(cfg.Database.DSN); err != nil {
 		return fmt.Errorf("run migrations: %w", err)
