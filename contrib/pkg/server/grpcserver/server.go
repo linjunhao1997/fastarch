@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/linjunhao1997/idl/lib/grpclib"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 )
 
@@ -96,6 +97,9 @@ func New(addr string, opts ...Option) (*Server, error) {
 		)
 	}
 	serverOpts = append(serverOpts, o.serverOptions...)
+	// OTel StatsHandler 统一给每个 RPC 建 span：沿用网关传来的 W3C traceparent，
+	// 并把服务端这一跳的 span 上报；未初始化 TracerProvider 时退化为 noop。
+	serverOpts = append(serverOpts, grpc.StatsHandler(otelgrpc.NewServerHandler()))
 
 	lis := o.listener
 	if lis == nil {

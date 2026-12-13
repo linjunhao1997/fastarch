@@ -91,6 +91,9 @@ spec:
           imagePullPolicy: IfNotPresent
           args: ["-c", "/etc/cd/config.yaml"]
           env:
+            # 链路追踪：OTLP/HTTP 上报宿主机 Jaeger（kind 节点经 docker 网关 172.17.0.1 访问）。
+            - name: FASTARCH_OTEL_ENDPOINT
+              value: "172.17.0.1:4318"
             - name: MYSQL_PASSWORD
               valueFrom:
                 secretKeyRef:

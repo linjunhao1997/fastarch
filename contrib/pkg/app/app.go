@@ -16,9 +16,13 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
+	"strconv"
+	"strings"
 	"syscall"
+	"time"
 
 	"github.com/linjunhao1997/contrib/pkg/config"
+	"github.com/linjunhao1997/contrib/pkg/obs"
 	"github.com/spf13/cobra"
 )
 
@@ -101,6 +105,11 @@ func New[T any](serviceName string, opts ...Option) *App[T] {
 
 // AddCommand 注册一个子命令。run 在信号感知 context 中执行，
 // 收到 SIGINT/SIGTERM 时 context 取消（再次收到信号则恢复默认行为直接终止进程）。
+//
+// 命令启动时统一初始化 tracing（W3C traceparent + OTLP 上报）：
+// 端点由环境变量 FASTARCH_OTEL_ENDPOINT 指定（如 172.17.0.1:4318），
+// 采样比例由 FASTARCH_OTEL_SAMPLE_RATIO 指定（0-1，缺省全采样）。
+// 初始化失败只告警不阻断启动——可观测性不能成为业务可用性的单点。
 func (a *App[T]) AddCommand(use, short string, run RunFunc[T]) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   use,
@@ -112,11 +121,36 @@ func (a *App[T]) AddCommand(use, short string, run RunFunc[T]) *cobra.Command {
 				<-ctx.Done()
 				stop() // 第二次信号恢复默认行为（直接终止）
 			}()
+
+			shutdown, err := obs.Setup(ctx, obs.Options{
+				ServiceName: a.name,
+				Endpoint:    os.Getenv("FASTARCH_OTEL_ENDPOINT"),
+				SampleRatio: sampleRatio(os.Getenv("FASTARCH_OTEL_SAMPLE_RATIO")),
+			})
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "tracing disabled: %s\n", err)
+			} else {
+				defer func() {
+					shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					defer cancel()
+					_ = shutdown(shutdownCtx)
+				}()
+			}
+
 			return run(ctx, a.cfg)
 		},
 	}
 	a.root.AddCommand(cmd)
 	return cmd
+}
+
+// sampleRatio 解析采样比例；非法或越界返回 0（Setup 按全采样处理）。
+func sampleRatio(raw string) float64 {
+	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || v <= 0 || v > 1 {
+		return 0
+	}
+	return v
 }
 
 // Command 返回底层 cobra 根命令，用于添加自定义 flag/命令等逃生场景。

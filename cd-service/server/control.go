@@ -11,6 +11,7 @@ import (
 	"github.com/linjunhao1997/contrib/pkg/server/grpcserver"
 	"github.com/linjunhao1997/contrib/pkg/server/httpserver"
 	cd_v1 "github.com/linjunhao1997/idl/pb/cd"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -130,6 +131,8 @@ func RunControlHttpServer(ctx context.Context, cp *ControlPlane) error {
 	dialOptions := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultServiceConfig(`{"loadBalancingPolicy": "round_robin"}`),
+		// 网关到服务的这一跳把 traceparent 注入 metadata，保证同一条 trace。
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 	}
 	mux := httpserver.NewMux()
 
@@ -162,5 +165,5 @@ func RunControlHttpServer(ctx context.Context, cp *ControlPlane) error {
 		root.Handle("/api/webhooks/git/", NewWebhookHandler(cp.Release))
 	}
 
-	return httpserver.Run(ctx, cp.Config.Http.AddrWithPort(), root)
+	return httpserver.Run(ctx, cp.Config.Http.AddrWithPort(), httpserver.TraceMiddleware("cd-gateway")(root))
 }

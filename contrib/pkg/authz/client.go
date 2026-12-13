@@ -4,6 +4,7 @@ import (
 	"context"
 
 	iam_v1 "github.com/linjunhao1997/idl/pb/iam"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/metadata"
@@ -27,6 +28,8 @@ func New(iamAddr string) (*Client, error) {
 	conn, err := grpc.NewClient(iamAddr,
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultServiceConfig(`{"loadBalancingPolicy": "round_robin"}`),
+		// 判权调用也带上 traceparent，IAM 侧能看到这条链的下游 span。
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 	)
 	if err != nil {
 		return nil, err

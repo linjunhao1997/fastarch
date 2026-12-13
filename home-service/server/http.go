@@ -7,6 +7,7 @@ import (
 
 	"github.com/linjunhao1997/contrib/pkg/server/httpserver"
 	home_v1 "github.com/linjunhao1997/idl/pb/home"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -45,6 +46,8 @@ func RunHttpServer(ctx context.Context, cfg *conf.Config) error {
 	dialOptions := []grpc.DialOption{
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultServiceConfig(`{"loadBalancingPolicy": "round_robin"}`),
+		// 网关到服务的这一跳把 traceparent 注入 metadata，保证同一条 trace。
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
 	}
 	mux := httpserver.NewMux()
 
@@ -56,5 +59,6 @@ func RunHttpServer(ctx context.Context, cfg *conf.Config) error {
 		return fmt.Errorf("register menu service handler: %w", err)
 	}
 
-	return httpserver.Run(ctx, cfg.Http.AddrWithPort(), RequireLogin(mux))
+	// 网关是 trace 起点：统一生成/沿用 W3C traceparent，并在响应头回写。
+	return httpserver.Run(ctx, cfg.Http.AddrWithPort(), httpserver.TraceMiddleware("home-gateway")(RequireLogin(mux)))
 }

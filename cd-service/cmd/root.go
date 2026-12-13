@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"os/signal"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/linjunhao1997/contrib/pkg/obs"
 	"github.com/spf13/cobra"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
@@ -77,6 +79,7 @@ func newGrpcCmd() *cobra.Command {
 			defer closeDeps(dep)
 			ctx, stop := signalContext()
 			defer stop()
+			defer setupTracing(ctx)()
 			return server.RunControlGrpcServer(ctx, cp)
 		},
 	}
@@ -103,6 +106,7 @@ func newHTTPCmd() *cobra.Command {
 			}
 			ctx, stop := signalContext()
 			defer stop()
+			defer setupTracing(ctx)()
 			return server.RunControlHttpServer(ctx, cp)
 		},
 	}
@@ -239,6 +243,25 @@ func signalContext() (context.Context, func()) {
 	return ctx, stop
 }
 
+// setupTracing 初始化 OTel（W3C traceparent + OTLP 上报），返回冲刷并关闭的函数。
+// 端点由 FASTARCH_OTEL_ENDPOINT 指定；未配置时只生成 span 不上报。
+// 失败只告警，不影响发布链路启动。
+func setupTracing(ctx context.Context) func() {
+	shutdown, err := obs.Setup(ctx, obs.Options{
+		ServiceName: "cd-service",
+		Endpoint:    os.Getenv("FASTARCH_OTEL_ENDPOINT"),
+	})
+	if err != nil {
+		log.Printf("WARN tracing disabled: %v", err)
+		return func() {}
+	}
+	return func() {
+		flushCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = shutdown(flushCtx)
+	}
+}
+
 // runServe 同时启动两个监听：管控面 gRPC、管控面 gateway（含 Webhook 接收）。
 func runServe(path string) error {
 	d, err := bootstrap(path)
@@ -254,6 +277,7 @@ func runServe(path string) error {
 
 	ctx, stop := signalContext()
 	defer stop()
+	defer setupTracing(ctx)()
 
 	errCh := make(chan error, 2)
 	go func() {
