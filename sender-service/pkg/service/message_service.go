@@ -51,18 +51,29 @@ func (s *MessageService) SendMessage(ctx context.Context, req *sender_v1.SendMes
 
 	templateCode := strings.TrimSpace(req.TemplateCode)
 	content := req.Content
+	var templateChannels []string
 	if templateCode != "" {
-		rendered, err := s.renderByTemplate(ctx, nsId, templateCode, req.Variables)
+		rendered, channels, err := s.renderByTemplate(ctx, nsId, templateCode, req.Variables)
 		if err != nil {
 			return nil, err
 		}
 		content = rendered
+		templateChannels = channels
 	}
 	if strings.TrimSpace(content) == "" {
 		return nil, status.Error(codes.InvalidArgument, "消息内容为空：请直接给 content，或提供 template_code + variables")
 	}
 
 	channelCode := strings.TrimSpace(req.Channel)
+	// 模板绑了渠道：不指定就用第一个（优先级最高的），指定了必须在内，避免模板被发到没授权的出口。
+	if len(templateChannels) > 0 {
+		if channelCode == "" {
+			channelCode = templateChannels[0]
+		} else if !containsString(templateChannels, channelCode) {
+			return nil, status.Errorf(codes.InvalidArgument,
+				"渠道 %s 不在模板可用渠道内（可用：%s）", channelCode, strings.Join(templateChannels, "、"))
+		}
+	}
 	if channelCode == "" {
 		channelCode = model.ChannelTypeTest
 	}
@@ -94,7 +105,7 @@ func (s *MessageService) SendMessage(ctx context.Context, req *sender_v1.SendMes
 	if err != nil {
 		return nil, err
 	}
-	if found && (ch.Type == model.ChannelTypeWebhook || ch.Type == model.ChannelTypeIm) {
+	if _, deliverable := model.DeliverableChannelTypes[ch.Type]; found && deliverable {
 		if derr := deliverWebhook(ctx, ch, content, req.Recipient); derr != nil {
 			status, failReason = model.SendStatusFailed, clipString(derr.Error(), 500)
 		}
@@ -123,8 +134,9 @@ func (s *MessageService) SendMessage(ctx context.Context, req *sender_v1.SendMes
 	return s.messageRecordToPb(ctx, record), nil
 }
 
-// renderByTemplate 读模板并按 variables 渲染，缺变量直接报错，避免发出半截内容。
-func (s *MessageService) renderByTemplate(ctx context.Context, nsId int64, code string, vars map[string]string) (string, error) {
+// renderByTemplate 读模板并按 variables 渲染，同时带出模板绑定的渠道（按优先级）。
+// 缺变量直接报错，避免发出半截内容。
+func (s *MessageService) renderByTemplate(ctx context.Context, nsId int64, code string, vars map[string]string) (string, []string, error) {
 	var tpl model.MessageTemplate
 	err := s.db.WithContext(ctx).
 		Select(model.MessageTemplateFields).
@@ -133,9 +145,27 @@ func (s *MessageService) renderByTemplate(ctx context.Context, nsId int64, code 
 		Where(model.MessageTemplateColumnIsDeleted, false).
 		First(&tpl).Error
 	if err != nil {
-		return "", translateNotFound(err, ErrTemplateNotFound)
+		return "", nil, translateNotFound(err, ErrTemplateNotFound)
 	}
-	return renderTemplate(tpl.Content, vars)
+	rendered, err := renderTemplate(tpl.Content, vars)
+	if err != nil {
+		return "", nil, err
+	}
+	channels, err := templateChannelsOf(s.db, ctx, []int64{tpl.Id})
+	if err != nil {
+		return "", nil, err
+	}
+	return rendered, channels[tpl.Id], nil
+}
+
+// containsString 判断 codes 里是否含 target（渠道数量很少，线性查找足够）。
+func containsString(codes []string, target string) bool {
+	for _, c := range codes {
+		if c == target {
+			return true
+		}
+	}
+	return false
 }
 
 // findChannelByCode 按 code 找启用中的渠道；历史字典值（email/sms/im/test）视为「模拟投递」不查库。

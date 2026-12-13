@@ -108,6 +108,8 @@ export interface MessageTemplate {
   name: string;
   content: string;
   remark: string;
+  /** 可用渠道 code，顺序即优先级；空表示未绑定（历史模板） */
+  channels?: string[];
   /** 归属应用摘要（服务端配置回填，sender 应用） */
   application?: ApplicationSummary;
   version: string;
@@ -122,6 +124,8 @@ export interface CreateTemplateRequest {
   name: string;
   content: string;
   remark?: string;
+  /** 多选渠道 code，顺序即优先级 */
+  channels?: string[];
 }
 
 export interface UpdateTemplateRequest {
@@ -130,6 +134,8 @@ export interface UpdateTemplateRequest {
   name?: string;
   content?: string;
   remark?: string;
+  /** 传了即整体覆盖；不传则保留原绑定 */
+  channels?: string[];
   version: string;
 }
 

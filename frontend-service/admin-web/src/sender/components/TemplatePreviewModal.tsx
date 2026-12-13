@@ -54,18 +54,31 @@ export function TemplatePreviewModal({ open, template, canSend, onClose }: Templ
   );
   const missing = variables.filter((name) => !values[name]?.trim());
 
+  // 模板绑了渠道就只能发到绑定的那几个（顺序即优先级）；历史模板没绑定则允许全部 + test。
+  const boundChannels = useMemo(() => template?.channels ?? [], [template?.channels]);
+  const channelOptions = useMemo(() => {
+    if (boundChannels.length > 0) {
+      return boundChannels.map((code) => {
+        const hit = channels.find((c) => c.code === code);
+        return { value: code, label: hit ? `${hit.name}（${code}）` : `${code}（已停用或不存在）` };
+      });
+    }
+    return [
+      { value: 'test', label: 'test（仅留痕，不真实投递）' },
+      ...channels.map((c) => ({ value: c.code, label: `${c.name}（${c.code}）` })),
+    ];
+  }, [boundChannels, channels]);
+
   useEffect(() => {
     if (!open) return;
     setRecipient('');
     setValues({});
-    setChannel('test');
+    setChannel(boundChannels[0] ?? 'test');
     let alive = true;
     channelApi.list({ currentPage: 1, pageSize: 100 })
       .then((res) => {
         if (!alive) return;
-        const enabled = (res.channels ?? []).filter((c) => c.enabled);
-        setChannels(enabled);
-        if (enabled.length > 0) setChannel(enabled[0].code);
+        setChannels((res.channels ?? []).filter((c) => c.enabled));
       })
       .catch(() => setChannels([]));
     return () => { alive = false; };
@@ -145,11 +158,13 @@ export function TemplatePreviewModal({ open, template, canSend, onClose }: Templ
                 style={{ width: '100%' }}
                 value={channel}
                 onChange={setChannel}
-                options={[
-                  { value: 'test', label: 'test（仅留痕，不真实投递）' },
-                  ...channels.map((c) => ({ value: c.code, label: `${c.name}（${c.code}）` })),
-                ]}
+                options={channelOptions}
               />
+              {boundChannels.length > 0 ? (
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  该模板只允许发往已绑定的渠道，可在模板「编辑」里调整。
+                </Text>
+              ) : null}
               <Space.Compact style={{ width: '100%' }}>
                 <Input
                   value={recipient}

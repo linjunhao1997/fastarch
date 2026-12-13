@@ -47,7 +47,8 @@ func (s *ChannelService) CreateChannel(ctx context.Context, req *sender_v1.Creat
 	if typ == "" {
 		return nil, status.Errorf(codes.InvalidArgument, "渠道类型不支持：%s", req.Type)
 	}
-	if typ == model.ChannelTypeWebhook && strings.TrimSpace(req.WebhookUrl) == "" {
+	if (typ == model.ChannelTypeWebhook || typ == model.ChannelTypeFeishu || typ == model.ChannelTypeIm) &&
+		strings.TrimSpace(req.WebhookUrl) == "" {
 		return nil, status.Error(codes.InvalidArgument, "webhook 类型必须填写投递地址")
 	}
 	now := time.Now()
@@ -240,6 +241,8 @@ func normalizeChannelType(t string) string {
 	switch strings.TrimSpace(strings.ToLower(t)) {
 	case "":
 		return model.ChannelTypeWebhook
+	case model.ChannelTypeFeishu:
+		return model.ChannelTypeFeishu
 	case model.ChannelTypeWebhook:
 		return model.ChannelTypeWebhook
 	case model.ChannelTypeEmail:
