@@ -607,6 +607,48 @@ func (c *Client) DeletePod(ctx context.Context, namespace, name string) error {
 	return c.cs.CoreV1().Pods(namespace).Delete(ctx, name, metav1.DeleteOptions{})
 }
 
+// PodIssues 汇总工作负载下 Pod 的异常原因，供发布失败时把「健康检查不通」
+// 还原成可读的根因（镜像拉不下来、容器起不来、探针不过等）。
+// 没有异常时返回空串。
+func (c *Client) PodIssues(ctx context.Context, namespace, workload string) string {
+	list, err := c.cs.CoreV1().Pods(namespace).List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return ""
+	}
+	var lines []string
+	for _, item := range list.Items {
+		if workload != "" && !strings.HasPrefix(item.Name, workload+"-") && item.Labels["app"] != workload {
+			continue
+		}
+		for _, cs := range item.Status.ContainerStatuses {
+			if cs.State.Waiting != nil && cs.State.Waiting.Reason != "" {
+				lines = append(lines, fmt.Sprintf("Pod %s 容器 %s 等待中：%s（%s）",
+					item.Name, cs.Name, cs.State.Waiting.Reason, strings.TrimSpace(cs.State.Waiting.Message)))
+				continue
+			}
+			if cs.State.Terminated != nil && cs.State.Terminated.ExitCode != 0 {
+				lines = append(lines, fmt.Sprintf("Pod %s 容器 %s 已退出：exit=%d %s",
+					item.Name, cs.Name, cs.State.Terminated.ExitCode, strings.TrimSpace(cs.State.Terminated.Reason)))
+				continue
+			}
+			if !cs.Ready && cs.State.Running != nil {
+				lines = append(lines, fmt.Sprintf("Pod %s 容器 %s 运行中但未就绪（重启 %d 次）",
+					item.Name, cs.Name, cs.RestartCount))
+			}
+		}
+		if len(item.Status.ContainerStatuses) == 0 && item.Status.Phase != "Running" {
+			lines = append(lines, fmt.Sprintf("Pod %s 阶段 %s %s", item.Name, item.Status.Phase, item.Status.Reason))
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	if len(lines) > 3 {
+		lines = lines[:3]
+	}
+	return strings.Join(lines, "；")
+}
+
 // PodLogs 打开 Pod 日志流。
 func (c *Client) PodLogs(ctx context.Context, namespace, name, container string, tail int, timestamps, follow bool) (io.ReadCloser, error) {
 	opts := &corev1.PodLogOptions{Container: container, Follow: follow, Timestamps: timestamps}
