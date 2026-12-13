@@ -40,9 +40,12 @@ data:
       application_name: "消息中心"
       iam_addr: "iam.fastarch-platform.svc.cluster.local:9090"
       # 投递队列：留空则退回「接口内同步投递」。
+      # broker 跑在宿主 docker（~/fastarch-data 的 rabbitmq 服务），和 MySQL/Redis 一样
+      # 通过 172.17.0.1 接入——不跟着 kind 集群重建而消失。
+      # 账号密码走 rabbitmq-secret 注入，这里只放占位符，避免把口令写进仓库。
       # prefix 按栈区分（这里 dev，test 栈用 fastarch_test），两栈共用一个 broker 不串消息。
       mq:
-        url: "amqp://fastarch:fastarch@rabbitmq.fastarch-platform.svc.cluster.local:5672/"
+        url: "amqp://${RABBITMQ_USER}:${RABBITMQ_PASSWORD}@172.17.0.1:5672/"
         prefix: "fastarch_dev"
         max_retry: 4
         prefetch: 10
@@ -76,6 +79,8 @@ spec:
           envFrom:
             - secretRef:
                 name: iam-secrets
+            - secretRef:
+                name: rabbitmq-secret
           ports:
             - name: grpc
               containerPort: 9091

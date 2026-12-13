@@ -24,3 +24,10 @@ sender:
   application_name: "消息中心"
   # IAM gRPC 地址：入站判权透传 JWT 调 CheckPermission（统一登录不再需要服务账号 AK/SK）
   iam_addr: "127.0.0.1:9090"
+  # 本地要跑投递队列时打开（broker 在 WSL docker 里，见 ~/fastarch-data/docker-compose.yml）：
+  # 不配置 mq 时接口内同步投递，本地调试不需要 broker。
+  # mq:
+  #   url: "amqp://fastarch:fastarch@127.0.0.1:5672/"
+  #   prefix: "fastarch_local"
+  #   max_retry: 4
+  #   prefetch: 10

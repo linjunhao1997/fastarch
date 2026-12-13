@@ -1,6 +1,8 @@
 package conf
 
 import (
+	"fmt"
+	"os"
 	"strings"
 
 	"github.com/linjunhao1997/contrib/pkg/config"
@@ -48,4 +50,28 @@ type MQ struct {
 // Enabled 表示启用了队列路径。
 func (m MQ) Enabled() bool {
 	return strings.TrimSpace(m.URL) != ""
+}
+
+// ExpandMQURL 展开 sender.mq.url 里的 ${VAR} / $VAR 占位符。
+//
+// 通用段的 database.dsn 由 contrib 统一展开，mq.url 是 sender 特有的，在这里补一次，
+// 这样 broker 口令可以走 Secret 注入而不必写进仓库。变量缺失直接报错——否则会拼出
+// amqp://fastarch:@host 这种半截地址，启动后只得到含糊的认证失败。
+func (c *Config) ExpandMQURL() error {
+	if !strings.Contains(c.Sender.MQ.URL, "$") {
+		return nil
+	}
+	var missing []string
+	expanded := os.Expand(c.Sender.MQ.URL, func(key string) string {
+		if value := os.Getenv(key); value != "" {
+			return value
+		}
+		missing = append(missing, key)
+		return ""
+	})
+	if len(missing) > 0 {
+		return fmt.Errorf("sender.mq.url 缺少环境变量：%s", strings.Join(missing, "、"))
+	}
+	c.Sender.MQ.URL = expanded
+	return nil
 }
