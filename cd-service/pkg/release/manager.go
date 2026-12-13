@@ -116,6 +116,20 @@ func (m *Manager) envLock(code string) *sync.Mutex {
 	return l
 }
 
+// tryLockWithin 在 wait 时间内反复尝试拿锁，拿不到返回 false（调用方据此回「环境正忙」）。
+func tryLockWithin(l *sync.Mutex, wait time.Duration) bool {
+	deadline := time.Now().Add(wait)
+	for {
+		if l.TryLock() {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 func (m *Manager) recoverInterrupted() {
 	now := time.Now()
 	m.failInterruptedStages(now)
@@ -408,35 +422,8 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 	})
 
 	// 阶段 3：推送镜像。配了仓库才推，没配也要留一条 skipped 阶段，时间线才完整。
-	m.beginStage(runID, model.StagePush, logs)
-	if reg := m.cfg.Control.Registry; reg.Enabled() {
-		pusher, ok := m.runner.(runner.Pusher)
-		if !ok {
-			m.failRun(runID, model.StagePush, logs.String(),
-				fmt.Errorf("当前运行时（runtime.cli=%s）不支持推送镜像，但已配置 control.registry.url", m.cfg.Runtime.CLI), e, false)
-			return
-		}
-		pushCtx, pushCancel := context.WithTimeout(context.Background(), timeout)
-		pushLog, err := pusher.Push(pushCtx, runner.PushSpec{
-			Image: image, Username: reg.Username, Password: reg.Password,
-		})
-		pushCancel()
-		appendLog(logs, pushLog)
-		if err != nil {
-			m.failRun(runID, model.StagePush, logs.String(), fmt.Errorf("推送镜像失败：%w", err), e, false)
-			return
-		}
-		digest, size := m.imageDigest(context.Background(), image)
-		m.upsertArtifact(runID, model.StagePush, model.ArtifactKindImage, "image", image, digest, size,
-			map[string]any{"registry": reg.URL, "project": reg.Project})
-		m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
-			"image": image, "digest": digest, "size_bytes": size,
-		})
-	} else {
-		appendLog(logs, "[push] 未配置 control.registry.url，跳过推送\n")
-		m.endStageWithOutputs(runID, model.StageStatusSkipped, "", logs.String(), map[string]any{
-			"skipped": true, "reason": "control.registry.url 未配置",
-		})
+	if !m.pushImage(runID, p, e, image, logs) {
+		return
 	}
 	m.saveLog(runID, logs.String())
 
@@ -481,21 +468,31 @@ func (m *Manager) deployAndVerify(runID int64, p model.Pipeline, e model.Environ
 	})
 
 	m.beginStage(runID, model.StageVerify, logs)
+	if !m.verifyStage(runID, p, e, version, image, logs) {
+		return
+	}
+	m.completeRun(runID, p, e, version, image, logs.String())
+}
+
+// verifyStage 执行健康检查阶段；返回 false 表示已失败（failRun 已写状态）。
+// 抽出来让「从健康检查重试」只重跑检查，不把已经部署好的工作负载再重建一次。
+func (m *Manager) verifyStage(runID int64, p model.Pipeline, e model.Environment, version, image string, logs *strings.Builder) bool {
 	verify := m.verifySpec(p, e)
-	err = m.runner.Verify(context.Background(), verify)
+	err := m.runner.Verify(context.Background(), verify)
 	appendLog(logs, fmt.Sprintf("[verify] GET %s\n", verify.URL))
 	m.upsertArtifact(runID, model.StageVerify, model.ArtifactKindEndpoint, "health",
 		verify.URL, "", 0, map[string]any{"ok": err == nil, "error": errText(err)})
 	if err != nil {
+		deploySpec := m.deploySpec(p, e, version, image)
 		err = m.withWorkloadDiagnosis(err, deploySpec.Namespace, deploySpec.ContainerName, logs)
 		m.failRun(runID, model.StageVerify, logs.String(), err, e, true)
-		return
+		return false
 	}
 	appendLog(logs, fmt.Sprintf("[verify] 健康检查通过：%s\n", verify.URL))
 	m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
 		"url": verify.URL, "ok": true,
 	})
-	m.completeRun(runID, p, e, version, image, logs.String())
+	return true
 }
 
 // errText 把错误压成产物里的一行说明，nil 时为空串。
@@ -504,6 +501,151 @@ func errText(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+// pushImage 执行推送阶段并落产物；返回 false 表示已失败（failRun 已写状态）。
+// 抽出来是为了让「从推送阶段重试」复用同一段逻辑，而不是照抄一份。
+func (m *Manager) pushImage(runID int64, p model.Pipeline, e model.Environment, image string, logs *strings.Builder) bool {
+	m.beginStage(runID, model.StagePush, logs)
+	reg := m.cfg.Control.Registry
+	if !reg.Enabled() {
+		appendLog(logs, "[push] 未配置 control.registry.url，跳过推送\n")
+		m.endStageWithOutputs(runID, model.StageStatusSkipped, "", logs.String(), map[string]any{
+			"skipped": true, "reason": "control.registry.url 未配置",
+		})
+		return true
+	}
+	pusher, ok := m.runner.(runner.Pusher)
+	if !ok {
+		m.failRun(runID, model.StagePush, logs.String(),
+			fmt.Errorf("当前运行时（runtime.cli=%s）不支持推送镜像，但已配置 control.registry.url", m.cfg.Runtime.CLI), e, false)
+		return false
+	}
+	timeout := time.Duration(m.cfg.Runtime.CommandTimeoutSeconds) * time.Second
+	pushCtx, pushCancel := context.WithTimeout(context.Background(), timeout)
+	pushLog, err := pusher.Push(pushCtx, runner.PushSpec{
+		Image: image, Username: reg.Username, Password: reg.Password,
+	})
+	pushCancel()
+	appendLog(logs, pushLog)
+	if err != nil {
+		m.failRun(runID, model.StagePush, logs.String(), fmt.Errorf("推送镜像失败：%w", err), e, false)
+		return false
+	}
+	digest, size := m.imageDigestWithTimeout(image)
+	m.upsertArtifact(runID, model.StagePush, model.ArtifactKindImage, "image", image, digest, size,
+		map[string]any{"registry": reg.URL, "project": reg.Project})
+	m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
+		"image": image, "digest": digest, "size_bytes": size,
+	})
+	return true
+}
+
+// RetryRun 从失败阶段续跑一次运行：只重跑失败阶段及其后续，已完成阶段的日志与产物保留。
+// checkout/build 依赖的中间产物（临时源码目录、本地构建结果）在失败后不能假定还在，只能从获取源码重来。
+func (m *Manager) RetryRun(runID int64, operator string) (*model.Run, error) {
+	var run model.Run
+	if err := m.db.First(&run, runID).Error; err != nil {
+		return nil, ErrNotFound
+	}
+	if run.Status != model.RunStatusFailed {
+		return nil, fmt.Errorf("%w：只有失败的运行可以重试（当前 %s）", ErrStateConflict, run.Status)
+	}
+	if m.hasActiveRun(run.EnvironmentID) {
+		return nil, ErrEnvBusy
+	}
+	var stages []model.RunStage
+	if err := m.db.Where("run_id = ?", runID).Order("seq ASC").Find(&stages).Error; err != nil {
+		return nil, err
+	}
+	var failed *model.RunStage
+	for i := range stages {
+		if stages[i].Status == model.StageStatusFailed {
+			failed = &stages[i]
+			break
+		}
+	}
+	if failed == nil {
+		return nil, fmt.Errorf("%w：找不到失败阶段，无法确定重试点", ErrStateConflict)
+	}
+	var p model.Pipeline
+	if err := m.db.First(&p, run.PipelineID).Error; err != nil {
+		return nil, ErrNotFound
+	}
+	var e model.Environment
+	if err := m.db.First(&e, run.EnvironmentID).Error; err != nil {
+		return nil, ErrNotFound
+	}
+	l := m.envLock(e.Code)
+	// 失败状态是先落库、锁在 goroutine 收尾时才释放，用户可能刚好在这一瞬点重试；
+	// 给锁一个短暂宽限，避免把「刚失败」误判成「环境正忙」。
+	if !tryLockWithin(l, 500*time.Millisecond) {
+		return nil, ErrEnvBusy
+	}
+	now := time.Now()
+
+	if failed.Name == model.StageCheckout || failed.Name == model.StageBuild {
+		// 从头重来：清掉阶段与产物，避免时间线出现两轮同名阶段。
+		m.db.Where("run_id = ?", runID).Delete(&model.RunStage{})
+		m.db.Where("run_id = ?", runID).Delete(&model.Artifact{})
+		m.saveLog(runID, fmt.Sprintf("[retry] %s 阶段失败后重试（操作人 %s）：中间产物已回收，从获取源码重新开始\n",
+			failed.Name, operator))
+		m.patchRun(runID, map[string]any{
+			"status": model.RunStatusPending, "stage": model.StageCheckout,
+			"error": "", "finished_at": nil, "update_time": now,
+		})
+		go m.executeRelease(runID, p, e, run.Version, run.Image, run.SourceRef, run.CommitSHA, l)
+		return m.reloadRun(runID)
+	}
+
+	// push/deploy/verify 失败：保留前面已完成阶段，重跑失败阶段及其后续。
+	logs := &strings.Builder{}
+	logs.WriteString(m.logOf(runID))
+	appendLog(logs, fmt.Sprintf("[retry] 从 %s 阶段重试（操作人 %s）\n", failed.Name, operator))
+	m.db.Where("run_id = ? AND seq >= ?", runID, failed.Seq).Delete(&model.RunStage{})
+	m.patchRun(runID, map[string]any{
+		"status": model.RunStatusRunning, "stage": failed.Name,
+		"error": "", "finished_at": nil, "update_time": now,
+	})
+	go m.resumeRelease(runID, p, e, run.Version, run.Image, failed.Name, logs, l)
+	return m.reloadRun(runID)
+}
+
+// resumeRelease 按重试点续跑：push 之后继续部署校验，deploy 重跑部署，verify 只重做健康检查。
+func (m *Manager) resumeRelease(runID int64, p model.Pipeline, e model.Environment, version, image, fromStage string, logs *strings.Builder, l *sync.Mutex) {
+	defer l.Unlock()
+	m.patchRun(runID, map[string]any{"status": model.RunStatusRunning, "update_time": time.Now()})
+	m.setEnvStatus(e.ID, model.EnvStatusDeploying)
+
+	switch fromStage {
+	case model.StagePush:
+		if !m.pushImage(runID, p, e, image, logs) {
+			return
+		}
+	case model.StageApproval:
+		// 审批已在这条运行里通过过，重试不再二次审批。
+	case model.StageDeploy:
+	case model.StageVerify:
+		// 部署本身是成功的，只把健康检查再跑一遍，避免把已就绪的工作负载重建。
+		if !m.verifyStage(runID, p, e, version, image, logs) {
+			return
+		}
+		m.completeRun(runID, p, e, version, image, logs.String())
+		return
+	default:
+		m.failRun(runID, fromStage, logs.String(), fmt.Errorf("不支持从阶段 %s 重试", fromStage), e, false)
+		return
+	}
+	m.deployAndVerify(runID, p, e, version, image, logs)
+}
+
+// reloadRun 读回最新运行记录，供重试接口立即返回新状态。
+func (m *Manager) reloadRun(runID int64) (*model.Run, error) {
+	var run model.Run
+	if err := m.db.First(&run, runID).Error; err != nil {
+		return nil, ErrNotFound
+	}
+	return &run, nil
 }
 
 // WorkloadDiagnoser 是运行时可选的诊断能力：健康检查失败后回查工作负载，

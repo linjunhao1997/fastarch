@@ -497,6 +497,38 @@
         ]
       }
     },
+    "/cd/runs/{id}/retry": {
+      "post": {
+        "summary": "从失败阶段续跑：只重跑失败阶段及其后续，已完成阶段的日志与产物保留。",
+        "operationId": "ReleaseService_RetryRun",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1Run"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "type": "string",
+            "format": "int64"
+          }
+        ],
+        "tags": [
+          "ReleaseService"
+        ]
+      }
+    },
     "/cd/webhook-events": {
       "get": {
         "operationId": "ReleaseService_ListWebhookEvents",

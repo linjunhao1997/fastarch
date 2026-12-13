@@ -366,6 +366,8 @@ export const releaseApi = {
     request<void>(`/cd/runs/${id}/approve`, { method: 'POST', body: { comment } }),
   reject: (id: number, comment = '') =>
     request<void>(`/cd/runs/${id}/reject`, { method: 'POST', body: { comment } }),
+  // retry 只对 failed 的运行开放：从失败阶段续跑，已完成阶段不重做。
+  retry: (id: number) => request<Run>(`/cd/runs/${id}/retry`, { method: 'POST' }),
   rollback: (environment: string, comment = '') =>
     request<Run>(`/cd/environments/${enc(environment)}/rollback`, {
       method: 'POST',

@@ -134,6 +134,19 @@ func (s *ReleaseService) RejectRun(ctx context.Context, req *cd_v1.RejectRunRequ
 	return &emptypb.Empty{}, nil
 }
 
+// RetryRun 从失败阶段续跑；返回的 Run 已经切到 running 并指向重试起始阶段。
+func (s *ReleaseService) RetryRun(ctx context.Context, req *cd_v1.RetryRunRequest) (*cd_v1.Run, error) {
+	run, err := s.mgr.RetryRun(req.GetId(), operatorOf(ctx))
+	if err != nil {
+		return nil, releaseError(err)
+	}
+	pipelines, envs, err := s.codeMaps()
+	if err != nil {
+		return nil, releaseError(err)
+	}
+	return toPBRun(*run, pipelines, envs), nil
+}
+
 func (s *ReleaseService) Rollback(ctx context.Context, req *cd_v1.RollbackRequest) (*cd_v1.Run, error) {
 	run, err := s.mgr.Rollback(req.GetEnvironment(), operatorOf(ctx))
 	if err != nil {

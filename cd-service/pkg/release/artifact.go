@@ -42,6 +42,14 @@ func (m *Manager) upsertArtifact(runID int64, stage, kind, name, ref, digest str
 	}
 }
 
+// imageDigestWithTimeout 给 manifest 查询加硬超时：
+// 仓库地址不可达时不能把发布线程一直挂在 running，产物里少个 digest 不影响发布结果。
+func (m *Manager) imageDigestWithTimeout(image string) (string, int64) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return m.imageDigest(ctx, image)
+}
+
 // imageDigest 从 registry 的 manifest HEAD 拿内容 digest 与体积。
 // 拿不到只记日志：产物里仍有镜像地址，发布流程不受影响。
 func (m *Manager) imageDigest(ctx context.Context, image string) (string, int64) {

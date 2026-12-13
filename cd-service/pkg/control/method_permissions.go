@@ -53,6 +53,8 @@ var methodPermissions = map[string][]string{
 	"/cd.v1.ReleaseService/CreateRun":          {"cd.release.create"},
 	"/cd.v1.ReleaseService/ApproveRun":         {"cd.release.approve"},
 	"/cd.v1.ReleaseService/RejectRun":          {"cd.release.reject"},
+	// 重试本质是再发一次发布，沿用 create 权限，不额外加权限码。
+	"/cd.v1.ReleaseService/RetryRun":           {"cd.release.create"},
 	"/cd.v1.ReleaseService/Rollback":           {"cd.release.rollback"},
 	"/cd.v1.ReleaseService/ListWebhookEvents":  {"cd.webhook.list"},
 	"/cd.v1.ReleaseService/GetReleaseOverview": {"cd.release.list"},
