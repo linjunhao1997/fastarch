@@ -3,7 +3,7 @@ package service
 // methodPermissions 是 gRPC full method → 所需权限码的映射（fail-closed：未登记方法拒绝）。
 // 权限码是唯一授权词汇（GLOSSARY），sender 服务段隔离；种子见 IAM 迁移 000010。
 var methodPermissions = map[string][]string{
-	"/sender.v1.MessageService/SendMessage":   {"sender.record.send"},
+	"/sender.v1.MessageService/SendMessage": {"sender.record.send"},
 	// 重发本质是再发一次，沿用 send 权限，不另加权限码。
 	"/sender.v1.MessageService/ResendMessage": {"sender.record.send"},
 	"/sender.v1.MessageService/GetMessage":    {"sender.record.get"},
@@ -14,6 +14,9 @@ var methodPermissions = map[string][]string{
 	"/sender.v1.MessageService/ListDeadLetters":   {"sender.deadletter.list"},
 	"/sender.v1.MessageService/RequeueDeadLetter": {"sender.deadletter.requeue"},
 	"/sender.v1.MessageService/DiscardDeadLetter": {"sender.deadletter.discard"},
+
+	// 投递健康快照：队列深度、状态计数、异常待处理量，给看板与巡检用。
+	"/sender.v1.MessageService/GetDeliveryHealth": {"sender.health.get"},
 
 	"/sender.v1.ChannelService/CreateChannel": {"sender.channel.create"},
 	"/sender.v1.ChannelService/GetChannel":    {"sender.channel.get"},

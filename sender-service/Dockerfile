@@ -5,6 +5,9 @@
 FROM alpine:3.20
 
 RUN apk add --no-cache ca-certificates tzdata
+# 容器默认 UTC；告警文案、日志、记录时间都按本地时区（MySQL 是 +08:00），
+# 不固定时区会出现「告警时间比实际早 8 小时」。
+ENV TZ=Asia/Shanghai
 
 COPY bin/sender-service-linux /usr/local/bin/sender-service
 

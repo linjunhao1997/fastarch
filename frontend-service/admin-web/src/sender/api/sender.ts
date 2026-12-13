@@ -7,6 +7,7 @@ import type {
   CreateChannelRequest,
   CreateTemplateRequest,
   DeadLetter,
+  DeliveryHealth,
   ListChannelsParams,
   ListChannelsResponse,
   ListDeadLettersParams,
@@ -93,4 +94,9 @@ export const deadLetterApi = {
   requeue: (id: string) => request<DeadLetter>(`/sender/dead-letters/${id}/requeue`, { method: 'POST' }),
   /** 忽略：确认不再重投，只留痕 */
   discard: (id: string) => request<DeadLetter>(`/sender/dead-letters/${id}/discard`, { method: 'POST' }),
+};
+
+/** 投递健康快照：看板与巡检共用，只读 */
+export const deliveryHealthApi = {
+  get: () => request<DeliveryHealth>('/sender/delivery-health'),
 };

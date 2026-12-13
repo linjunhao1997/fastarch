@@ -157,6 +157,29 @@ export interface ListDeadLettersResponse {
   deadLetters: DeadLetter[];
 }
 
+/** 单个队列的运行时快照（broker passive 查询，不消费消息） */
+export interface QueueStat {
+  name: string;
+  messages: number;
+  consumers: number;
+}
+
+/**
+ * 投递健康快照：队列深度/消费者、记录状态计数、异常待处理量。
+ * queueAvailable=false 表示连队列都读不到，此时 queueError 给出原因。
+ */
+export interface DeliveryHealth {
+  queueAvailable: boolean;
+  queueError?: string;
+  queues: QueueStat[];
+  pending: number;
+  retrying: number;
+  failed: number;
+  deadNew: number;
+  oldestPendingSeconds: number;
+  checkedAt: string;
+}
+
 /** 消息模板（MessageTemplate） */
 export interface MessageTemplate {
   id: string;

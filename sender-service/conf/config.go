@@ -32,6 +32,26 @@ type Sender struct {
 	IamAddr string `mapstructure:"iam_addr"`
 	// MQ 是投递队列配置；url 为空表示不启用队列，退回「接口内同步投递」的老路径。
 	MQ MQ `mapstructure:"mq"`
+	// Alert 是投递异常告警配置；enabled=false 表示不巡检（默认）。
+	Alert Alert `mapstructure:"alert"`
+}
+
+// Alert 是「投递可靠性」告警配置：死信新增、队列积压、发送滞留三类事件
+// 由 worker 定时巡检，命中后经消息中心自己的渠道发出去（自监控，不依赖外部系统）。
+// 节流靠 dedupe_key 按时间桶去重，重启也不会重复刷屏。
+type Alert struct {
+	Enabled bool `mapstructure:"enabled"`
+	// Channel / Recipient 是告警消息的落点：渠道码必须已在渠道管理里存在且启用。
+	Channel   string `mapstructure:"channel"`
+	Recipient string `mapstructure:"recipient"`
+	// IntervalSeconds 是巡检周期，默认 60 秒。
+	IntervalSeconds int `mapstructure:"interval_seconds"`
+	// CooldownSeconds 是同类告警的最小间隔，默认 600 秒（一个时间桶只发一条）。
+	CooldownSeconds int `mapstructure:"cooldown_seconds"`
+	// QueueDepthThreshold 是主队列积压阈值（消息数），默认 50。
+	QueueDepthThreshold int64 `mapstructure:"queue_depth_threshold"`
+	// PendingTimeoutSeconds 是「待发送滞留」阈值：最老的 pending 超过它就告警，默认 300 秒。
+	PendingTimeoutSeconds int `mapstructure:"pending_timeout_seconds"`
 }
 
 // MQ 是 RabbitMQ 投递队列配置。

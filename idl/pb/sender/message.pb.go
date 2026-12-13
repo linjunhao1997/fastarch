@@ -25,6 +25,182 @@ const (
 	_ = protoimpl.EnforceVersion(protoimpl.MaxVersion - 20)
 )
 
+// 投递健康快照。
+type DeliveryHealth struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	QueueAvailable       bool                   `protobuf:"varint,1,opt,name=queue_available,json=queueAvailable,proto3" json:"queue_available,omitempty"`                     // broker 与队列是否可读
+	QueueError           string                 `protobuf:"bytes,2,opt,name=queue_error,json=queueError,proto3" json:"queue_error,omitempty"`                                  // 不可读时的原因
+	Queues               []*QueueStat           `protobuf:"bytes,3,rep,name=queues,proto3" json:"queues,omitempty"`                                                            // 主队列、各级延迟重试队列、死信队列
+	Pending              int32                  `protobuf:"varint,4,opt,name=pending,proto3" json:"pending,omitempty"`                                                         // 待发送记录数
+	Retrying             int32                  `protobuf:"varint,5,opt,name=retrying,proto3" json:"retrying,omitempty"`                                                       // 重试中记录数
+	Failed               int32                  `protobuf:"varint,6,opt,name=failed,proto3" json:"failed,omitempty"`                                                           // 终态失败记录数
+	DeadNew              int32                  `protobuf:"varint,7,opt,name=dead_new,json=deadNew,proto3" json:"dead_new,omitempty"`                                          // 待处理投递异常数（status=new）
+	OldestPendingSeconds int32                  `protobuf:"varint,8,opt,name=oldest_pending_seconds,json=oldestPendingSeconds,proto3" json:"oldest_pending_seconds,omitempty"` // 最老的待发送记录已等待秒数
+	CheckedAt            *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=checked_at,json=checkedAt,proto3" json:"checked_at,omitempty"`
+}
+
+func (x *DeliveryHealth) Reset() {
+	*x = DeliveryHealth{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_sender_message_proto_msgTypes[0]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *DeliveryHealth) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeliveryHealth) ProtoMessage() {}
+
+func (x *DeliveryHealth) ProtoReflect() protoreflect.Message {
+	mi := &file_sender_message_proto_msgTypes[0]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeliveryHealth.ProtoReflect.Descriptor instead.
+func (*DeliveryHealth) Descriptor() ([]byte, []int) {
+	return file_sender_message_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *DeliveryHealth) GetQueueAvailable() bool {
+	if x != nil {
+		return x.QueueAvailable
+	}
+	return false
+}
+
+func (x *DeliveryHealth) GetQueueError() string {
+	if x != nil {
+		return x.QueueError
+	}
+	return ""
+}
+
+func (x *DeliveryHealth) GetQueues() []*QueueStat {
+	if x != nil {
+		return x.Queues
+	}
+	return nil
+}
+
+func (x *DeliveryHealth) GetPending() int32 {
+	if x != nil {
+		return x.Pending
+	}
+	return 0
+}
+
+func (x *DeliveryHealth) GetRetrying() int32 {
+	if x != nil {
+		return x.Retrying
+	}
+	return 0
+}
+
+func (x *DeliveryHealth) GetFailed() int32 {
+	if x != nil {
+		return x.Failed
+	}
+	return 0
+}
+
+func (x *DeliveryHealth) GetDeadNew() int32 {
+	if x != nil {
+		return x.DeadNew
+	}
+	return 0
+}
+
+func (x *DeliveryHealth) GetOldestPendingSeconds() int32 {
+	if x != nil {
+		return x.OldestPendingSeconds
+	}
+	return 0
+}
+
+func (x *DeliveryHealth) GetCheckedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CheckedAt
+	}
+	return nil
+}
+
+// 单个队列的运行时快照。
+type QueueStat struct {
+	state         protoimpl.MessageState
+	sizeCache     protoimpl.SizeCache
+	unknownFields protoimpl.UnknownFields
+
+	Name      string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	Messages  int32  `protobuf:"varint,2,opt,name=messages,proto3" json:"messages,omitempty"`   // 队列中未投递的消息数
+	Consumers int32  `protobuf:"varint,3,opt,name=consumers,proto3" json:"consumers,omitempty"` // 在线消费者数
+}
+
+func (x *QueueStat) Reset() {
+	*x = QueueStat{}
+	if protoimpl.UnsafeEnabled {
+		mi := &file_sender_message_proto_msgTypes[1]
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		ms.StoreMessageInfo(mi)
+	}
+}
+
+func (x *QueueStat) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QueueStat) ProtoMessage() {}
+
+func (x *QueueStat) ProtoReflect() protoreflect.Message {
+	mi := &file_sender_message_proto_msgTypes[1]
+	if protoimpl.UnsafeEnabled && x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QueueStat.ProtoReflect.Descriptor instead.
+func (*QueueStat) Descriptor() ([]byte, []int) {
+	return file_sender_message_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *QueueStat) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *QueueStat) GetMessages() int32 {
+	if x != nil {
+		return x.Messages
+	}
+	return 0
+}
+
+func (x *QueueStat) GetConsumers() int32 {
+	if x != nil {
+		return x.Consumers
+	}
+	return 0
+}
+
 // 投递异常（死信）：一次「投递层放弃」的留痕，不是业务消息本身。
 type DeadLetter struct {
 	state         protoimpl.MessageState
@@ -48,7 +224,7 @@ type DeadLetter struct {
 func (x *DeadLetter) Reset() {
 	*x = DeadLetter{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_sender_message_proto_msgTypes[0]
+		mi := &file_sender_message_proto_msgTypes[2]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -61,7 +237,7 @@ func (x *DeadLetter) String() string {
 func (*DeadLetter) ProtoMessage() {}
 
 func (x *DeadLetter) ProtoReflect() protoreflect.Message {
-	mi := &file_sender_message_proto_msgTypes[0]
+	mi := &file_sender_message_proto_msgTypes[2]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -74,7 +250,7 @@ func (x *DeadLetter) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeadLetter.ProtoReflect.Descriptor instead.
 func (*DeadLetter) Descriptor() ([]byte, []int) {
-	return file_sender_message_proto_rawDescGZIP(), []int{0}
+	return file_sender_message_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *DeadLetter) GetId() string {
@@ -176,7 +352,7 @@ type ListDeadLettersRequest struct {
 func (x *ListDeadLettersRequest) Reset() {
 	*x = ListDeadLettersRequest{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_sender_message_proto_msgTypes[1]
+		mi := &file_sender_message_proto_msgTypes[3]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -189,7 +365,7 @@ func (x *ListDeadLettersRequest) String() string {
 func (*ListDeadLettersRequest) ProtoMessage() {}
 
 func (x *ListDeadLettersRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sender_message_proto_msgTypes[1]
+	mi := &file_sender_message_proto_msgTypes[3]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -202,7 +378,7 @@ func (x *ListDeadLettersRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeadLettersRequest.ProtoReflect.Descriptor instead.
 func (*ListDeadLettersRequest) Descriptor() ([]byte, []int) {
-	return file_sender_message_proto_rawDescGZIP(), []int{1}
+	return file_sender_message_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *ListDeadLettersRequest) GetCurrentPage() int64 {
@@ -252,7 +428,7 @@ type ListDeadLettersResponse struct {
 func (x *ListDeadLettersResponse) Reset() {
 	*x = ListDeadLettersResponse{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_sender_message_proto_msgTypes[2]
+		mi := &file_sender_message_proto_msgTypes[4]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -265,7 +441,7 @@ func (x *ListDeadLettersResponse) String() string {
 func (*ListDeadLettersResponse) ProtoMessage() {}
 
 func (x *ListDeadLettersResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sender_message_proto_msgTypes[2]
+	mi := &file_sender_message_proto_msgTypes[4]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -278,7 +454,7 @@ func (x *ListDeadLettersResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListDeadLettersResponse.ProtoReflect.Descriptor instead.
 func (*ListDeadLettersResponse) Descriptor() ([]byte, []int) {
-	return file_sender_message_proto_rawDescGZIP(), []int{2}
+	return file_sender_message_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ListDeadLettersResponse) GetPage() *common.Page {
@@ -315,7 +491,7 @@ type SendMessageRequest struct {
 func (x *SendMessageRequest) Reset() {
 	*x = SendMessageRequest{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_sender_message_proto_msgTypes[3]
+		mi := &file_sender_message_proto_msgTypes[5]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -328,7 +504,7 @@ func (x *SendMessageRequest) String() string {
 func (*SendMessageRequest) ProtoMessage() {}
 
 func (x *SendMessageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sender_message_proto_msgTypes[3]
+	mi := &file_sender_message_proto_msgTypes[5]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -341,7 +517,7 @@ func (x *SendMessageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendMessageRequest.ProtoReflect.Descriptor instead.
 func (*SendMessageRequest) Descriptor() ([]byte, []int) {
-	return file_sender_message_proto_rawDescGZIP(), []int{3}
+	return file_sender_message_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *SendMessageRequest) GetRecipient() string {
@@ -404,7 +580,7 @@ type ChannelDelivery struct {
 func (x *ChannelDelivery) Reset() {
 	*x = ChannelDelivery{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_sender_message_proto_msgTypes[4]
+		mi := &file_sender_message_proto_msgTypes[6]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -417,7 +593,7 @@ func (x *ChannelDelivery) String() string {
 func (*ChannelDelivery) ProtoMessage() {}
 
 func (x *ChannelDelivery) ProtoReflect() protoreflect.Message {
-	mi := &file_sender_message_proto_msgTypes[4]
+	mi := &file_sender_message_proto_msgTypes[6]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -430,7 +606,7 @@ func (x *ChannelDelivery) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ChannelDelivery.ProtoReflect.Descriptor instead.
 func (*ChannelDelivery) Descriptor() ([]byte, []int) {
-	return file_sender_message_proto_rawDescGZIP(), []int{4}
+	return file_sender_message_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ChannelDelivery) GetRecordId() string {
@@ -509,7 +685,7 @@ type MessageRecord struct {
 func (x *MessageRecord) Reset() {
 	*x = MessageRecord{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_sender_message_proto_msgTypes[5]
+		mi := &file_sender_message_proto_msgTypes[7]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -522,7 +698,7 @@ func (x *MessageRecord) String() string {
 func (*MessageRecord) ProtoMessage() {}
 
 func (x *MessageRecord) ProtoReflect() protoreflect.Message {
-	mi := &file_sender_message_proto_msgTypes[5]
+	mi := &file_sender_message_proto_msgTypes[7]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -535,7 +711,7 @@ func (x *MessageRecord) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MessageRecord.ProtoReflect.Descriptor instead.
 func (*MessageRecord) Descriptor() ([]byte, []int) {
-	return file_sender_message_proto_rawDescGZIP(), []int{5}
+	return file_sender_message_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *MessageRecord) GetId() string {
@@ -665,7 +841,7 @@ type ListMessagesRequest struct {
 func (x *ListMessagesRequest) Reset() {
 	*x = ListMessagesRequest{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_sender_message_proto_msgTypes[6]
+		mi := &file_sender_message_proto_msgTypes[8]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -678,7 +854,7 @@ func (x *ListMessagesRequest) String() string {
 func (*ListMessagesRequest) ProtoMessage() {}
 
 func (x *ListMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_sender_message_proto_msgTypes[6]
+	mi := &file_sender_message_proto_msgTypes[8]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -691,7 +867,7 @@ func (x *ListMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMessagesRequest.ProtoReflect.Descriptor instead.
 func (*ListMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_sender_message_proto_rawDescGZIP(), []int{6}
+	return file_sender_message_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListMessagesRequest) GetCurrentPage() int64 {
@@ -741,7 +917,7 @@ type ListMessagesResponse struct {
 func (x *ListMessagesResponse) Reset() {
 	*x = ListMessagesResponse{}
 	if protoimpl.UnsafeEnabled {
-		mi := &file_sender_message_proto_msgTypes[7]
+		mi := &file_sender_message_proto_msgTypes[9]
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		ms.StoreMessageInfo(mi)
 	}
@@ -754,7 +930,7 @@ func (x *ListMessagesResponse) String() string {
 func (*ListMessagesResponse) ProtoMessage() {}
 
 func (x *ListMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_sender_message_proto_msgTypes[7]
+	mi := &file_sender_message_proto_msgTypes[9]
 	if protoimpl.UnsafeEnabled && x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -767,7 +943,7 @@ func (x *ListMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMessagesResponse.ProtoReflect.Descriptor instead.
 func (*ListMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_sender_message_proto_rawDescGZIP(), []int{7}
+	return file_sender_message_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *ListMessagesResponse) GetPage() *common.Page {
@@ -798,6 +974,34 @@ var file_sender_message_proto_rawDesc = []byte{
 	0x75, 0x66, 0x2f, 0x74, 0x69, 0x6d, 0x65, 0x73, 0x74, 0x61, 0x6d, 0x70, 0x2e, 0x70, 0x72, 0x6f,
 	0x74, 0x6f, 0x1a, 0x1b, 0x62, 0x75, 0x66, 0x2f, 0x76, 0x61, 0x6c, 0x69, 0x64, 0x61, 0x74, 0x65,
 	0x2f, 0x76, 0x61, 0x6c, 0x69, 0x64, 0x61, 0x74, 0x65, 0x2e, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x22,
+	0xe2, 0x02, 0x0a, 0x0e, 0x44, 0x65, 0x6c, 0x69, 0x76, 0x65, 0x72, 0x79, 0x48, 0x65, 0x61, 0x6c,
+	0x74, 0x68, 0x12, 0x27, 0x0a, 0x0f, 0x71, 0x75, 0x65, 0x75, 0x65, 0x5f, 0x61, 0x76, 0x61, 0x69,
+	0x6c, 0x61, 0x62, 0x6c, 0x65, 0x18, 0x01, 0x20, 0x01, 0x28, 0x08, 0x52, 0x0e, 0x71, 0x75, 0x65,
+	0x75, 0x65, 0x41, 0x76, 0x61, 0x69, 0x6c, 0x61, 0x62, 0x6c, 0x65, 0x12, 0x1f, 0x0a, 0x0b, 0x71,
+	0x75, 0x65, 0x75, 0x65, 0x5f, 0x65, 0x72, 0x72, 0x6f, 0x72, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09,
+	0x52, 0x0a, 0x71, 0x75, 0x65, 0x75, 0x65, 0x45, 0x72, 0x72, 0x6f, 0x72, 0x12, 0x2c, 0x0a, 0x06,
+	0x71, 0x75, 0x65, 0x75, 0x65, 0x73, 0x18, 0x03, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x14, 0x2e, 0x73,
+	0x65, 0x6e, 0x64, 0x65, 0x72, 0x2e, 0x76, 0x31, 0x2e, 0x51, 0x75, 0x65, 0x75, 0x65, 0x53, 0x74,
+	0x61, 0x74, 0x52, 0x06, 0x71, 0x75, 0x65, 0x75, 0x65, 0x73, 0x12, 0x18, 0x0a, 0x07, 0x70, 0x65,
+	0x6e, 0x64, 0x69, 0x6e, 0x67, 0x18, 0x04, 0x20, 0x01, 0x28, 0x05, 0x52, 0x07, 0x70, 0x65, 0x6e,
+	0x64, 0x69, 0x6e, 0x67, 0x12, 0x1a, 0x0a, 0x08, 0x72, 0x65, 0x74, 0x72, 0x79, 0x69, 0x6e, 0x67,
+	0x18, 0x05, 0x20, 0x01, 0x28, 0x05, 0x52, 0x08, 0x72, 0x65, 0x74, 0x72, 0x79, 0x69, 0x6e, 0x67,
+	0x12, 0x16, 0x0a, 0x06, 0x66, 0x61, 0x69, 0x6c, 0x65, 0x64, 0x18, 0x06, 0x20, 0x01, 0x28, 0x05,
+	0x52, 0x06, 0x66, 0x61, 0x69, 0x6c, 0x65, 0x64, 0x12, 0x19, 0x0a, 0x08, 0x64, 0x65, 0x61, 0x64,
+	0x5f, 0x6e, 0x65, 0x77, 0x18, 0x07, 0x20, 0x01, 0x28, 0x05, 0x52, 0x07, 0x64, 0x65, 0x61, 0x64,
+	0x4e, 0x65, 0x77, 0x12, 0x34, 0x0a, 0x16, 0x6f, 0x6c, 0x64, 0x65, 0x73, 0x74, 0x5f, 0x70, 0x65,
+	0x6e, 0x64, 0x69, 0x6e, 0x67, 0x5f, 0x73, 0x65, 0x63, 0x6f, 0x6e, 0x64, 0x73, 0x18, 0x08, 0x20,
+	0x01, 0x28, 0x05, 0x52, 0x14, 0x6f, 0x6c, 0x64, 0x65, 0x73, 0x74, 0x50, 0x65, 0x6e, 0x64, 0x69,
+	0x6e, 0x67, 0x53, 0x65, 0x63, 0x6f, 0x6e, 0x64, 0x73, 0x12, 0x39, 0x0a, 0x0a, 0x63, 0x68, 0x65,
+	0x63, 0x6b, 0x65, 0x64, 0x5f, 0x61, 0x74, 0x18, 0x09, 0x20, 0x01, 0x28, 0x0b, 0x32, 0x1a, 0x2e,
+	0x67, 0x6f, 0x6f, 0x67, 0x6c, 0x65, 0x2e, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x62, 0x75, 0x66, 0x2e,
+	0x54, 0x69, 0x6d, 0x65, 0x73, 0x74, 0x61, 0x6d, 0x70, 0x52, 0x09, 0x63, 0x68, 0x65, 0x63, 0x6b,
+	0x65, 0x64, 0x41, 0x74, 0x22, 0x59, 0x0a, 0x09, 0x51, 0x75, 0x65, 0x75, 0x65, 0x53, 0x74, 0x61,
+	0x74, 0x12, 0x12, 0x0a, 0x04, 0x6e, 0x61, 0x6d, 0x65, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52,
+	0x04, 0x6e, 0x61, 0x6d, 0x65, 0x12, 0x1a, 0x0a, 0x08, 0x6d, 0x65, 0x73, 0x73, 0x61, 0x67, 0x65,
+	0x73, 0x18, 0x02, 0x20, 0x01, 0x28, 0x05, 0x52, 0x08, 0x6d, 0x65, 0x73, 0x73, 0x61, 0x67, 0x65,
+	0x73, 0x12, 0x1c, 0x0a, 0x09, 0x63, 0x6f, 0x6e, 0x73, 0x75, 0x6d, 0x65, 0x72, 0x73, 0x18, 0x03,
+	0x20, 0x01, 0x28, 0x05, 0x52, 0x09, 0x63, 0x6f, 0x6e, 0x73, 0x75, 0x6d, 0x65, 0x72, 0x73, 0x22,
 	0x91, 0x03, 0x0a, 0x0a, 0x44, 0x65, 0x61, 0x64, 0x4c, 0x65, 0x74, 0x74, 0x65, 0x72, 0x12, 0x0e,
 	0x0a, 0x02, 0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x02, 0x69, 0x64, 0x12, 0x1b,
 	0x0a, 0x09, 0x72, 0x65, 0x63, 0x6f, 0x72, 0x64, 0x5f, 0x69, 0x64, 0x18, 0x02, 0x20, 0x01, 0x28,
@@ -932,7 +1136,7 @@ var file_sender_message_proto_rawDesc = []byte{
 	0x67, 0x65, 0x52, 0x04, 0x70, 0x61, 0x67, 0x65, 0x12, 0x32, 0x0a, 0x07, 0x72, 0x65, 0x63, 0x6f,
 	0x72, 0x64, 0x73, 0x18, 0x02, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x18, 0x2e, 0x73, 0x65, 0x6e, 0x64,
 	0x65, 0x72, 0x2e, 0x76, 0x31, 0x2e, 0x4d, 0x65, 0x73, 0x73, 0x61, 0x67, 0x65, 0x52, 0x65, 0x63,
-	0x6f, 0x72, 0x64, 0x52, 0x07, 0x72, 0x65, 0x63, 0x6f, 0x72, 0x64, 0x73, 0x32, 0xde, 0x06, 0x0a,
+	0x6f, 0x72, 0x64, 0x52, 0x07, 0x72, 0x65, 0x63, 0x6f, 0x72, 0x64, 0x73, 0x32, 0xc7, 0x07, 0x0a,
 	0x0e, 0x4d, 0x65, 0x73, 0x73, 0x61, 0x67, 0x65, 0x53, 0x65, 0x72, 0x76, 0x69, 0x63, 0x65, 0x12,
 	0x63, 0x0a, 0x0b, 0x53, 0x65, 0x6e, 0x64, 0x4d, 0x65, 0x73, 0x73, 0x61, 0x67, 0x65, 0x12, 0x1d,
 	0x2e, 0x73, 0x65, 0x6e, 0x64, 0x65, 0x72, 0x2e, 0x76, 0x31, 0x2e, 0x53, 0x65, 0x6e, 0x64, 0x4d,
@@ -986,12 +1190,19 @@ var file_sender_message_proto_rawDesc = []byte{
 	0x72, 0x2e, 0x76, 0x31, 0x2e, 0x44, 0x65, 0x61, 0x64, 0x4c, 0x65, 0x74, 0x74, 0x65, 0x72, 0x22,
 	0x2c, 0x82, 0xd3, 0xe4, 0x93, 0x02, 0x26, 0x3a, 0x01, 0x2a, 0x22, 0x21, 0x2f, 0x73, 0x65, 0x6e,
 	0x64, 0x65, 0x72, 0x2f, 0x64, 0x65, 0x61, 0x64, 0x2d, 0x6c, 0x65, 0x74, 0x74, 0x65, 0x72, 0x73,
-	0x2f, 0x7b, 0x69, 0x64, 0x7d, 0x2f, 0x64, 0x69, 0x73, 0x63, 0x61, 0x72, 0x64, 0x42, 0x43, 0x0a,
-	0x0d, 0x63, 0x6f, 0x6d, 0x2e, 0x73, 0x65, 0x6e, 0x64, 0x65, 0x72, 0x2e, 0x76, 0x31, 0x50, 0x01,
-	0x5a, 0x30, 0x67, 0x69, 0x74, 0x68, 0x75, 0x62, 0x2e, 0x63, 0x6f, 0x6d, 0x2f, 0x6c, 0x69, 0x6e,
-	0x6a, 0x75, 0x6e, 0x68, 0x61, 0x6f, 0x31, 0x39, 0x39, 0x37, 0x2f, 0x69, 0x64, 0x6c, 0x2f, 0x70,
-	0x62, 0x2f, 0x73, 0x65, 0x6e, 0x64, 0x65, 0x72, 0x3b, 0x73, 0x65, 0x6e, 0x64, 0x65, 0x72, 0x5f,
-	0x76, 0x31, 0x62, 0x06, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x33,
+	0x2f, 0x7b, 0x69, 0x64, 0x7d, 0x2f, 0x64, 0x69, 0x73, 0x63, 0x61, 0x72, 0x64, 0x12, 0x67, 0x0a,
+	0x11, 0x47, 0x65, 0x74, 0x44, 0x65, 0x6c, 0x69, 0x76, 0x65, 0x72, 0x79, 0x48, 0x65, 0x61, 0x6c,
+	0x74, 0x68, 0x12, 0x16, 0x2e, 0x67, 0x6f, 0x6f, 0x67, 0x6c, 0x65, 0x2e, 0x70, 0x72, 0x6f, 0x74,
+	0x6f, 0x62, 0x75, 0x66, 0x2e, 0x45, 0x6d, 0x70, 0x74, 0x79, 0x1a, 0x19, 0x2e, 0x73, 0x65, 0x6e,
+	0x64, 0x65, 0x72, 0x2e, 0x76, 0x31, 0x2e, 0x44, 0x65, 0x6c, 0x69, 0x76, 0x65, 0x72, 0x79, 0x48,
+	0x65, 0x61, 0x6c, 0x74, 0x68, 0x22, 0x1f, 0x82, 0xd3, 0xe4, 0x93, 0x02, 0x19, 0x12, 0x17, 0x2f,
+	0x73, 0x65, 0x6e, 0x64, 0x65, 0x72, 0x2f, 0x64, 0x65, 0x6c, 0x69, 0x76, 0x65, 0x72, 0x79, 0x2d,
+	0x68, 0x65, 0x61, 0x6c, 0x74, 0x68, 0x42, 0x43, 0x0a, 0x0d, 0x63, 0x6f, 0x6d, 0x2e, 0x73, 0x65,
+	0x6e, 0x64, 0x65, 0x72, 0x2e, 0x76, 0x31, 0x50, 0x01, 0x5a, 0x30, 0x67, 0x69, 0x74, 0x68, 0x75,
+	0x62, 0x2e, 0x63, 0x6f, 0x6d, 0x2f, 0x6c, 0x69, 0x6e, 0x6a, 0x75, 0x6e, 0x68, 0x61, 0x6f, 0x31,
+	0x39, 0x39, 0x37, 0x2f, 0x69, 0x64, 0x6c, 0x2f, 0x70, 0x62, 0x2f, 0x73, 0x65, 0x6e, 0x64, 0x65,
+	0x72, 0x3b, 0x73, 0x65, 0x6e, 0x64, 0x65, 0x72, 0x5f, 0x76, 0x31, 0x62, 0x06, 0x70, 0x72, 0x6f,
+	0x74, 0x6f, 0x33,
 }
 
 var (
@@ -1006,57 +1217,63 @@ func file_sender_message_proto_rawDescGZIP() []byte {
 	return file_sender_message_proto_rawDescData
 }
 
-var file_sender_message_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_sender_message_proto_msgTypes = make([]protoimpl.MessageInfo, 11)
 var file_sender_message_proto_goTypes = []interface{}{
-	(*DeadLetter)(nil),                // 0: sender.v1.DeadLetter
-	(*ListDeadLettersRequest)(nil),    // 1: sender.v1.ListDeadLettersRequest
-	(*ListDeadLettersResponse)(nil),   // 2: sender.v1.ListDeadLettersResponse
-	(*SendMessageRequest)(nil),        // 3: sender.v1.SendMessageRequest
-	(*ChannelDelivery)(nil),           // 4: sender.v1.ChannelDelivery
-	(*MessageRecord)(nil),             // 5: sender.v1.MessageRecord
-	(*ListMessagesRequest)(nil),       // 6: sender.v1.ListMessagesRequest
-	(*ListMessagesResponse)(nil),      // 7: sender.v1.ListMessagesResponse
-	nil,                               // 8: sender.v1.SendMessageRequest.VariablesEntry
-	(*timestamppb.Timestamp)(nil),     // 9: google.protobuf.Timestamp
-	(*common.Page)(nil),               // 10: common.v1.Page
-	(*common.ApplicationSummary)(nil), // 11: common.v1.ApplicationSummary
-	(*common.GetRequest)(nil),         // 12: common.v1.GetRequest
-	(*emptypb.Empty)(nil),             // 13: google.protobuf.Empty
+	(*DeliveryHealth)(nil),            // 0: sender.v1.DeliveryHealth
+	(*QueueStat)(nil),                 // 1: sender.v1.QueueStat
+	(*DeadLetter)(nil),                // 2: sender.v1.DeadLetter
+	(*ListDeadLettersRequest)(nil),    // 3: sender.v1.ListDeadLettersRequest
+	(*ListDeadLettersResponse)(nil),   // 4: sender.v1.ListDeadLettersResponse
+	(*SendMessageRequest)(nil),        // 5: sender.v1.SendMessageRequest
+	(*ChannelDelivery)(nil),           // 6: sender.v1.ChannelDelivery
+	(*MessageRecord)(nil),             // 7: sender.v1.MessageRecord
+	(*ListMessagesRequest)(nil),       // 8: sender.v1.ListMessagesRequest
+	(*ListMessagesResponse)(nil),      // 9: sender.v1.ListMessagesResponse
+	nil,                               // 10: sender.v1.SendMessageRequest.VariablesEntry
+	(*timestamppb.Timestamp)(nil),     // 11: google.protobuf.Timestamp
+	(*common.Page)(nil),               // 12: common.v1.Page
+	(*common.ApplicationSummary)(nil), // 13: common.v1.ApplicationSummary
+	(*common.GetRequest)(nil),         // 14: common.v1.GetRequest
+	(*emptypb.Empty)(nil),             // 15: google.protobuf.Empty
 }
 var file_sender_message_proto_depIdxs = []int32{
-	9,  // 0: sender.v1.DeadLetter.create_time:type_name -> google.protobuf.Timestamp
-	9,  // 1: sender.v1.DeadLetter.update_time:type_name -> google.protobuf.Timestamp
-	10, // 2: sender.v1.ListDeadLettersResponse.page:type_name -> common.v1.Page
-	0,  // 3: sender.v1.ListDeadLettersResponse.dead_letters:type_name -> sender.v1.DeadLetter
-	8,  // 4: sender.v1.SendMessageRequest.variables:type_name -> sender.v1.SendMessageRequest.VariablesEntry
-	9,  // 5: sender.v1.ChannelDelivery.update_time:type_name -> google.protobuf.Timestamp
-	9,  // 6: sender.v1.MessageRecord.create_time:type_name -> google.protobuf.Timestamp
-	9,  // 7: sender.v1.MessageRecord.update_time:type_name -> google.protobuf.Timestamp
-	11, // 8: sender.v1.MessageRecord.application:type_name -> common.v1.ApplicationSummary
-	4,  // 9: sender.v1.MessageRecord.channel_results:type_name -> sender.v1.ChannelDelivery
-	10, // 10: sender.v1.ListMessagesResponse.page:type_name -> common.v1.Page
-	5,  // 11: sender.v1.ListMessagesResponse.records:type_name -> sender.v1.MessageRecord
-	3,  // 12: sender.v1.MessageService.SendMessage:input_type -> sender.v1.SendMessageRequest
-	12, // 13: sender.v1.MessageService.GetMessage:input_type -> common.v1.GetRequest
-	6,  // 14: sender.v1.MessageService.ListMessages:input_type -> sender.v1.ListMessagesRequest
-	12, // 15: sender.v1.MessageService.DeleteMessage:input_type -> common.v1.GetRequest
-	12, // 16: sender.v1.MessageService.ResendMessage:input_type -> common.v1.GetRequest
-	1,  // 17: sender.v1.MessageService.ListDeadLetters:input_type -> sender.v1.ListDeadLettersRequest
-	12, // 18: sender.v1.MessageService.RequeueDeadLetter:input_type -> common.v1.GetRequest
-	12, // 19: sender.v1.MessageService.DiscardDeadLetter:input_type -> common.v1.GetRequest
-	5,  // 20: sender.v1.MessageService.SendMessage:output_type -> sender.v1.MessageRecord
-	5,  // 21: sender.v1.MessageService.GetMessage:output_type -> sender.v1.MessageRecord
-	7,  // 22: sender.v1.MessageService.ListMessages:output_type -> sender.v1.ListMessagesResponse
-	13, // 23: sender.v1.MessageService.DeleteMessage:output_type -> google.protobuf.Empty
-	5,  // 24: sender.v1.MessageService.ResendMessage:output_type -> sender.v1.MessageRecord
-	2,  // 25: sender.v1.MessageService.ListDeadLetters:output_type -> sender.v1.ListDeadLettersResponse
-	0,  // 26: sender.v1.MessageService.RequeueDeadLetter:output_type -> sender.v1.DeadLetter
-	0,  // 27: sender.v1.MessageService.DiscardDeadLetter:output_type -> sender.v1.DeadLetter
-	20, // [20:28] is the sub-list for method output_type
-	12, // [12:20] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	1,  // 0: sender.v1.DeliveryHealth.queues:type_name -> sender.v1.QueueStat
+	11, // 1: sender.v1.DeliveryHealth.checked_at:type_name -> google.protobuf.Timestamp
+	11, // 2: sender.v1.DeadLetter.create_time:type_name -> google.protobuf.Timestamp
+	11, // 3: sender.v1.DeadLetter.update_time:type_name -> google.protobuf.Timestamp
+	12, // 4: sender.v1.ListDeadLettersResponse.page:type_name -> common.v1.Page
+	2,  // 5: sender.v1.ListDeadLettersResponse.dead_letters:type_name -> sender.v1.DeadLetter
+	10, // 6: sender.v1.SendMessageRequest.variables:type_name -> sender.v1.SendMessageRequest.VariablesEntry
+	11, // 7: sender.v1.ChannelDelivery.update_time:type_name -> google.protobuf.Timestamp
+	11, // 8: sender.v1.MessageRecord.create_time:type_name -> google.protobuf.Timestamp
+	11, // 9: sender.v1.MessageRecord.update_time:type_name -> google.protobuf.Timestamp
+	13, // 10: sender.v1.MessageRecord.application:type_name -> common.v1.ApplicationSummary
+	6,  // 11: sender.v1.MessageRecord.channel_results:type_name -> sender.v1.ChannelDelivery
+	12, // 12: sender.v1.ListMessagesResponse.page:type_name -> common.v1.Page
+	7,  // 13: sender.v1.ListMessagesResponse.records:type_name -> sender.v1.MessageRecord
+	5,  // 14: sender.v1.MessageService.SendMessage:input_type -> sender.v1.SendMessageRequest
+	14, // 15: sender.v1.MessageService.GetMessage:input_type -> common.v1.GetRequest
+	8,  // 16: sender.v1.MessageService.ListMessages:input_type -> sender.v1.ListMessagesRequest
+	14, // 17: sender.v1.MessageService.DeleteMessage:input_type -> common.v1.GetRequest
+	14, // 18: sender.v1.MessageService.ResendMessage:input_type -> common.v1.GetRequest
+	3,  // 19: sender.v1.MessageService.ListDeadLetters:input_type -> sender.v1.ListDeadLettersRequest
+	14, // 20: sender.v1.MessageService.RequeueDeadLetter:input_type -> common.v1.GetRequest
+	14, // 21: sender.v1.MessageService.DiscardDeadLetter:input_type -> common.v1.GetRequest
+	15, // 22: sender.v1.MessageService.GetDeliveryHealth:input_type -> google.protobuf.Empty
+	7,  // 23: sender.v1.MessageService.SendMessage:output_type -> sender.v1.MessageRecord
+	7,  // 24: sender.v1.MessageService.GetMessage:output_type -> sender.v1.MessageRecord
+	9,  // 25: sender.v1.MessageService.ListMessages:output_type -> sender.v1.ListMessagesResponse
+	15, // 26: sender.v1.MessageService.DeleteMessage:output_type -> google.protobuf.Empty
+	7,  // 27: sender.v1.MessageService.ResendMessage:output_type -> sender.v1.MessageRecord
+	4,  // 28: sender.v1.MessageService.ListDeadLetters:output_type -> sender.v1.ListDeadLettersResponse
+	2,  // 29: sender.v1.MessageService.RequeueDeadLetter:output_type -> sender.v1.DeadLetter
+	2,  // 30: sender.v1.MessageService.DiscardDeadLetter:output_type -> sender.v1.DeadLetter
+	0,  // 31: sender.v1.MessageService.GetDeliveryHealth:output_type -> sender.v1.DeliveryHealth
+	23, // [23:32] is the sub-list for method output_type
+	14, // [14:23] is the sub-list for method input_type
+	14, // [14:14] is the sub-list for extension type_name
+	14, // [14:14] is the sub-list for extension extendee
+	0,  // [0:14] is the sub-list for field type_name
 }
 
 func init() { file_sender_message_proto_init() }
@@ -1066,7 +1283,7 @@ func file_sender_message_proto_init() {
 	}
 	if !protoimpl.UnsafeEnabled {
 		file_sender_message_proto_msgTypes[0].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*DeadLetter); i {
+			switch v := v.(*DeliveryHealth); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -1078,7 +1295,7 @@ func file_sender_message_proto_init() {
 			}
 		}
 		file_sender_message_proto_msgTypes[1].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ListDeadLettersRequest); i {
+			switch v := v.(*QueueStat); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -1090,7 +1307,7 @@ func file_sender_message_proto_init() {
 			}
 		}
 		file_sender_message_proto_msgTypes[2].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ListDeadLettersResponse); i {
+			switch v := v.(*DeadLetter); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -1102,7 +1319,7 @@ func file_sender_message_proto_init() {
 			}
 		}
 		file_sender_message_proto_msgTypes[3].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*SendMessageRequest); i {
+			switch v := v.(*ListDeadLettersRequest); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -1114,7 +1331,7 @@ func file_sender_message_proto_init() {
 			}
 		}
 		file_sender_message_proto_msgTypes[4].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ChannelDelivery); i {
+			switch v := v.(*ListDeadLettersResponse); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -1126,7 +1343,7 @@ func file_sender_message_proto_init() {
 			}
 		}
 		file_sender_message_proto_msgTypes[5].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*MessageRecord); i {
+			switch v := v.(*SendMessageRequest); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -1138,7 +1355,7 @@ func file_sender_message_proto_init() {
 			}
 		}
 		file_sender_message_proto_msgTypes[6].Exporter = func(v interface{}, i int) interface{} {
-			switch v := v.(*ListMessagesRequest); i {
+			switch v := v.(*ChannelDelivery); i {
 			case 0:
 				return &v.state
 			case 1:
@@ -1150,6 +1367,30 @@ func file_sender_message_proto_init() {
 			}
 		}
 		file_sender_message_proto_msgTypes[7].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*MessageRecord); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_sender_message_proto_msgTypes[8].Exporter = func(v interface{}, i int) interface{} {
+			switch v := v.(*ListMessagesRequest); i {
+			case 0:
+				return &v.state
+			case 1:
+				return &v.sizeCache
+			case 2:
+				return &v.unknownFields
+			default:
+				return nil
+			}
+		}
+		file_sender_message_proto_msgTypes[9].Exporter = func(v interface{}, i int) interface{} {
 			switch v := v.(*ListMessagesResponse); i {
 			case 0:
 				return &v.state
@@ -1168,7 +1409,7 @@ func file_sender_message_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: file_sender_message_proto_rawDesc,
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   11,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

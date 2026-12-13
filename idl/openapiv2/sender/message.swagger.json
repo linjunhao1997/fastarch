@@ -158,6 +158,29 @@
         ]
       }
     },
+    "/sender/delivery-health": {
+      "get": {
+        "summary": "投递健康快照：队列深度/消费者、记录状态计数、异常待处理量，\n供控制台看板与运维巡检；队列不可读时 queue_available=false，把「不可观测」也暴露出来。",
+        "operationId": "MessageService_GetDeliveryHealth",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1DeliveryHealth"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "tags": [
+          "MessageService"
+        ]
+      }
+    },
     "/sender/messages": {
       "post": {
         "summary": "发送消息：生成发送记录并模拟投递（pending→sent）",
@@ -490,6 +513,57 @@
       },
       "title": "投递异常（死信）：一次「投递层放弃」的留痕，不是业务消息本身。"
     },
+    "v1DeliveryHealth": {
+      "type": "object",
+      "properties": {
+        "queueAvailable": {
+          "type": "boolean",
+          "title": "broker 与队列是否可读"
+        },
+        "queueError": {
+          "type": "string",
+          "title": "不可读时的原因"
+        },
+        "queues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/v1QueueStat"
+          },
+          "title": "主队列、各级延迟重试队列、死信队列"
+        },
+        "pending": {
+          "type": "integer",
+          "format": "int32",
+          "title": "待发送记录数"
+        },
+        "retrying": {
+          "type": "integer",
+          "format": "int32",
+          "title": "重试中记录数"
+        },
+        "failed": {
+          "type": "integer",
+          "format": "int32",
+          "title": "终态失败记录数"
+        },
+        "deadNew": {
+          "type": "integer",
+          "format": "int32",
+          "title": "待处理投递异常数（status=new）"
+        },
+        "oldestPendingSeconds": {
+          "type": "integer",
+          "format": "int32",
+          "title": "最老的待发送记录已等待秒数"
+        },
+        "checkedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "title": "投递健康快照。"
+    },
     "v1ListDeadLettersResponse": {
       "type": "object",
       "properties": {
@@ -614,6 +688,25 @@
         }
       },
       "title": "分页信息（所有服务的列表响应复用）"
+    },
+    "v1QueueStat": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "messages": {
+          "type": "integer",
+          "format": "int32",
+          "title": "队列中未投递的消息数"
+        },
+        "consumers": {
+          "type": "integer",
+          "format": "int32",
+          "title": "在线消费者数"
+        }
+      },
+      "title": "单个队列的运行时快照。"
     },
     "v1SendMessageRequest": {
       "type": "object",

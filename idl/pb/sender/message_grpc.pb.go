@@ -29,6 +29,7 @@ const (
 	MessageService_ListDeadLetters_FullMethodName   = "/sender.v1.MessageService/ListDeadLetters"
 	MessageService_RequeueDeadLetter_FullMethodName = "/sender.v1.MessageService/RequeueDeadLetter"
 	MessageService_DiscardDeadLetter_FullMethodName = "/sender.v1.MessageService/DiscardDeadLetter"
+	MessageService_GetDeliveryHealth_FullMethodName = "/sender.v1.MessageService/GetDeliveryHealth"
 )
 
 // MessageServiceClient is the client API for MessageService service.
@@ -53,6 +54,9 @@ type MessageServiceClient interface {
 	RequeueDeadLetter(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*DeadLetter, error)
 	// 忽略一条异常：确认不再重投，只留痕（状态置 discarded）。
 	DiscardDeadLetter(ctx context.Context, in *common.GetRequest, opts ...grpc.CallOption) (*DeadLetter, error)
+	// 投递健康快照：队列深度/消费者、记录状态计数、异常待处理量，
+	// 供控制台看板与运维巡检；队列不可读时 queue_available=false，把「不可观测」也暴露出来。
+	GetDeliveryHealth(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*DeliveryHealth, error)
 }
 
 type messageServiceClient struct {
@@ -135,6 +139,15 @@ func (c *messageServiceClient) DiscardDeadLetter(ctx context.Context, in *common
 	return out, nil
 }
 
+func (c *messageServiceClient) GetDeliveryHealth(ctx context.Context, in *emptypb.Empty, opts ...grpc.CallOption) (*DeliveryHealth, error) {
+	out := new(DeliveryHealth)
+	err := c.cc.Invoke(ctx, MessageService_GetDeliveryHealth_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // MessageServiceServer is the server API for MessageService service.
 // All implementations should embed UnimplementedMessageServiceServer
 // for forward compatibility
@@ -157,6 +170,9 @@ type MessageServiceServer interface {
 	RequeueDeadLetter(context.Context, *common.GetRequest) (*DeadLetter, error)
 	// 忽略一条异常：确认不再重投，只留痕（状态置 discarded）。
 	DiscardDeadLetter(context.Context, *common.GetRequest) (*DeadLetter, error)
+	// 投递健康快照：队列深度/消费者、记录状态计数、异常待处理量，
+	// 供控制台看板与运维巡检；队列不可读时 queue_available=false，把「不可观测」也暴露出来。
+	GetDeliveryHealth(context.Context, *emptypb.Empty) (*DeliveryHealth, error)
 }
 
 // UnimplementedMessageServiceServer should be embedded to have forward compatible implementations.
@@ -186,6 +202,9 @@ func (UnimplementedMessageServiceServer) RequeueDeadLetter(context.Context, *com
 }
 func (UnimplementedMessageServiceServer) DiscardDeadLetter(context.Context, *common.GetRequest) (*DeadLetter, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method DiscardDeadLetter not implemented")
+}
+func (UnimplementedMessageServiceServer) GetDeliveryHealth(context.Context, *emptypb.Empty) (*DeliveryHealth, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetDeliveryHealth not implemented")
 }
 
 // UnsafeMessageServiceServer may be embedded to opt out of forward compatibility for this service.
@@ -343,6 +362,24 @@ func _MessageService_DiscardDeadLetter_Handler(srv interface{}, ctx context.Cont
 	return interceptor(ctx, in, info, handler)
 }
 
+func _MessageService_GetDeliveryHealth_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(emptypb.Empty)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MessageServiceServer).GetDeliveryHealth(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MessageService_GetDeliveryHealth_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MessageServiceServer).GetDeliveryHealth(ctx, req.(*emptypb.Empty))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // MessageService_ServiceDesc is the grpc.ServiceDesc for MessageService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -381,6 +418,10 @@ var MessageService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DiscardDeadLetter",
 			Handler:    _MessageService_DiscardDeadLetter_Handler,
+		},
+		{
+			MethodName: "GetDeliveryHealth",
+			Handler:    _MessageService_GetDeliveryHealth_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

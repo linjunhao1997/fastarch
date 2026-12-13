@@ -77,6 +77,34 @@ service MessageService {
       body: "*"
     };
   }
+
+  // 投递健康快照：队列深度/消费者、记录状态计数、异常待处理量，
+  // 供控制台看板与运维巡检；队列不可读时 queue_available=false，把「不可观测」也暴露出来。
+  rpc GetDeliveryHealth(google.protobuf.Empty) returns (DeliveryHealth) {
+    option (google.api.http) = {
+      get: "/sender/delivery-health"
+    };
+  }
+}
+
+// 投递健康快照。
+message DeliveryHealth {
+  bool queue_available = 1;      // broker 与队列是否可读
+  string queue_error = 2;        // 不可读时的原因
+  repeated QueueStat queues = 3; // 主队列、各级延迟重试队列、死信队列
+  int32 pending = 4;             // 待发送记录数
+  int32 retrying = 5;            // 重试中记录数
+  int32 failed = 6;              // 终态失败记录数
+  int32 dead_new = 7;            // 待处理投递异常数（status=new）
+  int32 oldest_pending_seconds = 8; // 最老的待发送记录已等待秒数
+  google.protobuf.Timestamp checked_at = 9;
+}
+
+// 单个队列的运行时快照。
+message QueueStat {
+  string name = 1;
+  int32 messages = 2;   // 队列中未投递的消息数
+  int32 consumers = 3;  // 在线消费者数
 }
 
 // 投递异常（死信）：一次「投递层放弃」的留痕，不是业务消息本身。
