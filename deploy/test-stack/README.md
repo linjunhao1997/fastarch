@@ -34,6 +34,27 @@ kubectl -n fastarch-test port-forward --address 0.0.0.0 svc/console 8090:80
 
 浏览器开 `http://<host>:8090`，IAM 超管账号与平台栈相同（同一份 `iam-secrets`）。
 
+## 回归：一条命令验完整链路
+
+```sh
+BASE=http://127.0.0.1:8090 sh deploy/test-stack/smoke.sh
+```
+
+依次验证：登录 → IAM/Sender/Flow/Home/CD 关键接口 → 触发一次真实 `tprobe → tdev`
+发布并断言五个阶段全 succeeded。退出码 0 才算过；失败会打印运行详情与错误原文
+（含 Pod 诊断和容器日志尾部）。
+
+## 故障演练：发布失败 + 自动回滚
+
+`crash-image/` 是一个「起来就退出」的镜像，用来验证失败链路：
+
+1. 建一条流水线（如 `crashprobe`），`build_context=deploy/test-stack/crash-image`，
+   端口随意（如 8080），健康检查 `/healthz`；
+2. 发到 `tdev`，预期运行 failed，`verify` 阶段错误里带
+   「工作负载诊断：… CrashLoopBackOff」和 `容器日志尾部：crash drill: ...`；
+3. 环境应自动恢复上一版本（`t_environment.previous_version`），状态回到 ready；
+4. 演练完把该流水线停用，并删掉演练用的 Deployment/Service/Ingress。
+
 ## 已知约束
 
 - 控制台 nginx 的 `location` 白名单必须覆盖所有后端前缀（缺一个就会静默回退成

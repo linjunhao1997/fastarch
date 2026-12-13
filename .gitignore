@@ -51,3 +51,8 @@ tmp/
 
 # WorkBuddy 项目记忆（本地留存，不入库）
 .workbuddy/
+
+# seckill 示例的生成物（proto/pb/openapiv2），本地生成不入库
+idl/proto/seckill/
+idl/pb/seckill/
+idl/openapiv2/seckill/
