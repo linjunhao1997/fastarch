@@ -7,7 +7,7 @@ import {
   App, AutoComplete, Button, Drawer, Form, Input, InputNumber, Select, Space, Spin, Switch,
 } from 'antd';
 import { useMutation } from '@tanstack/react-query';
-import { releaseApi } from '@/cd/api/cd';
+import { releaseApi, dictApi } from '@/cd/api/cd';
 import type { GitBranch, GitRepo, Pipeline, PipelineInput } from '@/cd/types/cd';
 
 interface Props {
@@ -16,6 +16,11 @@ interface Props {
   onClose: () => void;
   onSaved: () => void;
 }
+
+const fallbackLayouts = [
+  { value: 'monorepo', label: '单仓多服务' },
+  { value: 'polyrepo', label: '单仓单服务' },
+];
 
 const defaults: PipelineInput = {
   code: '',
@@ -32,6 +37,7 @@ const defaults: PipelineInput = {
   webhookEnvironment: 'dev',
   notifyOnSuccess: false,
   manifest: '',
+  layout: 'polyrepo',
   webhookSecret: '',
 };
 
@@ -46,6 +52,10 @@ export default function PipelineFormDrawer({ open, initial, onClose, onSaved }: 
   const [branchOptions, setBranchOptions] = useState<GitBranch[]>([]);
   const [branchLoading, setBranchLoading] = useState(false);
   const [branchMessage, setBranchMessage] = useState('');
+  // 仓库形态选项来自字典 repo_layout；取不到时给一份兜底，避免下拉空白挡住提交。
+  const [layoutOptions, setLayoutOptions] = useState<{ value: string; label: string }[]>(fallbackLayouts);
+  const [layoutLoading, setLayoutLoading] = useState(false);
+  const layoutLoaded = useRef(false);
   const repoSeq = useRef(0);
   const branchSeq = useRef(0);
 
@@ -69,7 +79,11 @@ export default function PipelineFormDrawer({ open, initial, onClose, onSaved }: 
       webhookSecret: '',
     } : defaults);
     form.resetFields();
-    if (initial) form.setFieldsValue({ ...initial, webhookSecret: '' });
+    if (initial) {
+      // 老流水线 layout 为空，按服务清单是否配置兜底，与后端推断口径一致。
+      const layout = initial.layout || (initial.manifest ? 'monorepo' : 'polyrepo');
+      form.setFieldsValue({ ...initial, layout, webhookSecret: '' });
+    }
     setRepoOptions([]);
     setRepoLoading(false);
     setRepoLoaded(false);
@@ -79,6 +93,20 @@ export default function PipelineFormDrawer({ open, initial, onClose, onSaved }: 
     setBranchLoading(false);
     setBranchMessage('');
   }, [open, initial, form]);
+
+  // 仓库形态是字典项，打开抽屉时拉一次；失败就保持兜底文案。
+  useEffect(() => {
+    if (!open || layoutLoaded.current) return;
+    layoutLoaded.current = true;
+    setLayoutLoading(true);
+    dictApi.items('repo_layout')
+      .then((items) => {
+        const opts = items.map((i) => ({ value: i.value, label: i.label }));
+        if (opts.length > 0) setLayoutOptions(opts);
+      })
+      .catch(() => { layoutLoaded.current = false; })
+      .finally(() => setLayoutLoading(false));
+  }, [open]);
 
   const loadRepos = async () => {
     if (repoLoaded || repoLoading) return;
@@ -233,11 +261,31 @@ export default function PipelineFormDrawer({ open, initial, onClose, onSaved }: 
           />
         </Form.Item>
         <Form.Item
-          name="manifest"
-          label="服务清单"
-          extra="填 fastarch.yaml 即 monorepo 模式：cd 读清单发现服务，按本次提交的改动只发布受影响的服务，版本与镜像 tag 由 cd 自动推导；留空则是单镜像模式"
+          name="layout"
+          label="仓库形态"
+          extra="取值来自字典 repo_layout：单仓多服务按服务清单+本次改动挑出要发的服务；单仓单服务一条流水线对应一个镜像"
         >
-          <Input placeholder="fastarch.yaml（留空=单镜像）" />
+          <Select
+            options={layoutOptions}
+            placeholder="单仓单服务"
+            loading={layoutLoading}
+          />
+        </Form.Item>
+        <Form.Item noStyle shouldUpdate={(prev, cur) => prev.layout !== cur.layout}>
+          {() => (form.getFieldValue('layout') === 'monorepo' ? (
+            <Form.Item
+              name="manifest"
+              label="服务清单"
+              rules={[{ required: true, message: '单仓多服务必须填服务清单' }]}
+              extra="相对仓库根的服务清单（如 fastarch.yaml）：cd 读清单发现服务，按本次提交的改动只发布受影响的服务，版本与镜像 tag 由 cd 自动推导"
+            >
+              <Input placeholder="fastarch.yaml" />
+            </Form.Item>
+          ) : (
+            <Form.Item name="manifest" label="服务清单" extra="单仓单服务不需要服务清单">
+              <Input placeholder="—" disabled />
+            </Form.Item>
+          ))}
         </Form.Item>
         <Form.Item
           name="buildContext"

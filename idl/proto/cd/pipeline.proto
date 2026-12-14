@@ -150,10 +150,12 @@ message Pipeline {
   string create_time = 15;
   // 成功发布也推送通知（飞书等出口）；默认关闭，只在需要盯成功结果的流水线打开。
   bool notify_on_success = 16;
-  // 服务清单路径（相对仓库根），非空即进入 monorepo 模式：
+  // 服务清单路径（相对仓库根）。仅 layout=monorepo 时必填：
   // cd 读清单发现仓库里的服务，按本次提交的变更只发布受影响的那几个。
-  // 空表示单镜像模式（build_context 指向某个服务目录）。
   string manifest = 17;
+  // 仓库形态，取值来自字典 repo_layout（单仓多服务 / 单仓单服务）。
+  // 空值按 manifest 是否为空兼容推断，老数据不需要回填。
+  string layout = 18;
 }
 
 message ListPipelinesResponse {
@@ -227,8 +229,10 @@ message PipelineInput {
   string webhook_secret = 13 [(buf.validate.field).string.max_len = 255];
   // 成功发布也推送通知；默认 false。
   bool notify_on_success = 14;
-  // 服务清单路径（相对仓库根）；非空即 monorepo 模式，由 cd 自动发现服务与受影响集合。
+  // 服务清单路径（相对仓库根）；layout=monorepo 时必填。
   string manifest = 15 [(buf.validate.field).string.max_len = 255];
+  // 仓库形态，取值来自字典 repo_layout；留空按 manifest 推断。
+  string layout = 16 [(buf.validate.field).string.max_len = 32];
 }
 
 message UpdatePipelineRequest {

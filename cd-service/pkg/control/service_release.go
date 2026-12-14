@@ -257,6 +257,7 @@ func toPBPipeline(p model.Pipeline) *cd_v1.Pipeline {
 		WebhookConfigured:  p.WebhookConfigured,
 		NotifyOnSuccess:    p.NotifyOnSuccess,
 		Manifest:           p.Manifest,
+		Layout:             p.EffectiveLayout(),
 		CreateTime:         p.CreateTime.Format(timeLayout),
 	}
 }

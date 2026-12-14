@@ -1,6 +1,9 @@
 package model
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 const (
 	RunStatusPending          = "pending"
@@ -55,12 +58,33 @@ type Pipeline struct {
 	// Manifest 是服务清单路径（相对仓库根）；非空即 monorepo 模式，
 	// cd 读清单发现服务、按本次变更只发布受影响的那些。
 	Manifest          string    `gorm:"column:manifest;size:255" json:"manifest"`
+	// Layout 是仓库形态，取值来自字典 repo_layout（monorepo / polyrepo）。
+	// 空值表示老数据，按 Manifest 是否为空兼容推断。
+	Layout string `gorm:"column:layout;size:32" json:"layout"`
 	WebhookConfigured  bool      `gorm:"-" json:"webhook_configured"`
 	CreateTime         time.Time `gorm:"column:create_time" json:"create_time"`
 	UpdateTime         time.Time `gorm:"column:update_time" json:"update_time"`
 }
 
 func (Pipeline) TableName() string { return "t_pipeline" }
+
+// 仓库形态取值，与字典 repo_layout 的 value 对应。
+const (
+	LayoutMonorepo = "monorepo" // 单仓多服务
+	LayoutPolyrepo = "polyrepo" // 单仓单服务
+)
+
+// EffectiveLayout 返回流水线实际生效的仓库形态。
+// layout 为空的是加字段之前的老数据，按 manifest 是否为空推断，语义与旧行为一致。
+func (p Pipeline) EffectiveLayout() string {
+	if v := strings.TrimSpace(p.Layout); v != "" {
+		return v
+	}
+	if strings.TrimSpace(p.Manifest) != "" {
+		return LayoutMonorepo
+	}
+	return LayoutPolyrepo
+}
 
 type Environment struct {
 	ID                int64     `gorm:"column:id;primaryKey" json:"id"`

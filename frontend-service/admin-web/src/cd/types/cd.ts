@@ -269,9 +269,29 @@ export interface Pipeline {
   webhookEnvironment: string;
   webhookConfigured: boolean;
   notifyOnSuccess: boolean;
-  /** 服务清单路径（相对仓库根）；非空即 monorepo 模式，由 cd 自动发现服务与受影响集合 */
+  /** 服务清单路径（相对仓库根）；layout=monorepo 时必填，由 cd 自动发现服务与受影响集合 */
   manifest: string;
+  /** 仓库形态，取值来自字典 repo_layout；空值由后端按 manifest 推断 */
+  layout: string;
   createTime: string;
+}
+
+/** 字典类型（cd.v1 DictType） */
+export interface DictType {
+  id: string;
+  code: string;
+  name: string;
+  status: string;
+}
+
+/** 字典项（cd.v1 DictItem） */
+export interface DictItem {
+  id: string;
+  typeId: string;
+  label: string;
+  value: string;
+  sort: number;
+  status: string;
 }
 
 export interface Environment {
@@ -381,8 +401,10 @@ export interface PipelineInput {
   webhookEnvironment: string;
   /** 成功发布也推送通知（默认关闭） */
   notifyOnSuccess: boolean;
-  /** 服务清单路径；填了即 monorepo 模式（cd 自动推导版本与受影响服务） */
+  /** 服务清单路径；仅 layout=monorepo 时填（cd 自动推导版本与受影响服务） */
   manifest: string;
+  /** 仓库形态，取值来自字典 repo_layout：monorepo 单仓多服务 / polyrepo 单仓单服务 */
+  layout: string;
   /** 更新时留空表示保留原密钥 */
   webhookSecret: string;
 }

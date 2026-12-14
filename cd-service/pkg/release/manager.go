@@ -398,9 +398,9 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 		"repo": p.RepoURL, "ref": ref, "commit": fetched.CommitSHA,
 	})
 
-	// monorepo 模式：清单非空时改由 executeMono 逐服务构建发布，
+	// 单仓多服务（monorepo）：改由 executeMono 逐服务构建发布，
 	// 版本/镜像 tag/服务目录都在那里按本次提交推导，不在流水线配置里写死。
-	if strings.TrimSpace(p.Manifest) != "" {
+	if p.EffectiveLayout() == model.LayoutMonorepo {
 		m.executeMono(runID, p, e, fetched.Dir, version, ref, logs)
 		return
 	}

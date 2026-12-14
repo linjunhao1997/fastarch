@@ -12,6 +12,10 @@ import PipelineFormDrawer from '@/cd/components/PipelineFormDrawer';
 import { usePermissions } from '@/shared/hooks/permission-context';
 import { PERMISSIONS } from '@/shared/types/permissions';
 
+// 仓库形态的中文名与字典 repo_layout 一致；layout 为空的老数据按服务清单兜底。
+const layoutOf = (p: Pipeline) => p.layout || (p.manifest ? 'monorepo' : 'polyrepo');
+const layoutLabel = (layout: string) => (layout === 'monorepo' ? '单仓多服务' : '单仓单服务');
+
 const { Text, Paragraph } = Typography;
 
 const envColor = (status: string) => {
@@ -77,6 +81,17 @@ export default function PipelinesPage() {
       </Space>
     ) },
     { title: '镜像', dataIndex: 'image', key: 'image', ellipsis: true },
+    {
+      title: '仓库形态',
+      key: 'layout',
+      width: 150,
+      render: (_, r) => (
+        <Space direction="vertical" size={0}>
+          <Tag color={layoutOf(r) === 'monorepo' ? 'blue' : 'default'}>{layoutLabel(layoutOf(r))}</Tag>
+          {r.manifest ? <Text type="secondary">{r.manifest}</Text> : null}
+        </Space>
+      ),
+    },
     { title: '端口', dataIndex: 'containerPort', key: 'port', width: 80 },
     { title: '健康检查', dataIndex: 'healthPath', key: 'health', width: 130, render: (v: string) => v || '-' },
     { title: '仓库 / 分支', key: 'repo', ellipsis: true, render: (_, r) => (
