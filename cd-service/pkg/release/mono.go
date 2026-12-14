@@ -110,7 +110,7 @@ func (m *Manager) executeMono(runID int64, p model.Pipeline, e model.Environment
 			m.failRun(runID, "build:"+key, logs.String(), fmt.Errorf("服务 %s 缺少 image", key), e, false)
 			return
 		}
-		image := tagImage(svc.Image, version)
+		image := m.monoImageRef(svc.Image, version)
 		if !m.monoBuild(runID, e, key, svc, repoDir, version, image, logs) {
 			return
 		}
@@ -383,6 +383,16 @@ func shortSHA(sha string) string {
 		return sha[:7]
 	}
 	return sha
+}
+
+// monoImageRef 按清单里的镜像名补出可推送/可拉取的完整引用：
+// 配置了镜像仓库时统一改写成 <registry>/<project>/<repo>，和单镜像模式一致。
+func (m *Manager) monoImageRef(name, version string) string {
+	base := name
+	if ref := m.cfg.Control.Registry.RepoRef(name); ref != "" {
+		base = ref
+	}
+	return tagImage(base, version)
 }
 
 // readRepoFile 读仓库内的相对路径文件，拒绝 .. 逃逸。
