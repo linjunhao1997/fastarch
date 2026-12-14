@@ -29,7 +29,7 @@ spec:
     spec:
       containers:
         - name: console
-          image: airepo/fastarch-console:1
+          image: airepo/fastarch-console:sha-c98fe38
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 80
