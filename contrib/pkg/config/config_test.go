@@ -129,7 +129,14 @@ database:
 	if err != nil {
 		t.Fatalf("Load failed: %v", err)
 	}
-	if cfg.Database.DSN != "root:s3cret@tcp(127.0.0.1:3306)/dev" {
-		t.Fatalf("unexpected DSN: %q", cfg.Database.DSN)
+	// Load 会在展开占位符后再补 DSN 超时，所以这里只断言「口令被展开」和
+	// 「超时被补上」，不断言整串相等。
+	if !strings.Contains(cfg.Database.DSN, "root:s3cret@tcp(127.0.0.1:3306)/dev") {
+		t.Fatalf("placeholder not expanded: %q", cfg.Database.DSN)
+	}
+	for _, want := range []string{"timeout=5s", "readTimeout=30s", "writeTimeout=30s"} {
+		if !strings.Contains(cfg.Database.DSN, want) {
+			t.Fatalf("DSN missing %q: %q", want, cfg.Database.DSN)
+		}
 	}
 }
