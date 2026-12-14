@@ -398,6 +398,13 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 		"repo": p.RepoURL, "ref": ref, "commit": fetched.CommitSHA,
 	})
 
+	// monorepo 模式：清单非空时改由 executeMono 逐服务构建发布，
+	// 版本/镜像 tag/服务目录都在那里按本次提交推导，不在流水线配置里写死。
+	if strings.TrimSpace(p.Manifest) != "" {
+		m.executeMono(runID, p, e, fetched.Dir, version, ref, logs)
+		return
+	}
+
 	// 阶段 2：构建镜像。构建上下文固定是仓库根（服务用 replace 引用了 ../idl、
 	// ../contrib，只给服务目录会编译失败），Dockerfile 由 build_context 指向的服务目录决定。
 	m.beginStage(runID, model.StageBuild, logs)

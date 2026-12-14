@@ -38,6 +38,7 @@ const webhookColor = (status: string) => {
 };
 
 const stageLabel: Record<string, string> = {
+  detect: '变更检测',
   checkout: '获取源码',
   build: '构建镜像',
   push: '推送镜像',
@@ -45,6 +46,15 @@ const stageLabel: Record<string, string> = {
   deploy: '部署',
   verify: '健康检查',
   rollback: '回滚部署',
+};
+
+/** monorepo 模式下阶段名带服务后缀（build:iam），这里拆开显示成「构建镜像 · iam」。 */
+const stageName = (stage: string): string => {
+  const key = stage.split(':')[0];
+  const label = stageLabel[key];
+  if (!label) return stage;
+  const sub = stage.includes(':') ? stage.slice(stage.indexOf(':') + 1) : '';
+  return sub ? `${label} · ${sub}` : label;
 };
 
 const artifactLabel: Record<string, string> = {
@@ -189,7 +199,7 @@ export default function ReleasesPage() {
   const retry = useMutation({
     mutationFn: (id: number) => releaseApi.retry(id),
     onSuccess: (run) => {
-      const from = run.stage && run.stage !== 'done' ? `「${stageLabel[run.stage] ?? run.stage}」阶段` : '失败阶段';
+      const from = run.stage && run.stage !== 'done' ? `「${stageName(run.stage)}」阶段` : '失败阶段';
       setNotice(`运行 #${run.id} 已从${from}重新开始`);
       refresh();
       void queryClient.invalidateQueries({ queryKey: ['cd', 'run', run.id] });
@@ -418,7 +428,7 @@ export default function ReleasesPage() {
                           style={{ padding: 0 }}
                           onClick={() => setStageId(s.id)}
                         >
-                          {stageLabel[s.name] || s.name} · {s.status}
+                          {stageName(s.name)} · {s.status}
                         </Button>
                       ),
                       description: (
@@ -519,7 +529,7 @@ export default function ReleasesPage() {
                           </Tag>
                           <Text strong>{a.name}</Text>
                           <Text type="secondary" style={{ fontSize: 12 }}>
-                            {stageLabel[a.stage] ?? a.stage}
+                            {stageName(a.stage)}
                           </Text>
                         </Space>
                         <div style={{ marginTop: 2 }}>
@@ -543,7 +553,7 @@ export default function ReleasesPage() {
               {selected ? (
                 <Card
                   size="small"
-                  title={`${stageLabel[selected.name] || selected.name} 日志`}
+                  title={`${stageName(selected.name)} 日志`}
                   extra={<Button size="small" onClick={() => setStageId(null)}>返回完整日志</Button>}
                 >
                   {selected.error ? <Alert type="error" showIcon message={selected.error} style={{ marginBottom: 8 }} /> : null}

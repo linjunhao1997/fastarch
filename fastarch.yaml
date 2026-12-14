@@ -1,0 +1,68 @@
+# 服务清单：cd 读这份清单发现仓库里的服务，再按本次提交的改动决定发布哪几个。
+#
+# 一条流水线只对应这个仓库，不在流水线表单里逐个填服务。
+# 下面这些值是「结构信息」（目录/镜像名/端口/健康检查），不是版本；
+# 版本号、镜像 tag、SERVICE/SERVICE_DIR/GIT_SHA 这些构建参数由 cd 在发布时自动推导。
+#
+# 变更判定：git diff 本次提交 vs 本流水线上一次成功发布的提交；
+# 命中 shared 目录（如 idl/contrib）时所有服务都重发。
+services:
+  iam:
+    dir: iam-service
+    image: airepo/fastarch-iam
+    namespace: fastarch-platform
+    workload: iam
+    port: 18081
+    health: /healthz
+    build_args:
+      SERVICE_NAME: iam-service
+  sender:
+    dir: sender-service
+    image: airepo/fastarch-sender
+    namespace: fastarch-platform
+    workload: sender
+    port: 8081
+    health: /healthz
+    build_args:
+      SERVICE_NAME: sender-service
+  home:
+    dir: home-service
+    image: airepo/fastarch-home
+    namespace: fastarch-platform
+    workload: home
+    port: 8083
+    health: /healthz
+    build_args:
+      SERVICE_NAME: home-service
+  flow:
+    dir: flow-service
+    image: airepo/fastarch-flow
+    namespace: fastarch-platform
+    workload: flow
+    port: 8082
+    health: /healthz
+    build_args:
+      SERVICE_NAME: flow-service
+  cd:
+    dir: cd-service
+    image: airepo/fastarch-cd
+    namespace: fastarch-platform
+    workload: cd
+    port: 8085
+    health: /healthz
+    build_args:
+      SERVICE_NAME: cd-service
+  console:
+    dir: frontend-service/admin-web
+    image: airepo/fastarch-console
+    namespace: fastarch-platform
+    workload: console
+    port: 80
+    health: /
+    build_args:
+      SERVICE_NAME: console
+
+# 这些目录是共享代码，动了就要全量重发。
+shared:
+  - idl
+  - contrib

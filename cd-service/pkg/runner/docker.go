@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -44,9 +45,13 @@ func (r *DockerRunner) Build(ctx context.Context, spec BuildSpec) (string, error
 	if _, err := os.Stat(contextDir); err != nil {
 		return "", fmt.Errorf("构建上下文不存在：%s", contextDir)
 	}
-	argName := spec.ArgName
-	if argName == "" {
-		argName = "APP_VERSION"
+	args := spec.BuildArgs
+	if len(args) == 0 {
+		argName := spec.ArgName
+		if argName == "" {
+			argName = "APP_VERSION"
+		}
+		args = map[string]string{argName: spec.Version}
 	}
 	tctx, cancel := r.withTimeout(ctx)
 	defer cancel()
@@ -56,14 +61,23 @@ func (r *DockerRunner) Build(ctx context.Context, spec BuildSpec) (string, error
 		logs.WriteString(line)
 		logs.WriteString("\n")
 	}
-	emit(fmt.Sprintf("[build] docker build -f %s -t %s --build-arg=%s=%s %s",
-		dockerfileName(spec.Dockerfile), spec.Image, argName, spec.Version, contextDir))
+	argKeys := make([]string, 0, len(args))
+	for k := range args {
+		argKeys = append(argKeys, k)
+	}
+	sort.Strings(argKeys)
+	var argText strings.Builder
+	for _, k := range argKeys {
+		argText.WriteString(fmt.Sprintf(" --build-arg=%s=%s", k, args[k]))
+	}
+	emit(fmt.Sprintf("[build] docker build -f %s -t %s%s %s",
+		dockerfileName(spec.Dockerfile), spec.Image, argText.String(), contextDir))
 	image, err := r.Client.Build(tctx, docker.BuildOptions{
 		ContextDir: contextDir,
 		Image:      spec.Image,
 		Version:    spec.Version,
 		Dockerfile: spec.Dockerfile,
-		BuildArgs:  map[string]string{argName: spec.Version},
+		BuildArgs:  args,
 	}, emit)
 	if err != nil {
 		return truncate(logs.String()), r.wrapErr("构建镜像失败", tctx, err)

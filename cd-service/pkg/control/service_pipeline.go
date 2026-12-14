@@ -46,6 +46,7 @@ func (s *ReleaseService) CreatePipeline(_ context.Context, in *cd_v1.PipelineInp
 		WebhookEnvironment: strings.TrimSpace(in.GetWebhookEnvironment()),
 		WebhookSecret:      in.GetWebhookSecret(),
 		NotifyOnSuccess:    in.GetNotifyOnSuccess(),
+		Manifest:           strings.TrimSpace(in.GetManifest()),
 		CreateTime:         timeNow(),
 		UpdateTime:         timeNow(),
 	}
@@ -84,6 +85,7 @@ func (s *ReleaseService) UpdatePipeline(_ context.Context, req *cd_v1.UpdatePipe
 		"version_strategy":    versionStrategyOr(in.GetVersionStrategy()),
 		"webhook_environment": strings.TrimSpace(in.GetWebhookEnvironment()),
 		"notify_on_success":   in.GetNotifyOnSuccess(),
+		"manifest":            strings.TrimSpace(in.GetManifest()),
 		"update_time":         timeNow(),
 	}
 	if secret := in.GetWebhookSecret(); secret != "" {
@@ -155,6 +157,16 @@ func (s *ReleaseService) validatePipeline(in *cd_v1.PipelineInput) (string, erro
 	}
 	if len(repo) > 255 {
 		return "", status.Error(codes.InvalidArgument, "repo_url 过长")
+	}
+	if mf := strings.TrimSpace(in.GetManifest()); mf != "" {
+		if strings.Contains(mf, "..") || filepath.IsAbs(mf) || filepath.VolumeName(mf) != "" {
+			return "", status.Error(codes.InvalidArgument, "manifest 必须是仓库内相对路径")
+		}
+		in.Manifest = mf
+		// monorepo 模式没有单一服务目录，构造上下文固定仓库根。
+		if strings.TrimSpace(in.GetBuildContext()) == "" {
+			in.BuildContext = "."
+		}
 	}
 	if err := validateBuildContext(in.GetCode(), in.GetBuildContext()); err != nil {
 		return "", err

@@ -52,6 +52,9 @@ type Pipeline struct {
 	VersionStrategy    string    `gorm:"column:version_strategy;size:32" json:"version_strategy"`
 	WebhookEnvironment string    `gorm:"column:webhook_environment;size:64" json:"webhook_environment"`
 	NotifyOnSuccess    bool      `gorm:"column:notify_on_success;default:false" json:"notify_on_success"`
+	// Manifest 是服务清单路径（相对仓库根）；非空即 monorepo 模式，
+	// cd 读清单发现服务、按本次变更只发布受影响的那些。
+	Manifest          string    `gorm:"column:manifest;size:255" json:"manifest"`
 	WebhookConfigured  bool      `gorm:"-" json:"webhook_configured"`
 	CreateTime         time.Time `gorm:"column:create_time" json:"create_time"`
 	UpdateTime         time.Time `gorm:"column:update_time" json:"update_time"`

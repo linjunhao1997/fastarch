@@ -31,6 +31,7 @@ const defaults: PipelineInput = {
   versionStrategy: 'commit',
   webhookEnvironment: 'dev',
   notifyOnSuccess: false,
+  manifest: '',
   webhookSecret: '',
 };
 
@@ -64,6 +65,7 @@ export default function PipelineFormDrawer({ open, initial, onClose, onSaved }: 
       versionStrategy: initial.versionStrategy || 'commit',
       webhookEnvironment: initial.webhookEnvironment || 'dev',
       notifyOnSuccess: !!initial.notifyOnSuccess,
+      manifest: initial.manifest || '',
       webhookSecret: '',
     } : defaults);
     form.resetFields();
@@ -231,10 +233,16 @@ export default function PipelineFormDrawer({ open, initial, onClose, onSaved }: 
           />
         </Form.Item>
         <Form.Item
+          name="manifest"
+          label="服务清单"
+          extra="填 fastarch.yaml 即 monorepo 模式：cd 读清单发现服务，按本次提交的改动只发布受影响的服务，版本与镜像 tag 由 cd 自动推导；留空则是单镜像模式"
+        >
+          <Input placeholder="fastarch.yaml（留空=单镜像）" />
+        </Form.Item>
+        <Form.Item
           name="buildContext"
           label="服务目录"
-          extra="相对仓库根，Dockerfile 放在该目录下；docker 构建上下文固定为仓库根（monorepo 要共享 idl/contrib）"
-          rules={[{ required: true, message: '请输入服务目录' }]}
+          extra="相对仓库根，Dockerfile 放在该目录下；docker 构建上下文固定为仓库根（monorepo 要共享 idl/contrib）。填了服务清单时可留空（按仓库根处理）"
         >
           <Input placeholder="." />
         </Form.Item>
