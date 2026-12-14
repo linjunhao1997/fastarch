@@ -1,0 +1,17 @@
+# 构建上下文是仓库根（多阶段编译需要 ../idl 与 ../contrib），
+# 所以这里把与编译无关的大目录排掉，避免每次都把整仓 tar 给 docker。
+.git
+.gitignore
+.idea
+.tmp
+.ci
+.workbuddy
+**/node_modules
+**/dist
+**/bin
+**/obj
+**/coverage
+**/__pycache__
+**/*.log
+.DS_Store
+Thumbs.db

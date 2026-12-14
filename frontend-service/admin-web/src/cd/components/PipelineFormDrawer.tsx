@@ -232,9 +232,9 @@ export default function PipelineFormDrawer({ open, initial, onClose, onSaved }: 
         </Form.Item>
         <Form.Item
           name="buildContext"
-          label="构建上下文"
-          extra="相对仓库根目录；Dockerfile 在仓库根目录时填 ."
-          rules={[{ required: true, message: '请输入构建上下文' }]}
+          label="服务目录"
+          extra="相对仓库根，Dockerfile 放在该目录下；docker 构建上下文固定为仓库根（monorepo 要共享 idl/contrib）"
+          rules={[{ required: true, message: '请输入服务目录' }]}
         >
           <Input placeholder="." />
         </Form.Item>

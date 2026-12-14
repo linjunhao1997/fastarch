@@ -1,14 +1,24 @@
-# 控制台镜像：直接托管已构建的 dist，不再跑 vite dev server。
+# 控制台镜像：多阶段，vite 构建在容器里完成，只有静态产物进运行镜像。
 #
-# 构建（在 admin-web 目录）：
-#   npm ci && npm run build            # 产物在 dist/
-#   docker build -t airepo/fastarch-console:1 .
+# 构建上下文是**仓库根**（构建要拿到 admin-web 目录）：
+#   docker build -f frontend-service/admin-web/Dockerfile -t airepo/fastarch-console:1 .
 #
-# 之所以把构建放在宿主机而不是镜像里的多阶段构建：本机 npm 走的是已有依赖与
-# 内网镜像，容器里重装 node_modules 又慢又容易受网络影响；镜像只负责托管产物。
+# npm 走 npmmirror：容器里没有宿主那套内网 npm 配置，直连官方源在国内会超时。
+FROM node:22-alpine AS build
+
+WORKDIR /app
+ENV NPM_CONFIG_REGISTRY=https://registry.npmmirror.com
+
+# 先只拷依赖清单，package-lock.json 没变时复用 node_modules 层。
+COPY frontend-service/admin-web/package*.json ./
+RUN npm ci
+
+COPY frontend-service/admin-web/ ./
+RUN npm run build
+
 FROM nginx:alpine
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY dist/ /usr/share/nginx/html/
+COPY frontend-service/admin-web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80
