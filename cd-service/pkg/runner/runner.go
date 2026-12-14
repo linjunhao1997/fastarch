@@ -79,6 +79,13 @@ type Pusher interface {
 	Push(ctx context.Context, spec PushSpec) (string, error)
 }
 
+// RolloutWaiter 是「部署后等就绪」的可选能力，K8s 运行时实现。
+// monorepo 发布用它替代 HTTP 健康检查：平台服务的 /healthz /ping 可能被
+// 鉴权中间件拦（401）或没注册（404），看 Deployment 的可用副本更可靠。
+type RolloutWaiter interface {
+	WaitRollout(ctx context.Context, spec DeploySpec) error
+}
+
 // WSLCRunner 通过 wslc（Docker 兼容 CLI）在本机 WSL 容器运行时执行动作。
 type WSLCRunner struct {
 	CLI     string

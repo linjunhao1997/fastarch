@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -329,6 +330,38 @@ func patchVersionEnv(c *corev1.Container, version string) {
 		if c.Env[i].Name == "APP_VERSION" {
 			c.Env[i].Value = version
 			c.Env[i].ValueFrom = nil
+		}
+	}
+}
+
+// WaitAvailable 等 Deployment 的可用副本达到期望值（新一代 ReplicaSet 且已就绪）。
+// 发布后的「健康检查」用它：平台服务的 HTTP 探针可能被鉴权拦或没注册路由，
+// 但副本就绪是发布成功与否最直接的证据。
+func (c *Client) WaitAvailable(ctx context.Context, namespace, name string, replicas int32, timeout time.Duration) error {
+	if replicas <= 0 {
+		replicas = 1
+	}
+	deadline := time.Now().Add(timeout)
+	var last string
+	for {
+		d, err := c.cs.AppsV1().Deployments(namespace).Get(ctx, name, metav1.GetOptions{})
+		if err != nil {
+			return err
+		}
+		last = fmt.Sprintf("generation=%d observed=%d updated=%d available=%d replicas=%d",
+			d.Generation, d.Status.ObservedGeneration, d.Status.UpdatedReplicas, d.Status.AvailableReplicas, replicas)
+		if d.Status.ObservedGeneration >= d.Generation &&
+			d.Status.UpdatedReplicas >= replicas &&
+			d.Status.AvailableReplicas >= replicas {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("等待 %s/%s 就绪超时（%s）", namespace, name, last)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(2 * time.Second):
 		}
 	}
 }

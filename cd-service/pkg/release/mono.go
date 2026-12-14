@@ -294,18 +294,27 @@ func (m *Manager) monoDeploy(runID int64, p model.Pipeline, e model.Environment,
 
 	verifyStage := "verify:" + key
 	m.beginStage(runID, verifyStage, logs)
-	url := fmt.Sprintf("http://%s.%s.svc.cluster.local:%d%s", workload, namespace, port, health)
-	verr := m.runner.Verify(context.Background(), runner.VerifySpec{URL: url, Timeout: 20 * time.Second})
-	m.upsertArtifact(runID, verifyStage, model.ArtifactKindEndpoint, key, url, "", 0, map[string]any{
-		"service": key, "ok": verr == nil, "error": errText(verr),
-	})
-	if verr != nil {
-		verr = m.withWorkloadDiagnosis(verr, namespace, workload, logs)
-		m.failRun(runID, verifyStage, logs.String(), fmt.Errorf("%s 健康检查失败：%w", key, verr), e, false)
+	waiter, ok := m.runner.(runner.RolloutWaiter)
+	if !ok {
+		m.failRun(runID, verifyStage, logs.String(),
+			fmt.Errorf("当前运行时无法等待 %s 就绪（缺少 RolloutWaiter）", key), e, false)
 		return false
 	}
-	appendLog(logs, fmt.Sprintf("[verify] %s 健康检查通过：%s\n", key, url))
-	m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{"service": key, "url": url})
+	// 平台服务的 HTTP 探针常被鉴权拦（401）或没注册路由（404），
+	// 对 monorepo 发布来说「Deployment 副本就绪」才是可靠的通过标准。
+	werr := waiter.WaitRollout(context.Background(), spec)
+	m.upsertArtifact(runID, verifyStage, model.ArtifactKindEndpoint, key, namespace+"/"+workload, "", 0, map[string]any{
+		"service": key, "workload": workload, "ok": werr == nil, "error": errText(werr),
+	})
+	if werr != nil {
+		werr = m.withWorkloadDiagnosis(werr, namespace, workload, logs)
+		m.failRun(runID, verifyStage, logs.String(), fmt.Errorf("%s 就绪检查失败：%w", key, werr), e, false)
+		return false
+	}
+	appendLog(logs, fmt.Sprintf("[verify] %s 副本已就绪（%s/%s）\n", key, namespace, workload))
+	m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
+		"service": key, "workload": workload, "ready": true,
+	})
 	return true
 }
 

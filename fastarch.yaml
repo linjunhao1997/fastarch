@@ -13,7 +13,7 @@ services:
     namespace: fastarch-platform
     workload: iam
     port: 18081
-    health: /healthz
+    health: /ping
     build_args:
       SERVICE_NAME: iam-service
   sender:
@@ -22,7 +22,7 @@ services:
     namespace: fastarch-platform
     workload: sender
     port: 8081
-    health: /healthz
+    health: /ping
     build_args:
       SERVICE_NAME: sender-service
   home:
@@ -31,7 +31,7 @@ services:
     namespace: fastarch-platform
     workload: home
     port: 8083
-    health: /healthz
+    health: /ping
     build_args:
       SERVICE_NAME: home-service
   flow:
@@ -39,8 +39,9 @@ services:
     image: airepo/fastarch-flow
     namespace: fastarch-platform
     workload: flow
-    port: 8082
-    health: /healthz
+    # Service 只开 80 → targetPort 8082，校验要打 Service 端口
+    port: 80
+    health: /ping
     build_args:
       SERVICE_NAME: flow-service
   cd:
@@ -49,7 +50,7 @@ services:
     namespace: fastarch-platform
     workload: cd
     port: 8085
-    health: /healthz
+    health: /ping
     # cd 不自己发布自己：部署 cd 会重启正在跑这条流水线的 Pod，
     # 后面的服务就永远发不出去。cd 的升级走 deploy/cd-app.yaml 手工/引导流程。
     deploy: false
@@ -69,3 +70,4 @@ services:
 shared:
   - idl
   - contrib
+

@@ -112,6 +112,20 @@ func (r *K8sRunner) Verify(ctx context.Context, spec VerifySpec) error {
 	return verifyHTTP(ctx, r.HTTP, spec)
 }
 
+// WaitRollout 等 Deployment 的副本就绪，作为 monorepo 发布的服务级健康检查。
+func (r *K8sRunner) WaitRollout(ctx context.Context, spec DeploySpec) error {
+	if r.Kube == nil {
+		return fmt.Errorf("k8s 客户端未初始化")
+	}
+	tctx, cancel := r.withTimeout(ctx)
+	defer cancel()
+	replicas := int32(spec.Replicas)
+	if replicas <= 0 {
+		replicas = 1
+	}
+	return r.Kube.WaitAvailable(tctx, spec.Namespace, spec.ContainerName, replicas, 90*time.Second)
+}
+
 // Diagnose 在健康检查失败后补充 Pod 侧原因（镜像拉取失败、容器起不来等），
 // 并把失败容器的日志尾部一起带回来。只读查询，失败不影响主流程。
 // 返回文本第一行是摘要，后面是日志尾部。
