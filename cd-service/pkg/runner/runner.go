@@ -18,6 +18,9 @@ const maxStageLogBytes = 200 << 10
 type BuildSpec struct {
 	Image      string
 	ContextDir string
+	// Dockerfile 是相对 ContextDir 的路径（默认 Dockerfile）。
+	// 多服务单仓库时 ContextDir 固定为仓库根，Dockerfile 指到服务目录。
+	Dockerfile string
 	Version    string
 	ArgName    string
 }

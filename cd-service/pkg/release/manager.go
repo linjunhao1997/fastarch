@@ -398,17 +398,19 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 		"repo": p.RepoURL, "ref": ref, "commit": fetched.CommitSHA,
 	})
 
-	// 阶段 2：构建镜像。构建上下文是否存在属于这一阶段的前置检查。
+	// 阶段 2：构建镜像。构建上下文固定是仓库根（服务用 replace 引用了 ../idl、
+	// ../contrib，只给服务目录会编译失败），Dockerfile 由 build_context 指向的服务目录决定。
 	m.beginStage(runID, model.StageBuild, logs)
-	contextDir := filepath.Join(fetched.Dir, filepath.Clean(p.BuildContext))
-	if err := checkBuildContext(contextDir); err != nil {
+	serviceDir := filepath.Join(fetched.Dir, filepath.Clean(p.BuildContext))
+	if err := checkBuildContext(serviceDir); err != nil {
 		m.failRun(runID, model.StageBuild, logs.String(), err, e, false)
 		return
 	}
+	dockerfile := filepath.ToSlash(filepath.Join(filepath.Clean(p.BuildContext), "Dockerfile"))
 	buildCtx, buildCancel := context.WithTimeout(context.Background(), timeout)
 	defer buildCancel()
 	buildLog, err := m.runner.Build(buildCtx, runner.BuildSpec{
-		Image: image, ContextDir: contextDir, Version: version,
+		Image: image, ContextDir: fetched.Dir, Dockerfile: dockerfile, Version: version,
 	})
 	appendLog(logs, buildLog)
 	if err != nil {
@@ -418,7 +420,7 @@ func (m *Manager) executeRelease(runID int64, p model.Pipeline, e model.Environm
 	m.upsertArtifact(runID, model.StageBuild, model.ArtifactKindImage, "image", image, "", 0,
 		map[string]any{"pipeline": p.Code, "version": version, "context": p.BuildContext})
 	m.endStageWithOutputs(runID, model.StageStatusSucceeded, "", logs.String(), map[string]any{
-		"image": image, "version": version, "build_context": p.BuildContext,
+		"image": image, "version": version, "build_context": p.BuildContext, "dockerfile": dockerfile,
 	})
 
 	// 阶段 3：推送镜像。配了仓库才推，没配也要留一条 skipped 阶段，时间线才完整。

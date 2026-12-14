@@ -56,11 +56,13 @@ func (r *DockerRunner) Build(ctx context.Context, spec BuildSpec) (string, error
 		logs.WriteString(line)
 		logs.WriteString("\n")
 	}
-	emit(fmt.Sprintf("[build] docker build -t %s --build-arg=%s=%s %s", spec.Image, argName, spec.Version, contextDir))
+	emit(fmt.Sprintf("[build] docker build -f %s -t %s --build-arg=%s=%s %s",
+		dockerfileName(spec.Dockerfile), spec.Image, argName, spec.Version, contextDir))
 	image, err := r.Client.Build(tctx, docker.BuildOptions{
 		ContextDir: contextDir,
 		Image:      spec.Image,
 		Version:    spec.Version,
+		Dockerfile: spec.Dockerfile,
 		BuildArgs:  map[string]string{argName: spec.Version},
 	}, emit)
 	if err != nil {
@@ -68,6 +70,14 @@ func (r *DockerRunner) Build(ctx context.Context, spec BuildSpec) (string, error
 	}
 	emit(fmt.Sprintf("[build] 镜像已写入 Docker：%s:%s（id %s）", spec.Image, spec.Version, image))
 	return truncate(logs.String()), nil
+}
+
+// dockerfileName 只用于日志展示，真正落给引擎的是 spec.Dockerfile 原值。
+func dockerfileName(name string) string {
+	if name == "" {
+		return "Dockerfile"
+	}
+	return name
 }
 
 // Push 把镜像推到远端仓库（Harbor 等）。认证走 Engine 的 X-Registry-Auth，
