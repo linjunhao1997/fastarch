@@ -287,6 +287,8 @@ func (m *Manager) monoDeploy(runID int64, p model.Pipeline, e model.Environment,
 		ContainerPort: port,
 		HealthPath:    health,
 		Version:       version,
+		// 只换镜像：平台 Service 是多端口（http+grpc），由 deploy/*-app.yaml 维护。
+		WorkloadOnly: true,
 	}
 	if m.cfg.Control.Registry.Enabled() {
 		spec.ImagePullSecret = m.cfg.Control.Registry.PullSecret

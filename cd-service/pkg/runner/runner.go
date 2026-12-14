@@ -47,6 +47,9 @@ type DeploySpec struct {
 	Env           map[string]string
 	ResourcesJSON string
 	Labels        map[string]string
+	// WorkloadOnly 只更新工作负载的镜像，不重建 Service/Ingress（K8s）。
+	// monorepo 发布平台自有服务时用：Service 是多端口（http+grpc）、由 bootstrap 清单维护。
+	WorkloadOnly bool
 }
 
 // PushSpec 是把构建产物推到镜像仓库的输入。
