@@ -350,9 +350,10 @@ func (c *Client) WaitAvailable(ctx context.Context, namespace, name string, repl
 		}
 		last = fmt.Sprintf("generation=%d observed=%d updated=%d available=%d replicas=%d",
 			d.Generation, d.Status.ObservedGeneration, d.Status.UpdatedReplicas, d.Status.AvailableReplicas, replicas)
-		if d.Status.ObservedGeneration >= d.Generation &&
-			d.Status.UpdatedReplicas >= replicas &&
-			d.Status.AvailableReplicas >= replicas {
+		// updatedReplicas/availableReplicas 已经反映「新 ReplicaSet 起够了副本」；
+		// observedGeneration 只是控制器处理到的代次，短暂落后一代并不代表没就绪，
+		// 早期版本把它当硬条件会误判（generation=50 observed=49 但 updated/available 都=1）。
+		if d.Status.UpdatedReplicas >= replicas && d.Status.AvailableReplicas >= replicas {
 			return nil
 		}
 		if time.Now().After(deadline) {
