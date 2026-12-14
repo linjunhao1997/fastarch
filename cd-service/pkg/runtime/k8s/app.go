@@ -80,7 +80,6 @@ type AppSpec struct {
 	// monorepo 发布平台自有服务时用它：那些 Service 是多端口的（http+grpc），
 	// 由 deploy/*-app.yaml 维护，让 cd 重建会把端口定义冲掉。
 	WorkloadOnly bool
-	ExtraLabels map[string]string
 }
 
 // withDefaults 把留空的端口、副本数补成默认值，保证 apply 与渲染结果一致。
