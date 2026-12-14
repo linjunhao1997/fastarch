@@ -942,6 +942,10 @@
         "notifyOnSuccess": {
           "type": "boolean",
           "title": "成功发布也推送通知（飞书等出口）；默认关闭，只在需要盯成功结果的流水线打开。"
+        },
+        "manifest": {
+          "type": "string",
+          "title": "服务清单路径（相对仓库根），非空即进入 monorepo 模式：\ncd 读清单发现仓库里的服务，按本次提交的变更只发布受影响的那几个。\n空表示单镜像模式（build_context 指向某个服务目录）。"
         }
       }
     },
@@ -992,6 +996,10 @@
         "notifyOnSuccess": {
           "type": "boolean",
           "title": "成功发布也推送通知；默认 false。"
+        },
+        "manifest": {
+          "type": "string",
+          "title": "服务清单路径（相对仓库根）；非空即 monorepo 模式，由 cd 自动发现服务与受影响集合。"
         }
       }
     },

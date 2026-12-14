@@ -22,7 +22,11 @@ type BuildSpec struct {
 	// 多服务单仓库时 ContextDir 固定为仓库根，Dockerfile 指到服务目录。
 	Dockerfile string
 	Version    string
-	ArgName    string
+	// ArgName 是单参数模式下的变量名（默认 APP_VERSION），保留兼容。
+	ArgName string
+	// BuildArgs 是显式构建参数表；非空时以它为准，不再拼 ArgName。
+	// monorepo 模式下 cd 会填入 APP_VERSION/SERVICE/SERVICE_DIR/GIT_SHA 等。
+	BuildArgs map[string]string
 }
 
 type DeploySpec struct {

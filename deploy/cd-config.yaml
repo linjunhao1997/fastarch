@@ -31,7 +31,7 @@ data:
       api_base: "http://172.17.0.1:3000/api/v1"
       api_timeout_seconds: 20
       git_bin: "git"
-      depth: 1
+      depth: 30
       token: ""
       # Gitea 的 clone 地址常写成 127.0.0.1（浏览器侧），Pod 里打不通；
       # 仓库列表与 clone 都按这个基地址改写回环 host。

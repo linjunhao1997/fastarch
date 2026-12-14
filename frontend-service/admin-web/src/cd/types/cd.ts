@@ -269,6 +269,8 @@ export interface Pipeline {
   webhookEnvironment: string;
   webhookConfigured: boolean;
   notifyOnSuccess: boolean;
+  /** 服务清单路径（相对仓库根）；非空即 monorepo 模式，由 cd 自动发现服务与受影响集合 */
+  manifest: string;
   createTime: string;
 }
 
@@ -379,6 +381,8 @@ export interface PipelineInput {
   webhookEnvironment: string;
   /** 成功发布也推送通知（默认关闭） */
   notifyOnSuccess: boolean;
+  /** 服务清单路径；填了即 monorepo 模式（cd 自动推导版本与受影响服务） */
+  manifest: string;
   /** 更新时留空表示保留原密钥 */
   webhookSecret: string;
 }

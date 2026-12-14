@@ -291,12 +291,46 @@ func (c *Client) applyDeployment(ctx context.Context, spec AppSpec, labels map[s
 	if err != nil {
 		return err
 	}
-	// 选择器不可变，只替换模板、标签与副本数（副本数以期望状态为准）。
+	// 已存在的 Deployment 可能带着平台自己维护的配置（双容器、secretKeyRef、
+	// OTEL 环境变量等）。发布只换镜像，不整块替换 Pod 模板，否则跑一次流水线
+	// 就会把这些配置冲掉。
 	existing.Labels = labels
-	existing.Spec.Template = desired.Spec.Template
-	existing.Spec.Replicas = desired.Spec.Replicas
+	if desired.Spec.Replicas != nil {
+		existing.Spec.Replicas = desired.Spec.Replicas
+	}
+	existingC := existing.Spec.Template.Spec.Containers
+	desiredC := desired.Spec.Template.Spec.Containers
+	switch {
+	case len(existingC) == len(desiredC):
+		for i := range existingC {
+			existingC[i].Image = desiredC[i].Image
+			patchVersionEnv(&existingC[i], spec.Version)
+		}
+	case len(desiredC) == 1:
+		// 一个镜像服务的多个容器（如 grpc/http 双容器）共用同一镜像。
+		for i := range existingC {
+			existingC[i].Image = desiredC[0].Image
+			patchVersionEnv(&existingC[i], spec.Version)
+		}
+	default:
+		// 对不上就退回整块替换，至少保证发布不被卡死。
+		existing.Spec.Template = desired.Spec.Template
+	}
 	_, err = c.cs.AppsV1().Deployments(spec.Namespace).Update(ctx, existing, metav1.UpdateOptions{})
 	return err
+}
+
+// patchVersionEnv 只改已有的 APP_VERSION，不新增变量，避免动到别人的模板。
+func patchVersionEnv(c *corev1.Container, version string) {
+	if version == "" {
+		return
+	}
+	for i := range c.Env {
+		if c.Env[i].Name == "APP_VERSION" {
+			c.Env[i].Value = version
+			c.Env[i].ValueFrom = nil
+		}
+	}
 }
 
 func (c *Client) applyService(ctx context.Context, spec AppSpec, labels map[string]string) error {
