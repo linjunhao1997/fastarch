@@ -47,6 +47,7 @@ func (s *ReleaseService) CreatePipeline(_ context.Context, in *cd_v1.PipelineInp
 		WebhookSecret:      in.GetWebhookSecret(),
 		NotifyOnSuccess:    in.GetNotifyOnSuccess(),
 		Manifest:           strings.TrimSpace(in.GetManifest()),
+		Layout:             strings.TrimSpace(in.GetLayout()),
 		CreateTime:         timeNow(),
 		UpdateTime:         timeNow(),
 	}
@@ -86,6 +87,7 @@ func (s *ReleaseService) UpdatePipeline(_ context.Context, req *cd_v1.UpdatePipe
 		"webhook_environment": strings.TrimSpace(in.GetWebhookEnvironment()),
 		"notify_on_success":   in.GetNotifyOnSuccess(),
 		"manifest":            strings.TrimSpace(in.GetManifest()),
+		"layout":              strings.TrimSpace(in.GetLayout()),
 		"update_time":         timeNow(),
 	}
 	if secret := in.GetWebhookSecret(); secret != "" {
@@ -158,20 +160,56 @@ func (s *ReleaseService) validatePipeline(in *cd_v1.PipelineInput) (string, erro
 	if len(repo) > 255 {
 		return "", status.Error(codes.InvalidArgument, "repo_url 过长")
 	}
+	layout, err := s.resolveLayout(in.GetLayout(), strings.TrimSpace(in.GetManifest()))
+	if err != nil {
+		return "", err
+	}
+	in.Layout = layout
+	if layout == model.LayoutMonorepo {
+		if strings.TrimSpace(in.GetManifest()) == "" {
+			return "", status.Error(codes.InvalidArgument, "仓库形态为单仓多服务时必须填服务清单（manifest）")
+		}
+		// monorepo 模式没有单一服务目录，构造上下文固定仓库根。
+		if strings.TrimSpace(in.GetBuildContext()) == "" {
+			in.BuildContext = "."
+		}
+	} else if strings.TrimSpace(in.GetManifest()) != "" {
+		return "", status.Error(codes.InvalidArgument, "仓库形态为单仓单服务时不支持服务清单（manifest）")
+	}
 	if mf := strings.TrimSpace(in.GetManifest()); mf != "" {
 		if strings.Contains(mf, "..") || filepath.IsAbs(mf) || filepath.VolumeName(mf) != "" {
 			return "", status.Error(codes.InvalidArgument, "manifest 必须是仓库内相对路径")
 		}
 		in.Manifest = mf
-		// monorepo 模式没有单一服务目录，构造上下文固定仓库根。
-		if strings.TrimSpace(in.GetBuildContext()) == "" {
-			in.BuildContext = "."
-		}
 	}
 	if err := validateBuildContext(in.GetCode(), in.GetBuildContext()); err != nil {
 		return "", err
 	}
 	return repo, nil
+}
+
+// resolveLayout 校验仓库形态取值是否在字典 repo_layout 里；
+// 留空时按服务清单是否存在推断，保证老调用方不改也能用。
+func (s *ReleaseService) resolveLayout(raw, manifest string) (string, error) {
+	layout := strings.TrimSpace(raw)
+	if layout == "" {
+		if manifest != "" {
+			return model.LayoutMonorepo, nil
+		}
+		return model.LayoutPolyrepo, nil
+	}
+	var n int64
+	err := s.db.Table("t_dict_item AS i").
+		Joins("JOIN t_dict_type AS t ON t.id = i.type_id").
+		Where("t.code = ? AND i.value = ? AND i.status = ?", "repo_layout", layout, "enabled").
+		Count(&n).Error
+	if err != nil {
+		return "", status.Error(codes.Internal, err.Error())
+	}
+	if n == 0 {
+		return "", status.Errorf(codes.InvalidArgument, "layout 取值需来自字典 repo_layout，当前为 %q", layout)
+	}
+	return layout, nil
 }
 
 // validateBuildContext 校验仓库内相对路径：不允许绝对路径，也不允许用 .. 逃逸仓库根。

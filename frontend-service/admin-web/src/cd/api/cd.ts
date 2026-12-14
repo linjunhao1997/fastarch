@@ -12,6 +12,8 @@ import type {
   ContainerDetail,
   CreateRunRequest,
   CreateWorkloadRequest,
+  DictItem,
+  DictType,
   ExecResult,
   K8sEvent,
   ListClustersResponse,
@@ -244,6 +246,23 @@ export const containerApi = {
         throw e;
       });
     return { abort: () => controller.abort(), done };
+  },
+};
+
+export const dictApi = {
+  /** 按字典类型 code 取启用中的字典项：先按 code 找类型，再按 type_id 取项。 */
+  async items(code: string): Promise<DictItem[]> {
+    const types = await request<{ types?: DictType[] }>(
+      query('/cd/dict/types', { keyword: code, page_size: 100 }),
+    );
+    const t = (types.types ?? []).find((x) => x.code === code);
+    if (!t) return [];
+    const res = await request<{ items?: DictItem[] }>(
+      query('/cd/dict/items', { type_id: t.id, page_size: 200 }),
+    );
+    return (res.items ?? [])
+      .filter((i) => i.status === 'enabled')
+      .sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0));
   },
 };
 
