@@ -1,6 +1,9 @@
 package release
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestTagImage(t *testing.T) {
 	cases := []struct{ in, version, want string }{
@@ -74,5 +77,22 @@ func TestManifestRoot(t *testing.T) {
 	}
 	if got := manifestRoot("deploy/fastarch.yaml"); got != "deploy" {
 		t.Errorf("嵌套清单位于 deploy，got %q", got)
+	}
+}
+
+func TestReleaseImage(t *testing.T) {
+	if got := releaseImage(nil); got != "-" {
+		t.Errorf("空列表 got %q", got)
+	}
+	one := "172.17.0.1:5000/fastarch/fastarch-console:sha-dcfccaa"
+	if got := releaseImage([]string{one}); got != one {
+		t.Errorf("单镜像 got %q", got)
+	}
+	if got := releaseImage([]string{one, "b", "c"}); got != one+" (+2)" {
+		t.Errorf("多镜像 got %q", got)
+	}
+	long := strings.Repeat("x", 300)
+	if len(releaseImage([]string{long})) > 255 {
+		t.Error("超长镜像引用应截断到 255")
 	}
 }

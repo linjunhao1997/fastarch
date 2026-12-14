@@ -124,7 +124,23 @@ func (m *Manager) executeMono(runID int64, p model.Pipeline, e model.Environment
 		}
 		images = append(images, image)
 	}
-	m.completeRun(runID, p, e, version, strings.Join(images, ","), logs.String())
+	m.completeRun(runID, p, e, version, releaseImage(images), logs.String())
+}
+
+// releaseImage 把「本次发布的多个镜像」压成一个能落库的短标识：
+// t_release.image 是 varchar(255)，六个服务的完整引用放不下。
+func releaseImage(images []string) string {
+	if len(images) == 0 {
+		return "-"
+	}
+	summary := images[0]
+	if len(images) > 1 {
+		summary = fmt.Sprintf("%s (+%d)", images[0], len(images)-1)
+	}
+	if len(summary) > 255 {
+		summary = summary[:255]
+	}
+	return summary
 }
 
 // affectedServices 用上一次成功发布的 commit 做 base，和本次 commit 做 diff。
