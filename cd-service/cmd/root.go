@@ -12,9 +12,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/linjunhao1997/contrib/pkg/database"
 	"github.com/linjunhao1997/contrib/pkg/obs"
 	"github.com/spf13/cobra"
-	mysqldrv "github.com/go-sql-driver/mysql"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -127,8 +127,8 @@ func bootstrap(path string) (*deps, error) {
 	if err != nil {
 		return nil, fmt.Errorf("加载配置失败：%w", err)
 	}
-	dsn := dsnWithTimeouts(cfg.Database.DSN)
-	log.Printf("INFO cd-service 连接数据库 %s", redactDSN(dsn))
+	dsn := database.NormalizeDSN(cfg.Database.DSN)
+	log.Printf("INFO cd-service 连接数据库 %s", database.RedactDSN(dsn))
 	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{
 		Logger: logger.Default.LogMode(logger.Warn),
 	})
@@ -146,37 +146,6 @@ func bootstrap(path string) (*deps, error) {
 		return nil, fmt.Errorf("数据库迁移失败：%w", err)
 	}
 	return &deps{cfg: cfg, db: db}, nil
-}
-
-// dsnWithTimeouts 给 MySQL DSN 补上拨号与读写超时。
-//
-// go-sql-driver 默认不设超时：一旦 MySQL 不可达但 TCP 包被丢弃（宿主重启、
-// docker 网络抖动、防火墙黑洞），连接会一直挂着，进程既不监听也不打日志，
-// 健康检查一路红、Pod 里看不到任何线索。补上超时后会在几秒内失败并给出原因。
-func dsnWithTimeouts(raw string) string {
-	cfg, err := mysqldrv.ParseDSN(raw)
-	if err != nil {
-		return raw
-	}
-	if cfg.Timeout <= 0 {
-		cfg.Timeout = 5 * time.Second
-	}
-	if cfg.ReadTimeout <= 0 {
-		cfg.ReadTimeout = 30 * time.Second
-	}
-	if cfg.WriteTimeout <= 0 {
-		cfg.WriteTimeout = 30 * time.Second
-	}
-	return cfg.FormatDSN()
-}
-
-// redactDSN 只保留 host/db 用于日志，口令一律不打印。
-func redactDSN(dsn string) string {
-	cfg, err := mysqldrv.ParseDSN(dsn)
-	if err != nil {
-		return "(无法解析的 DSN)"
-	}
-	return fmt.Sprintf("%s/%s", cfg.Addr, cfg.DBName)
 }
 
 func closeDeps(d *deps) {

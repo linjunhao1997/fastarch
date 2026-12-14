@@ -16,10 +16,12 @@ package config
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
+	"github.com/linjunhao1997/contrib/pkg/database"
 	"github.com/spf13/viper"
 )
 
@@ -156,6 +158,16 @@ func Load[T any](serviceName, path string, opts ...Option) (*T, error) {
 			return nil, fmt.Errorf("database.dsn: %w", err)
 		}
 		v.Set("database.dsn", expanded)
+	}
+
+	// DSN 超时统一在这里补，而不是散在各个连接点：
+	// 服务的启动路径通常是「先跑 golang-migrate 迁移、再建 gorm 连接」，
+	// 两处各拿一份 DSN。补在连接点会漏掉迁移那条路——迁移仍会无超时拨号，
+	// MySQL 黑洞时进程卡在迁移里，表现和没修一样。
+	if dsn := v.GetString("database.dsn"); dsn != "" {
+		dsn = database.NormalizeDSN(dsn)
+		v.Set("database.dsn", dsn)
+		log.Printf("INFO 数据库 %s（拨号超时 %s）", database.RedactDSN(dsn), database.DefaultConnectTimeout)
 	}
 
 	cfg := new(T)
