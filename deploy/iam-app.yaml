@@ -33,7 +33,7 @@ spec:
     spec:
       containers:
         - name: iam-grpc
-          image: airepo/fastarch-iam:1
+          image: airepo/fastarch-iam:sha-c98fe38
           imagePullPolicy: IfNotPresent
           args: ["grpc", "-c", "/etc/iam/config.yaml"]
           env:
@@ -57,7 +57,7 @@ spec:
               readOnly: true
 
         - name: iam-http
-          image: airepo/fastarch-iam:1
+          image: airepo/fastarch-iam:sha-c98fe38
           imagePullPolicy: IfNotPresent
           args: ["http", "-c", "/etc/iam/config.yaml"]
           env:

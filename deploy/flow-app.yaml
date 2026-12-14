@@ -67,7 +67,7 @@ spec:
     spec:
       containers:
         - name: flow-grpc
-          image: airepo/fastarch-flow:1
+          image: airepo/fastarch-flow:sha-c98fe38
           imagePullPolicy: IfNotPresent
           args: ["grpc", "-c", "/etc/flow/config.yaml"]
           env:
@@ -91,7 +91,7 @@ spec:
               readOnly: true
 
         - name: flow-http
-          image: airepo/fastarch-flow:1
+          image: airepo/fastarch-flow:sha-c98fe38
           imagePullPolicy: IfNotPresent
           args: ["http", "-c", "/etc/flow/config.yaml"]
           env:

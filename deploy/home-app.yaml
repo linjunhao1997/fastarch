@@ -62,7 +62,7 @@ spec:
     spec:
       containers:
         - name: home-grpc
-          image: airepo/fastarch-home:1
+          image: airepo/fastarch-home:sha-c98fe38
           imagePullPolicy: IfNotPresent
           args: ["grpc", "-c", "/etc/home/config.yaml"]
           env:
@@ -86,7 +86,7 @@ spec:
               readOnly: true
 
         - name: home-http
-          image: airepo/fastarch-home:1
+          image: airepo/fastarch-home:sha-c98fe38
           imagePullPolicy: IfNotPresent
           args: ["http", "-c", "/etc/home/config.yaml"]
           env:

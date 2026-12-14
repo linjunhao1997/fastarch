@@ -87,7 +87,7 @@ spec:
       serviceAccountName: cd
       containers:
         - name: cd
-          image: airepo/fastarch-cd:1
+          image: airepo/fastarch-cd:sha-c98fe38
           imagePullPolicy: IfNotPresent
           args: ["-c", "/etc/cd/config.yaml"]
           env:

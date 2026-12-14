@@ -73,7 +73,7 @@ spec:
     spec:
       containers:
         - name: sender-grpc
-          image: airepo/fastarch-sender:1
+          image: airepo/fastarch-sender:sha-c98fe38
           imagePullPolicy: IfNotPresent
           args: ["grpc", "-c", "/etc/sender/config.yaml"]
           env:
@@ -99,7 +99,7 @@ spec:
               readOnly: true
 
         - name: sender-http
-          image: airepo/fastarch-sender:1
+          image: airepo/fastarch-sender:sha-c98fe38
           imagePullPolicy: IfNotPresent
           args: ["http", "-c", "/etc/sender/config.yaml"]
           env:
