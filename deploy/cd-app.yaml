@@ -85,9 +85,13 @@ spec:
         app.kubernetes.io/managed-by: fastarch-cd
     spec:
       serviceAccountName: cd
+      # cd 与其它服务一样从 Harbor 拉镜像。少了这一项只能靠 kind load 手动灌镜像，
+      # 一旦有人 set image 到新 tag，Pod 就会卡在 "image can't be pulled"。
+      imagePullSecrets:
+        - name: harbor-pull
       containers:
         - name: cd
-          image: airepo/fastarch-cd:sha-c98fe38
+          image: 172.17.0.1:5000/fastarch/fastarch-cd:sha-642cbc6
           imagePullPolicy: IfNotPresent
           args: ["-c", "/etc/cd/config.yaml"]
           env:
