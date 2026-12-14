@@ -50,6 +50,9 @@ services:
     workload: cd
     port: 8085
     health: /healthz
+    # cd 不自己发布自己：部署 cd 会重启正在跑这条流水线的 Pod，
+    # 后面的服务就永远发不出去。cd 的升级走 deploy/cd-app.yaml 手工/引导流程。
+    deploy: false
     build_args:
       SERVICE_NAME: cd-service
   console:
